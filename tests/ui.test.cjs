@@ -733,7 +733,7 @@ test('a atualização manual monta as pendências e o check da Ana',async t=>{
 
 test('erro na API é exibido e permite tentar novamente',async t=>{
  let fail=true;
- const ui=await mount(t,{respond(url){return fail&&url.pathname==='/api/data'&&url.search?Response.json({error:'Banco indisponível'},{status:503}):apiResponse(url);}});
+ const ui=await mount(t,{url:'https://portal.test/?modulo=consumo',respond(url){return fail&&url.pathname==='/api/data'&&url.search?Response.json({error:'Banco indisponível'},{status:503}):apiResponse(url);}});
  assert.match(ui.container.textContent,/Banco indisponível/);
  fail=false;await ui.click('[role="alert"] button','Tentar novamente');
  assert.match(ui.container.textContent,/BOM de teste/);
@@ -863,11 +863,11 @@ test('CHECK BOMS escolhe BOM e limita totais, cobertura, CSV e e-mail às suas O
 
 test('resposta antiga da BOM não sobrescreve o CHECK BOMS',async t=>{
  let resolveBom;
- const ui=await mount(t,{respond(url){return url.pathname==='/api/data'&&url.search?new Promise(resolve=>{resolveBom=resolve;}):apiResponse(url);}});
+ const ui=await mount(t,{url:'https://portal.test/?modulo=consumo',respond(url){return url.pathname==='/api/data'&&url.search?new Promise(resolve=>{resolveBom=resolve;}):apiResponse(url);}});
  assert.match(ui.container.textContent,/Carregando a BOM salva/);
  await ui.click('[role="tab"]','CHECK BOMS');
  await act(async()=>resolveBom(Response.json(bom)));
- await ui.settle(()=>ui.container.textContent.includes('CHECK BOMS ainda não foi carregado'));
+ await ui.settle(()=>ui.container.querySelector('.ana-review'));
  assert.equal(ui.container.querySelector('.main-panel'),null);
  assert.equal(ui.container.querySelector('h1').textContent,'CHECK BOMS');
  ui.assertHealthy();
@@ -1331,6 +1331,34 @@ test('OP que não veio na MB51 fica a conferir e não vira uma lista de faltas n
  assert.ok(rows.every(row=>/não é uma falta confirmada/.test(row.textContent)));
  assert.ok(rows.every(row=>row.querySelector('.stock-request').textContent.includes('—')));
  ui.assertHealthy();
+});
+
+test('entrada do portal mostra as OPs sem baixar materiais e carrega a BOM apenas quando solicitada',async t=>{
+ const ui=await mount(t);
+ const full=()=>ui.requests.filter(value=>value.startsWith('/api/data?id=')).length;
+ await ui.settle(()=>ui.container.querySelector('.op-status-svg'));
+ assert.equal(ui.container.querySelector('.op-progress-count').textContent,'2 OPs');
+ assert.equal(full(),0);assert.equal(ui.requests.some(value=>/automatic|coois/.test(value)),false);
+ await ui.click('button[aria-label="Atualizar dados"]');
+ await ui.settle(()=>ui.container.querySelector('button[aria-label="Atualizar dados"]')?.disabled===false);
+ assert.equal(full(),1);
+ await openConsumption(ui);
+ assert.ok(ui.container.querySelector('.op-progress-svg'));ui.assertHealthy();
+});
+
+test('entrada do portal mantém o gráfico e permite nova tentativa quando a BOM completa falha',async t=>{
+ let fail=true;
+ const ui=await mount(t,{respond(url){
+  if(fail&&url.pathname==='/api/data'&&url.searchParams.has('id'))return Response.json({error:'Teste de indisponibilidade'},{status:503});
+  return apiResponse(url);
+ }});
+ await ui.settle(()=>ui.container.querySelector('.op-status-svg'));
+ await ui.click('button[aria-label="Atualizar dados"]');
+ assert.ok(ui.container.querySelector('.op-status-svg'));assert.match(ui.container.textContent,/Teste de indisponibilidade/);
+ assert.equal(ui.requests.some(value=>value.startsWith('/api/automatic')),false);
+ fail=false;
+ await ui.click('button[aria-label="Atualizar dados"]');await openConsumption(ui);
+ assert.ok(ui.container.querySelector('.op-progress-svg'));ui.assertHealthy();
 });
 
 test('gráfico operacional abre sem ler planilhas e muda para 100% logo após o admin salvar',async t=>{

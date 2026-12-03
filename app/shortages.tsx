@@ -258,7 +258,8 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
  const flaggedReport=useMemo(()=>applyPartFlags(baseReport,flagsMap(partFlags)),[baseReport,partFlags]);
  // Item marcado OK (ADM) ou de OP concluída: fica na lista para auditoria, mas não pede ao 2000 e conta 100% no gráfico.
  const report=useMemo(()=>markOkRows(flaggedReport,manualChecks,opStatus.states),[flaggedReport,manualChecks,opStatus.states]);
- const materialRows=useMemo(()=>mb51MaterialRows(data,report.allRows,report.removedParts.map(part=>part.material)),[data,report]);
+ const showMaterialsIndex=sourceReady&&view!=='chart'&&view!=='warehouse';
+ const materialRows=useMemo(()=>showMaterialsIndex?mb51MaterialRows(data,report.allRows,report.removedParts.map(part=>part.material)):[],[showMaterialsIndex,data,report]);
  async function setPartFlag(material:string,description:string,change:{kit?:boolean;removed?:boolean}){
   if(!isAdmin||flagsBusy)return;
   const code=material.trim();
