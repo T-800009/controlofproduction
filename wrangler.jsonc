@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "controlofproduction",
-  "account_id": "4a9063dfbea31ba193e5bfe3f7b5daa4",
+  "account_id": "c144758915fb5a7c5bea6b1e82c9cdb8",
   "main": "worker/index.ts",
   "compatibility_date": "2026-05-15",
   "compatibility_flags": [
@@ -18,7 +18,7 @@
   // "false" = aberta (vê sem senha, sem alterar). O ADM troca para fechada na
   // janela Acesso do portal; essa escolha fica no banco e vale acima deste valor.
   "vars": {
-    "REQUIRE_PASSWORD": "false"
+    "REQUIRE_PASSWORD": "true"
   },
   "assets": {
     "directory": "./dist",
@@ -26,10 +26,8 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": true
   },
-  // Produção: use pnpm run deploy. O preflight confirma wesleyoriginal31 e o
-  // Worker controlofproduction, reutiliza o ID do D1 DB já vinculado e desativa
-  // o provisionamento. Não publicar este arquivo diretamente com wrangler.
-  // Conta e ID conferidos no Cloudflare em 04/11/2026; o banco não é recriado.
+  // A conta ribero731 já possui este D1. O deploy confere o UUID antes
+  // de vinculá-lo. Nunca cria outro banco nem escreve na conta de origem.
   "d1_databases": [
     {
       "binding": "DB",

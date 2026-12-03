@@ -1,63 +1,15 @@
-# Publicação do Controle de Produção
+# Controle de Produção em ribero731
 
-Destino: https://controlofproduction.wesleyoriginal31.workers.dev
+O repositório `T-800009/controlofproduction` publica em https://controlofproduction.ribero731.workers.dev pela branch `main`. O Worker `controle-de-produ-o-wesley` desta mesma conta é outro projeto. A instância em `wesleyoriginal31` permanece independente.
 
-Repositório: https://github.com/T-800009/Controle-de-produ-o-Wesley
+## Publicação pelo Cloudflare
 
-O Worker de produção é **controlofproduction**, na conta cujo subdomínio é
-**wesleyoriginal31.workers.dev**. O Worker `controle-de-produ-o-wesley`, da conta
-`ribero731.workers.dev`, é outro destino e não deve receber esta publicação.
+Mantenha `pnpm run build` no campo de compilação e `pnpm run deploy` no campo de publicação. O segundo comando executa as verificações do portal e o script de publicação. Para conferir o destino sem publicar, use `pnpm run deploy:preflight` em um ambiente autorizado com o token do Cloudflare. Nunca salve senhas e tokens no Git.
 
-## Integração GitHub → Cloudflare
+O script verifica o ID da conta, o subdomínio, o nome do Worker e o UUID do D1. Se o Worker ainda estiver sem vínculos, o script consulta os metadados do D1 existente e confirma seu nome e UUID antes de conectar DB, ASSETS e AI com REQUIRE_PASSWORD=true. Nos próximos envios preserva os vínculos existentes e interrompe a publicação em caso de divergência. O provisionamento automático de bancos fica desativado.
 
-O Worker está conectado a `T-800009/Controle-de-produ-o-Wesley`, branch `main`.
-A publicação automática usa **Workers Builds**, com o token já configurado no
-Cloudflare. Não exige copiar esse token para secrets do GitHub.
+## Dados e acesso
 
-Configure no Worker, em Settings → Builds:
+A publicação do código não transfere dados. Consulte [Mudar de conta](./MUDAR-DE-CONTA.md). Configure os segredos no painel do Worker de destino, inclusive `PORTAL_PASSWORD` com no mínimo 12 caracteres. A consulta começa fechada. Uma configuração de acesso já gravada no banco tem precedência sobre o valor inicial.
 
-- Build command: `pnpm run verify:publish`
-- Deploy command: `node scripts/cloudflare-production.mjs`
-- Root directory: `/`
-- Production branch: `main`
-
-O GitHub Actions valida os pull requests e os pushes. O Cloudflare repete os
-mesmos testes antes de publicar, usando um único fluxo de deploy. Credenciais
-ou bindings inválidos interrompem a publicação; testes verdes no GitHub não
-substituem o resultado do build e deploy no Cloudflare.
-
-A conta `4a9063dfbea31ba193e5bfe3f7b5daa4` e o D1
-`1b4d3bd2-d4c9-453b-9783-37f316a65261` foram conferidos no painel de produção em
-04/11/2026 e estão fixados em `wrangler.jsonc`.
-
-## Verificação e publicação
-
-Para publicação manual fora do Workers Builds, disponibilize seu token em
-`CLOUDFLARE_API_TOKEN`. O ID da conta vem do arquivo conferido; um ID passado
-pelo ambiente também é validado. Não coloque credenciais no código.
-
-```sh
-pnpm install --frozen-lockfile
-pnpm run deploy:preflight
-pnpm run deploy
-```
-
-O preflight usa apenas leituras da API do Cloudflare. Ele confirma o subdomínio,
-consulta o Worker existente e copia para a configuração temporária o **ID do D1
-já ligado ao binding DB**. O deploy desativa o provisionamento automático e não
-cria bancos, executa SQL, migra dados, regrava PDFs ou altera suas assinaturas.
-
-Bindings R2, KV e serviços existentes também são preservados. Secrets ficam no
-Cloudflare; variáveis remotas prevalecem sobre valores locais. Um binding não
-reconhecido interrompe o deploy para evitar sua remoção. Os bindings são lidos
-novamente antes e depois da publicação para detectar alterações concorrentes.
-
-A configuração temporária é ignorada pelo Git e removida ao final. Não execute
-`wrangler deploy --config wrangler.jsonc` diretamente. Se a publicação estiver
-configurada pelo Workers Builds, use `pnpm run deploy` como comando de deploy
-somente no Worker e na conta de produção já confirmados.
-
-Após publicar, confira a versão **MB51-116**, abra um PDF atual de SCRAP e outro
-de CC, e confira o histórico e as assinaturas. O retorno de PDF assinado deve
-ser testado com arquivo de teste em ambiente separado; não salve assinaturas
-fictícias em formulários reais.
+Antes de mudar o endereço usado pela equipe, confirme os projetos e os vínculos, valide as quantidades por tabela e abra uma amostra dos PDFs assinados. Mantenha a origem disponível até concluir a conferência.

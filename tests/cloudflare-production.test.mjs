@@ -2,12 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { credentials, inspectProduction, productionConfig, bindingSnapshot } from "../scripts/cloudflare-production.mjs";
+import { readFileSync } from "node:fs";
+import ts from "typescript";
+import { TARGET, checkPublication, credentials, inspectProduction, productionConfig, bindingSnapshot } from "../scripts/cloudflare-production.mjs";
 
-const accountId = "a".repeat(32);
-const databaseId = "11111111-2222-3333-4444-555555555555";
-const base = { name: "controlofproduction", keep_vars: true, vars: { REQUIRE_PASSWORD: "false" }, assets: { directory: "./dist", binding: "ASSETS" }, ai: { binding: "AI" }, d1_databases: [{ binding: "DB", database_name: "controle-producao-db" }] };
-const live = () => ({ accountId, subdomain: "wesleyoriginal31", bindings: [{ type: "d1", name: "DB", database_id: databaseId }, { type: "assets", name: "ASSETS" }] });
+const accountId = "c144758915fb5a7c5bea6b1e82c9cdb8";
+const databaseId = "b21c1b7f-8bc7-4f88-a8c8-401eb2330a1a";
+const base = ts.parseConfigFileTextToJson("wrangler.jsonc", readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")).config;
+const live = () => ({ accountId, subdomain: "ribero731", bindings: [{ type: "d1", name: "DB", database_id: databaseId }, { type: "assets", name: "ASSETS" }] });
 
 test("CLI sem credenciais falha explicitamente, sem publicar ou esconder o motivo", () => {
   const result = spawnSync(process.execPath, [fileURLToPath(new URL("../scripts/cloudflare-production.mjs", import.meta.url)), "--check"], { encoding: "utf8", env: { ...process.env, CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" } });
@@ -24,7 +26,7 @@ test("conta antiga é bloqueada antes de consultar ou alterar Worker", async () 
   const calls = [];
   await assert.rejects(inspectProduction({ accountId, token: "test-only" }, async (url, init) => {
     calls.push({ url, method: init.method });
-    return Response.json({ success: true, result: { subdomain: "ribero731" } });
+    return Response.json({ success: true, result: { subdomain: "wesleyoriginal31" } });
   }), /Conta incorreta/);
   assert.deepEqual(calls, [{ url: `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/subdomain`, method: "GET" }]);
 });
@@ -33,7 +35,7 @@ test("preflight lê somente a conta e o Worker correto", async () => {
   const calls = [];
   const result = await inspectProduction({ accountId, token: "test-only" }, async (url, init) => {
     calls.push({ url, method: init.method });
-    return Response.json({ success: true, result: url.endsWith("/subdomain") ? { subdomain: "wesleyoriginal31" } : { bindings: live().bindings } });
+    return Response.json({ success: true, result: url.endsWith("/subdomain") ? { subdomain: "ribero731" } : { bindings: live().bindings } });
   });
   assert.equal(calls.length, 2);
   assert.ok(calls.every((call) => call.method === "GET"));
@@ -51,7 +53,7 @@ test("reutiliza o ID do D1 existente, sem provisionar pelo nome", () => {
   assert.deepEqual(config.d1_databases, [{ binding: "DB", database_id: databaseId }]);
   assert.equal(config.account_id, accountId);
   assert.equal(config.name, "controlofproduction");
-  assert.deepEqual(base.d1_databases, [{ binding: "DB", database_name: "controle-producao-db" }]);
+  assert.deepEqual(base.d1_databases, [{ binding: "DB", database_name: "controle-producao-db", database_id: databaseId }]);
 });
 
 test("aceita o campo id legado retornado pela API de D1", () => {
@@ -61,7 +63,7 @@ test("aceita o campo id legado retornado pela API de D1", () => {
 
 test("bloqueia outro Worker, outra conta ou ausência do D1 DB", () => {
   assert.throws(() => productionConfig({ ...base, name: "controle-de-produ-o-wesley" }, live()), /incorretos/);
-  assert.throws(() => productionConfig(base, { ...live(), subdomain: "ribero731" }), /incorretos/);
+  assert.throws(() => productionConfig(base, { ...live(), subdomain: "wesleyoriginal31" }), /incorretos/);
   assert.throws(() => productionConfig(base, { ...live(), bindings: [{ type: "assets", name: "ASSETS" }] }), /não tem D1/);
   assert.throws(() => productionConfig(base, { ...live(), bindings: [{ type: "d1", name: "DB" }] }), /ID válido/);
 });
@@ -99,4 +101,54 @@ test("detecta alterações concorrentes de bindings sem depender da ordem retorn
   assert.equal(bindingSnapshot(live().bindings), bindingSnapshot(live().bindings.reverse()));
   const changed = live(); changed.bindings[0].database_id = "22222222-2222-3333-4444-555555555555";
   assert.notEqual(bindingSnapshot(live().bindings), bindingSnapshot(changed.bindings));
+});
+
+test("recusa o ID da origem antes da primeira requisição", async () => {
+  const wrong = "4a9063dfbea31ba193e5bfe3f7b5daa4";
+  assert.throws(() => credentials({ CLOUDFLARE_API_TOKEN: "test-only", CLOUDFLARE_ACCOUNT_ID: wrong }), /Conta incorreta/);
+  await assert.rejects(inspectProduction({ accountId: wrong }, () => assert.fail("sem rede")), /Conta incorreta/);
+  assert.throws(() => productionConfig({ ...base, account_id: wrong }, live()), /ID da conta/);
+  assert.throws(() => productionConfig(base, { ...live(), accountId: wrong }), /ID da conta/);
+});
+
+const inspectEmpty = async (database, calls = []) => inspectProduction({ accountId, token: "test-only" }, async (url, init) => {
+  assert.equal(init.method, "GET");
+  calls.push(url);
+  return Response.json({ success: true, result: url.endsWith("/subdomain") ? { subdomain: "ribero731" } :
+    url.endsWith("/settings") ? { bindings: [] } : database });
+});
+const confirmed = () => ({ uuid: databaseId, name: "controle-producao-db" });
+const first = () => ({ ...live(), bindings: [...live().bindings, { type: "ai", name: "AI" }, { type: "plain_text", name: "REQUIRE_PASSWORD", text: "true" }] });
+
+test("primeira publicação usa apenas o banco já confirmado e instala a consulta fechada", async () => {
+  const calls = [];
+  const empty = await inspectEmpty(confirmed(), calls);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2], `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}`);
+  const config = productionConfig(base, empty);
+  assert.deepEqual(config.d1_databases, [{ binding: "DB", database_id: databaseId }]);
+  assert.equal(config.account_id, accountId);
+  assert.equal(config.vars.REQUIRE_PASSWORD, "true");
+  assert.equal(config.assets.binding, "ASSETS");
+  assert.equal(config.ai.binding, "AI");
+  assert.equal(TARGET.origin, "https://controlofproduction.ribero731.workers.dev");
+  checkPublication(base, empty, first());
+  checkPublication(base, first(), first());
+  assert.throws(() => checkPublication(base, empty, live()), /consulta fechada/);
+  assert.throws(() => checkPublication(base, first(), live()), /conferência/);
+  assert.throws(() => checkPublication(base, first(), empty), /conferência/);
+  assert.throws(() => productionConfig({ ...base, vars: { REQUIRE_PASSWORD: "false" } }, empty), /consulta fechada/);
+});
+
+test("nunca assume banco por nome, não usa banco alheio nem completa configuração parcial", async () => {
+  await assert.rejects(inspectEmpty({ ...confirmed(), uuid: "1b4d3bd2-d4c9-453b-9783-37f316a65261" }), /D1 de destino/);
+  await assert.rejects(inspectEmpty({ ...confirmed(), name: "outro" }), /D1 de destino/);
+  assert.throws(() => productionConfig(base, { ...live(), bindings: [] }), /não tem D1/);
+  const wrong = first();
+  wrong.bindings[0].database_id = "1b4d3bd2-d4c9-453b-9783-37f316a65261";
+  assert.throws(() => productionConfig(base, wrong), /difere de produção/);
+  const open = first();
+  open.bindings[3].text = "false";
+  const empty = await inspectEmpty(confirmed());
+  assert.throws(() => checkPublication(base, empty, open), /consulta fechada/);
 });
