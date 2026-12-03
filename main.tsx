@@ -1,0 +1,21 @@
+import React from "react";
+import {createRoot} from "react-dom/client";
+import Portal from "./app/portal";
+import ErrorBoundary from "./app/error-boundary";
+import {startTheme} from "./app/theme";
+import "./app/scrap-conclude";
+import "./app/pdf-recovery-assistant";
+import "./app/globals.css";
+import "./app/layout.css";
+import "./app/dossie.css";
+import "./app/polish.css";
+import "./app/bom-vin.css";
+import "./app/theme.css";
+import "./app/op-items.css";
+import "./app/bom-quantity.css";
+import "./app/materials-mb51.css";
+import "./app/ana-email.css";
+import "./app/production-ui.css";
+startTheme();
+createRoot(document.getElementById("root")!).render(<ErrorBoundary><Portal/></ErrorBoundary>);
+

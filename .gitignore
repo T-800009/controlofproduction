@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+backup-*.sql
+backup-*.sqlite
+backup-*.sqlite-*
+*.log
+copia-*.sql
+.ui-tests-*/
+.dossie-ui-*/
+wrangler.production.*.json

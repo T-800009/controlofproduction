@@ -1,0 +1,13 @@
+ATUALIZAR SALDOS - CONTROLE DE PRODUÇÃO
+
+1. Extraia todos os arquivos do ZIP para uma pasta no Windows.
+2. Entre normalmente no SAP GUI. Deixe uma sessão na tela inicial, MB51 ou MB52.
+3. Abra Conectar.cmd. Na aba Atualizar saldos do site, abra Conexão SAP e gere o código de conexão.
+4. Cole o código no conector e clique em Conectar ao site. Mantenha a janela aberta ou minimizada.
+5. Controle as consultas pela aba Atualizar saldos. Importe a COOIS para carregar as OPs da MB51.
+
+O conector usa as rotinas de leitura MB51 e MB52 do T-800 Automático. A MB51 lê os movimentos 261 e 262 das OPs da COOIS no centro BR02, em todos os depósitos. A MB52 consulta 7000, 7001, 2000 ou 1500. O arquivo Apoio-SAP.exe é o auxiliar do T-800, usado para preparar a seleção múltipla de OPs da MB51.
+
+Os relatórios SAP exportados ficam em %LOCALAPPDATA%\WBYD-Atualizar-Saldos\exportacoes. Use Abrir exportações na janela do conector. Os relatórios validados também ficam disponíveis para download na aba do site.
+
+O código de conexão vale por dez minutos e só pode ser usado uma vez. O conector fica ligado ao site por até oito horas. Se o Windows ou o SAP bloquear a execução de scripts, contate o suporte do seu ambiente de trabalho.

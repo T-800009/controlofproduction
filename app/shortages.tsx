@@ -1,0 +1,440 @@
+import TableViewport from '@/components/table-viewport';
+import {readAutomatic,clearAutomaticCache} from '@/lib/automatic-worker-client';
+import {lazy,Suspense,useDeferredValue,useEffect,useMemo,useRef,useState} from 'react';
+import type {Dataset,Row} from '@/lib/materials';
+import {productionDepot,rowProductionDepot} from '@/lib/production-depots';
+import {stockModule} from '@/lib/stock-modules';
+import {markOkRows,shortageReport} from '@/lib/shortages';
+import {applyPartFlags,flagsMap,type PartFlag} from '@/lib/part-flags';
+import {toast} from 'sonner';
+import {scrapLabel} from '@/lib/scrap';
+import {requestJson,responseError,pollRetryMs} from '@/lib/api';
+import OpProgressChart from './op-progress-chart';
+import Warehouse from './warehouse';
+import {Mail,Plus,Pencil} from 'lucide-react';
+import OpItemDialog from './op-items';
+import BomQuantityDialog from './bom-quantity';
+import type {GraficoEmailProps} from './grafico-email';
+const GraficoEmailDialog=lazy(()=>import('./grafico-email'));
+import {manualCheckKey} from '@/lib/warehouse';
+import {OpStatusButton,AllOpsOkButton,type OpStatusControls} from './op-status';
+import {OP_STATUS_LABELS,type OpStatuses} from '@/lib/op-status';
+import MovementProof from './movement-proof';
+import {movementDate,movementKey} from '@/lib/mb51-evidence';
+import {mb51MaterialRows} from '@/lib/mb51-materials';
+import MaterialsMb51 from './materials-mb51';
+
+/** "Enviar por e-mail" no GRÁFICO: a janela (gráficos, lista de faltas, .eml) só carrega ao clicar. */
+function GraficoEmail(props:GraficoEmailProps){
+ const [open,setOpen]=useState(false);
+ return <><button type="button" className="grafico-email-open" onClick={()=>setOpen(true)} title="E-mail para o Warehouse com os gráficos e os materiais que faltam enviar"><Mail size={16}/>Enviar por e-mail</button>
+  {open&&<Suspense fallback={null}><GraficoEmailDialog {...props} onClose={()=>setOpen(false)}/></Suspense>}</>;
+}
+
+export type ViewMode='overview'|'chart'|'warehouse'|'missing'|'complete'|'review'|'scrap'|'materials';
+const EMPTY_REPORT=shortageReport({id:'',name:'',revision:'',source:'',rows:[],ops:[]},null,null);
+const fmt=(v:number|null|undefined)=>v===null||v===undefined?'—':v.toLocaleString('pt-BR',{maximumFractionDigits:3});
+const count=(v:number)=>v.toLocaleString('pt-BR');
+const pct=(value:number,total:number)=>total?Math.max(0,Math.min(100,value/total*100)):0;
+const stockLabelsFor=(depot:string):Record<string,string>=>({covered_7000:`Tem no ${depot} · falta apontar`,transfer_2000:'Transferir do 2000',short_both:'Sem saldo suficiente nos dois',check_stock:'Conferir saldos',kit:'KIT · fora do pedido ao 2000',ok_marked:'OK · não pede ao 2000'});
+async function checksRequest(url:string,method:'GET'|'POST',body?:unknown):Promise<any>{const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15_000)});const payload:any=await r.json().catch(()=>({}));if(!r.ok)throw responseError(r,payload,'Não foi possível salvar as marcações.');return payload;}
+
+function StockProof({row:r}:{row:Row}){
+ const depot=rowProductionDepot(r);
+ return <details className="stock-proof"><summary>Ver conta {depot} + 2000</summary><div><p><b>OP {r.op} · {r.material} · {r.unit}</b></p><p>Previsto {fmt(r.required)} − consumo efetivo {fmt(r.consumedWithScrap??r.consumed)} = {fmt(r.pending)} a conferir no SAP.</p><p>Cobertura no {depot}: mínimo({fmt(r.pending)}, {fmt(r.available)}) = {fmt(r.covered)}.</p><p>Necessário do 2000: {fmt(r.pending)} − {fmt(r.covered)} = {fmt(r.request)}.</p><p>Pode transferir: mínimo({fmt(r.request)}, {fmt(r.available2000)}) = {fmt(r.transferable2000)}.</p><p>Sem saldo nos dois: {fmt(r.request)} − {fmt(r.transferable2000)} = {fmt(r.uncoveredBoth)}.</p><p>Consulta independente por OP, sem reservar estoque. Saldo negativo vale zero disponível; leitura ausente permanece desconhecida.</p></div></details>;
+}
+
+function Overview({pending,complete,review,ops,onSelect,busy,statuses,depot='7000'}:{depot?:string;statuses:OpStatuses;pending:Row[];complete:Row[];review:Row[];ops:string[];onSelect:(op:string)=>void;busy:boolean}){
+ const total=pending.length+complete.length+review.length;
+ const okCount=pending.filter(r=>r.okMark).length,kitCount=pending.filter(r=>r.kit&&!r.okMark).length;
+ const covered=pending.filter(r=>!r.okMark&&!r.kit&&r.request===0).length;
+ const request=pending.filter(r=>typeof r.request==='number'&&r.request>0).length;
+ const transfer=pending.filter(r=>r.stockSituation==='transfer_2000').length;
+ const shortBoth=pending.filter(r=>r.stockSituation==='short_both').length;
+ const noBalance=pending.filter(r=>r.stockSituation==='check_stock').length;
+ const classes=['A','B','C'].map(name=>({name,pending:pending.filter(r=>String(r.classification||'').trim().toUpperCase()===name).length,complete:complete.filter(r=>String(r.classification||'').trim().toUpperCase()===name).length}));
+ const maxClass=Math.max(1,...classes.map(item=>item.pending));
+ const orderSummary=ops.slice(0,10).map(op=>({op,state:statuses[op]?.status||'not_started'}));
+
+ return <section className="overview" aria-label="Visão geral da conciliação BOM e SAP">
+  <div className="overview-title"><div><h3>Resumo visual das OPs</h3><p>Previsão e consumo por material/OP, com a fonte da quantidade identificada na conferência.</p></div><span>{busy?'Atualizando saldos…':'O andamento da OP é definido manualmente no botão acima de cada ordem.'}</span></div>
+  <div className="overview-metrics">
+   <article className="overview-metric metric-done"><span>Atendidos no SAP</span><strong>{fmt(complete.length)}</strong><small>materiais com a quantidade da BOM atendida</small></article>
+   <article className="overview-metric metric-pending"><span>Diferenças BOM × SAP</span><strong>{fmt(pending.length)}</strong><small>{okCount?`${fmt(okCount)} já marcadas OK (não pedem ao 2000)`:'diferenças entre a BOM e o consumo consultado'}</small></article>
+
+
+   <article className="overview-metric metric-covered"><span>Já tem no {depot}</span><strong>{fmt(covered)}</strong><small>não precisa solicitar ao 2000; conferir apontamento</small></article>
+   <article className="overview-metric metric-request"><span>Precisam do 2000</span><strong>{fmt(request)}</strong><small>{kitCount?`${fmt(kitCount)} KIT fora do pedido ao 2000`:`somente a quantidade que o ${depot} não cobre`}</small></article>
+   <article className="overview-metric metric-review"><span>Conferir dados</span><strong>{fmt(review.length)}</strong><small>MB51 ou BOM sem conciliação confiável</small></article>
+  </div>
+  <div className="overview-grid">
+   <article className="overview-panel">
+    <div className="overview-panel-title"><div><h4>Situação da BOM × MB51</h4><p>Combinações material/OP no filtro atual</p></div><b>{fmt(total)}</b></div>
+    <div className="stacked-bar" role="img" aria-label={`${complete.length} atendidos, ${pending.length} com diferença de consumo e ${review.length} para conferir`}>
+     <span className="bar-done" style={{width:`${pct(complete.length,total)}%`}}/>
+     <span className="bar-pending" style={{width:`${pct(pending.length,total)}%`}}/>
+     <span className="bar-review" style={{width:`${pct(review.length,total)}%`}}/>
+    </div>
+    <div className="chart-legend"><span><i className="legend-done"/>Atendidos <b>{fmt(complete.length)}</b></span><span><i className="legend-pending"/>Diferenças SAP <b>{fmt(pending.length)}</b></span><span><i className="legend-review"/>Conferir <b>{fmt(review.length)}</b></span></div>
+   </article>
+   <article className="overview-panel">
+    <div className="overview-panel-title"><div><h4>Diferenças por classe</h4><p>Pares OP/material com diferença de consumo</p></div><b>{fmt(pending.length)}</b></div>
+    <div className="class-chart">{classes.map(item=><div className="class-chart-row" key={item.name}><div><b>Classe {item.name}</b><span>{fmt(item.pending)} diferenças · {fmt(item.complete)} atendidos</span></div><div className="class-track"><i style={{width:`${pct(item.pending,maxClass)}%`}}/></div><strong>{fmt(item.pending)}</strong></div>)}</div>
+   </article>
+   <article className="overview-panel">
+    <div className="overview-panel-title"><div><h4>O que fazer com a pendência</h4><p>Primeiro {depot}; somente a diferença é consultada no 2000</p></div><b>{fmt(pending.length)}</b></div>
+    <div className="stacked-bar warehouse-bar" role="img" aria-label={`${covered} cobertas pelo ${depot}, ${transfer} cobertas após transferência do 2000, ${shortBoth} sem saldo suficiente nos dois e ${noBalance} para conferir saldo`}>
+     <span className="bar-done" style={{width:`${pct(covered,pending.length)}%`}}/>
+     <span className="bar-transfer" style={{width:`${pct(transfer,pending.length)}%`}}/>
+     <span className="bar-pending" style={{width:`${pct(shortBoth,pending.length)}%`}}/>
+     <span className="bar-review" style={{width:`${pct(noBalance,pending.length)}%`}}/>
+    </div>
+    <div className="chart-legend"><span><i className="legend-done"/>Tem no {depot} <b>{fmt(covered)}</b></span><span><i className="legend-transfer"/>Transferir do 2000 <b>{fmt(transfer)}</b></span><span><i className="legend-pending"/>Sem saldo nos dois <b>{fmt(shortBoth)}</b></span><span><i className="legend-review"/>Conferir saldo <b>{fmt(noBalance)}</b></span></div>
+    <small className="chart-footnote">Todas as classes consultam primeiro o {depot}. O 2000 mostra o que pode ser transferido pelo Warehouse. O 1500 fica separado. Cada OP consulta o mesmo saldo disponível; a visão não reserva nem promete esse saldo para várias OPs ao mesmo tempo.</small>
+   </article>
+   <article className="overview-panel">
+    <div className="overview-panel-title"><div><h4>Andamento das OPs</h4><p>Situação registrada pelo administrador</p></div><span>Até 10 OPs · veja todas no gráfico</span></div>
+    <div className="op-chart">{orderSummary.length?orderSummary.map(row=><button className={`op-chart-row operational-op-row status-${row.state}`} key={row.op} onClick={()=>onSelect(row.op)}><span className="op-chart-label"><b>OP {row.op}</b><small>{OP_STATUS_LABELS[row.state]}</small></span><strong>{row.state==='complete'?'✓ 100%':'→'}</strong></button>):<p className="chart-empty">Nenhuma OP neste filtro.</p>}</div>
+   </article>
+  </div>
+ </section>;
+}
+
+export default function Shortages({data,view,onViewChange:setView,sourceReady=true,syncing=false,syncError='',opStatus,onDataChanged,onAssistantOrder}:{data:Dataset;view:ViewMode;onViewChange:(view:ViewMode)=>void;sourceReady?:boolean;syncing?:boolean;syncError?:string;opStatus:OpStatusControls;onDataChanged:(data:Dataset)=>Promise<void>|void;onAssistantOrder?:(order:string)=>void}){
+ const depot=productionDepot(data),stockLabels=stockLabelsFor(depot);
+ const hasZppActual=!!data.sapPlanning?.actualInputPairs;
+ const [addItemOpen,setAddItemOpen]=useState(false);
+ const [quantityRow,setQuantityRow]=useState<Row|null>(null);
+ const [stocks,setStocks]=useState<(Dataset|null)[]>([null,null,null]);
+ const [error,setError]=useState(''),[checksError,setChecksError]=useState('');
+ const [busy,setBusy]=useState(true);
+ const [readAt,setReadAt]=useState('');
+ const [op,setOp]=useState('all');
+ useEffect(()=>{onAssistantOrder?.(op);return ()=>onAssistantOrder?.('');},[op,onAssistantOrder]);
+ const [cls,setCls]=useState('all');
+ const [search,setSearch]=useState('');
+ const [page,setPage]=useState(0);
+ const [stockFilter,setStockFilter]=useState('all');
+ const [manualChecks,setManualChecks]=useState<Record<string,boolean>>({});
+ // Peças KIT e removidas desta BOM (ADM marca; vale para todas as OPs).
+ const [partFlags,setPartFlags]=useState<PartFlag[]>([]),[flagsBusy,setFlagsBusy]=useState('');
+ const [isAdmin,setIsAdmin]=useState(false);
+ const [checksLoading,setChecksLoading]=useState(true);
+ const [checksReady,setChecksReady]=useState(false),[checksSaving,setChecksSaving]=useState(false);
+ const [checksProgress,setChecksProgress]=useState('');
+ const checksWriting=useRef(false),checksNeedSnapshot=useRef(false);
+ const checksSeq=useRef(0);
+ const checksRevision=useRef<number|null>(null);
+ const seq=useRef(0);
+ const refreshing=useRef(false);
+
+ const rowKey=manualCheckKey;
+ useEffect(()=>{
+  let alive=true;let timer:ReturnType<typeof setTimeout>|undefined;let requestInFlight=false;let failures=0,retryDelay=0;
+  const sequence=++checksSeq.current;checksRevision.current=null;checksWriting.current=false;checksNeedSnapshot.current=false;setChecksSaving(false);setChecksReady(false);setChecksLoading(true);setChecksError('');setManualChecks({});
+  const readSharedChecks=async(initial=false)=>{
+   if(requestInFlight||checksWriting.current)return;
+   requestInFlight=true;const startRevision=checksRevision.current;
+   try{
+    const params=new URLSearchParams({id:data.id});
+    if(!initial&&!checksNeedSnapshot.current&&checksRevision.current!==null)params.set('revision',String(checksRevision.current));
+    const payload=await checksRequest('/api/checks?'+params.toString(),'GET');
+    if(!alive||sequence!==checksSeq.current||checksWriting.current||checksRevision.current!==startRevision)return;
+    setChecksReady(true);setChecksError('');checksNeedSnapshot.current=false;failures=0;retryDelay=0;
+    if(Number.isSafeInteger(payload.revision))checksRevision.current=Number(payload.revision);
+    setIsAdmin(payload.role==='admin');
+    if(!payload.unchanged)setManualChecks(payload.checks&&typeof payload.checks==='object'?payload.checks:{});
+   }catch(error){failures++;retryDelay=pollRetryMs(error,failures);if(alive&&sequence===checksSeq.current){setIsAdmin(false);setChecksReady(false);setChecksError((error as Error).message);}}
+   finally{requestInFlight=false;if(initial&&alive&&sequence===checksSeq.current)setChecksLoading(false);}
+  };
+  const poll=async()=>{
+   await readSharedChecks(false);
+   if(alive)timer=setTimeout(poll,retryDelay||(document.visibilityState==='visible'?5_000:15_000));
+  };
+  // Load the marks immediately, then use a tiny revision-only request every
+  // five seconds. The viewer sees a new admin mark quickly without reloading
+  // MB51, COOIS, SCRAP or any stock tab.
+  void (async()=>{await readSharedChecks(true);if(alive)timer=setTimeout(poll,retryDelay||5_000);})();
+  return()=>{alive=false;if(timer)clearTimeout(timer);};
+ },[data.id,data.version]);
+ const manualCount=Object.values(manualChecks).filter(Boolean).length;
+ const missingMb51Orders=Object.entries(data.mb51OrderCoverage||{}).filter(([,count])=>count===0).map(([op])=>op);
+ /** The server accepts a bounded list per request. Marks are stored in pages
+  * (one per OP group), so keys go sorted by OP: each chunk touches few pages and
+  * costs a handful of D1 writes. If one chunk fails, what was already saved
+  * stays saved and the next poll shows it. */
+ const CHECK_CHUNK=5000;
+ async function saveChecks(input:string[],checked:boolean){
+  if(!isAdmin||!input.length||checksWriting.current)return;
+  const keys=[...input].sort();
+  const sequence=checksSeq.current;checksWriting.current=true;setChecksSaving(true);
+  const done:string[]=[];
+  try{
+   for(let i=0;i<keys.length;i+=CHECK_CHUNK){
+    const chunk=keys.slice(i,i+CHECK_CHUNK);
+    if(keys.length>CHECK_CHUNK)setChecksProgress(`Salvando ${Math.min(i+chunk.length,keys.length).toLocaleString('pt-BR')} de ${keys.length.toLocaleString('pt-BR')}…`);
+    const payload=await checksRequest('/api/checks?id='+encodeURIComponent(data.id),'POST',{id:data.id,keys:chunk,checked});
+    if(sequence!==checksSeq.current)return;
+    if(Number.isSafeInteger(payload.revision))checksRevision.current=Number(payload.revision);
+    done.push(...chunk);
+   }
+   setChecksError('');
+  }catch(error){
+   if(sequence===checksSeq.current)setChecksError((error as Error).message+(done.length?` ${done.length.toLocaleString('pt-BR')} de ${keys.length.toLocaleString('pt-BR')} marcações já foram salvas; clique novamente para concluir.`:''));
+  }finally{
+   if(sequence===checksSeq.current){
+    checksNeedSnapshot.current=true;
+    if(done.length)setManualChecks(current=>{const next={...current};for(const key of done){if(checked)next[key]=true;else delete next[key];}return next;});
+    checksWriting.current=false;setChecksSaving(false);setChecksProgress('');
+   }
+  }
+ }
+ function toggleManual(row:Row){
+  if(!isAdmin)return;
+  const key=rowKey(row);
+  void saveChecks([key],!manualChecks[key]);
+ }
+ /** Limpar tudo: um pedido só ao servidor, que apaga as páginas de marcação da BOM numa transação. */
+ async function clearManualChecks(){
+  if(!isAdmin||checksWriting.current)return;
+  if(typeof window!=='undefined'&&!window.confirm(`Limpar as ${manualCount.toLocaleString('pt-BR')} marcações OK desta BOM?\n\nOs itens voltam a pedir ao 2000 e saem dos 100% no gráfico. A equipe vê a mudança.`))return;
+  const sequence=checksSeq.current;checksWriting.current=true;setChecksSaving(true);
+  try{
+   const payload=await checksRequest('/api/checks?id='+encodeURIComponent(data.id),'POST',{id:data.id,clear:true});
+   if(sequence!==checksSeq.current)return;
+   if(Number.isSafeInteger(payload.revision))checksRevision.current=Number(payload.revision);
+   setManualChecks({});setChecksError('');
+  }catch(error){if(sequence===checksSeq.current)setChecksError((error as Error).message);}
+  finally{if(sequence===checksSeq.current){checksNeedSnapshot.current=true;checksWriting.current=false;setChecksSaving(false);}}
+ }
+
+ async function readStock(id:string){
+  const module=stockModule(id);
+  if(!module)throw Error(`Depósito ${id} indisponível.`);
+  // /api/automatic already returns the SAP snapshot or reads the stock tab.
+  // A preceding /api/data download duplicates the same rows and can time out
+  // before the current source is even requested.
+  return readAutomatic({id,name:module.name,revision:'',source:'',rows:[]});
+ }
+ async function refresh(){
+  if(!sourceReady||refreshing.current)return;
+  refreshing.current=true;
+  clearAutomaticCache();
+  const n=++seq.current;setBusy(true);setError('');const errors:string[]=[];
+  // The 7000/2000 balances are the only sources used to decide a Warehouse
+  // request. Load those first so the report becomes usable without waiting on
+  // the informational 1500 tab.
+  const primary=await Promise.all([depot,'2000'].map(async id=>{try{return await readStock(id);}catch(e){errors.push(`Depósito ${id}: ${(e as Error).message}`);return null;}}));
+  if(n!==seq.current){refreshing.current=false;return;}
+  setStocks([primary[0],primary[1],null]);setError(errors.join(' '));setReadAt(new Date().toLocaleString('pt-BR'));setBusy(false);
+  // 1500 is displayed as a reference only and never affects coverage. Read
+  // it after the first paint so a slow/absent tab cannot block the dashboard.
+  try{
+   const reference=await readStock('1500');
+   if(n===seq.current)setStocks(previous=>[previous[0],previous[1],reference]);
+  }catch(e){if(n===seq.current)setError(previous=>[previous,`Depósito 1500: ${(e as Error).message}`].filter(Boolean).join(' '));}
+  finally{if(n===seq.current)refreshing.current=false;}
+ }
+ useEffect(()=>{
+  setStocks([null,null,null]);setError('');
+  // Let the MB51/COOIS/SCRAP sync finish before opening the two stock reads.
+  // This avoids six simultaneous Google requests on the first paint while
+  // the old report remains visible to the user.
+  if(!sourceReady||syncing){setBusy(false);return;}
+  void refresh();
+  return()=>{seq.current++;refreshing.current=false;};
+ },[data.id,depot,sourceReady,syncing]);
+ useEffect(()=>{setOp('all');setPage(0)},[data.id]);
+ useEffect(()=>setPage(0),[op,cls,search,view,stockFilter]);
+
+ // Do not expand every BOM × OP combination before a manual source update.
+ useEffect(()=>{
+  let alive=true;setPartFlags([]);
+  requestJson('/api/part-flags?id='+encodeURIComponent(data.id)).then(payload=>{if(alive)setPartFlags(Array.isArray(payload?.flags)?payload.flags:[]);}).catch(()=>{});
+  return()=>{alive=false;};
+ },[data.id]);
+ const baseReport=useMemo(()=>sourceReady?shortageReport(data,depot==='7000'?stocks[0]:null,stocks[2],stocks[1],depot==='7001'?stocks[0]:null):EMPTY_REPORT,[data,stocks,sourceReady,depot]);
+ // Peça removida sai de tudo; peça KIT continua na conferência, mas não pede ao 2000.
+ const flaggedReport=useMemo(()=>applyPartFlags(baseReport,flagsMap(partFlags)),[baseReport,partFlags]);
+ // Item marcado OK (ADM) ou de OP concluída: fica na lista para auditoria, mas não pede ao 2000 e conta 100% no gráfico.
+ const report=useMemo(()=>markOkRows(flaggedReport,manualChecks,opStatus.states),[flaggedReport,manualChecks,opStatus.states]);
+ const materialRows=useMemo(()=>mb51MaterialRows(data,report.allRows,report.removedParts.map(part=>part.material)),[data,report]);
+ async function setPartFlag(material:string,description:string,change:{kit?:boolean;removed?:boolean}){
+  if(!isAdmin||flagsBusy)return;
+  const code=material.trim();
+  if(change.removed&&typeof window!=='undefined'&&!window.confirm(`Remover a peça ${code}${description?` (${description})`:''} desta BOM?\n\nEla sai da conferência, do WAREHOUSE, dos gráficos e do e-mail em todas as OPs. Dá para restaurar em Peças removidas.`))return;
+  setFlagsBusy(code);
+  try{
+   const payload=await requestJson('/api/part-flags?id='+encodeURIComponent(data.id),{id:data.id,material:code,...change});
+   setPartFlags(Array.isArray(payload?.flags)?payload.flags:[]);
+   toast.success(change.removed===true?`Peça ${code} removida desta BOM.`:change.removed===false?`Peça ${code} restaurada.`:change.kit?`Peça ${code} marcada como KIT: não pede ao 2000.`:`Peça ${code} não é mais KIT.`);
+  }catch(error){toast.error((error as Error).message);}
+  finally{setFlagsBusy('');}
+ }
+ const deferredSearch=useDeferredValue(search);
+ const filteredSets=useMemo(()=>{
+  const normalizedSearch=deferredSearch.toLowerCase();
+  const matches=(r:Row)=>(op==='all'||r.op===op)&&(cls==='all'||String(r.classification||'').trim().toUpperCase()===cls)&&`${r.material||''} ${r.description||''} ${r.op||''}`.toLowerCase().includes(normalizedSearch);
+  return {
+   materials:materialRows.filter(row=>(op==='all'||row.op===op)&&(cls==='all'||String(row.classification||'').trim().toUpperCase()===cls)&&row.mb51Search.includes(normalizedSearch)),
+   missing:report.rows.filter(matches),
+   complete:report.completed.filter(matches),
+   review:report.reviewRows.filter(matches),
+   scrap:report.scrapRows.filter(matches)
+  };
+ },[report,materialRows,op,cls,deferredSearch]);
+ const stockCounts=useMemo(()=>Object.fromEntries(Object.keys(stockLabels).map(key=>[key,filteredSets.missing.filter(row=>row.stockSituation===key).length])),[filteredSets.missing]);
+ const visibleMissing=filteredSets.missing;
+ const visibleComplete=filteredSets.complete;
+ const visibleReview=filteredSets.review;
+ const visibleScrap=filteredSets.scrap;
+ const sapCounts=useMemo(()=>{
+  const matches=(row:Row)=>(op==='all'||row.op===op)&&(cls==='all'||String(row.classification||'').trim().toUpperCase()===cls)&&`${row.material||''} ${row.description||''} ${row.op||''}`.toLowerCase().includes(deferredSearch.toLowerCase());
+  return {pending:baseReport.rows.filter(matches).length,complete:baseReport.completed.filter(matches).length,review:baseReport.reviewRows.filter(matches).length};
+ },[baseReport,op,cls,deferredSearch]);
+ const filtered=view==='materials'?filteredSets.materials:view==='missing'?visibleMissing.filter(row=>stockFilter==='all'||row.stockSituation===stockFilter):view==='complete'?visibleComplete:view==='review'?visibleReview:view==='scrap'?visibleScrap:[];
+ const overviewRows=[...visibleMissing,...visibleComplete,...visibleReview];
+ // Items already attended by MB51 need no manual OK: leaving them out avoids
+ // thousands of useless shared writes when marking a whole view.
+ const bulkVisibleRows=view==='overview'?overviewRows:filtered;
+ const bulkRows=bulkVisibleRows.filter(row=>!row.mb51Only&&row.completion!=='complete'&&opStatus.states[String(row.op)]?.status!=='complete');
+ const bulkMarkedCount=bulkRows.filter(row=>!!manualChecks[rowKey(row)]).length;
+ function markAllVisible(){
+  if(!isAdmin)return;
+  if(checksWriting.current||checksSaving){toast.info('As marcações estão sendo salvas. Aguarde a conclusão.');return;}
+  if(checksLoading||!checksReady){toast.info('Aguarde o carregamento das marcações e clique novamente.');return;}
+  if(!sourceReady||syncing){toast.info(syncing?'Os dados estão sendo atualizados. Aguarde a conclusão.':'Clique em Atualizar dados para carregar os itens desta BOM.');return;}
+  const toMark=bulkRows.filter(row=>!manualChecks[rowKey(row)]);
+  if(!toMark.length){
+   toast.info(!bulkVisibleRows.length?'Nenhum item encontrado nos filtros atuais.':bulkRows.length?'Todos os itens desta seleção já estão marcados como OK.':'Todos os itens desta seleção já estão atendidos no SAP ou pertencem a OPs concluídas.');
+   return;
+  }
+  const label=`os ${toMark.length.toLocaleString('pt-BR')} itens ainda não atendidos desta ${view==='overview'?'visão':'lista'}`;
+  if(typeof window!=='undefined'&&!window.confirm(`Marcar como OK ${label}?\n\nA marcação será compartilhada com a equipe e ficará bloqueada para usuários de consulta.`))return;
+  void saveChecks(toMark.map(rowKey),true);
+ }
+ const allOps=useMemo(()=>[...new Set((data.ops?.length?data.ops:report.allRows.map(r=>String(r.op))).map(String))],[data.ops,report]);
+ const pages=Math.max(1,Math.ceil(filtered.length/25)),current=Math.min(page,pages-1);
+ const opStats=useMemo(()=>{
+  const stats=new Map<string,{missing:number;complete:number;review:number}>();
+  const add=(rows:Row[],field:'missing'|'complete'|'review')=>{for(const row of rows){const key=String(row.op||'');const current=stats.get(key)||{missing:0,complete:0,review:0};current[field]++;stats.set(key,current);}};
+  add(report.rows,'missing');add(report.completed,'complete');add(report.reviewRows,'review');
+  return stats;
+ },[report]);
+ const opCounts=(value:string)=>opStats.get(value)||{missing:0,complete:0,review:0};
+ function selectOrder(value:string){const counts=opCounts(value);setOp(value);setStockFilter('all');setView(view==='materials'?'materials':counts.missing?'missing':counts.review?'review':'complete');}
+ function selectChartOrder(value:string){setCls('all');setSearch('');selectOrder(value);}
+
+ async function exportExcel(){
+  const x=await import('xlsx');
+  const exportRows=view==='overview'?overviewRows:filtered;
+  const sheet=x.utils.json_to_sheet(exportRows.map(r=>({
+   OP:r.op,SAP:r.material,Descrição:r.description,Classe:r.classification,UMB:r.unit,
+   'Qtd. BOM':r.required,'Qtd. BOM original':r.originalRequired??r.required,'Quantidade corrigida':r.quantityCorrected?'Sim':'Não','Consumido MB51':r.consumed,'SCRAP adicional comprovado':r.scrapAdjustment??r.scrapApplied??0,'Consumo efetivo':r.consumedWithScrap,'Diferença de consumo BOM × SAP + SCRAP':r.pending,'Excesso acima da BOM':r.overage?'Sim':'Não','Fonte do consumo':r.consumptionSource||'—',
+   'Consumo ZPP009':r.usesZppActual?r.zppConsumed??null:null,'ZPP009 e MB51 divergem':r.sapSourceMismatch?'Sim':'Não','Fonte da unidade':r.sapUnitSource||'BOM cadastrada',
+   'Fonte da previsão':r.requiredSource||'BOM cadastrada','Previsto cadastrado':r.portalRequired??r.originalRequired??r.required,'Leitura ZPP009':data.sapPlanning?.readAt||'',
+   'Fonte MB51 desta OP':data.mb51SourceByOp?.[r.op]?.source||data.source,'Leitura MB51 desta OP':data.mb51SourceByOp?.[r.op]?.readAt||data.updatedAt||'',
+   'Saídas 261':data.mb51Evidence?.[movementKey(r.material,r.op)]?.issued??null,'Estornos 262':data.mb51Evidence?.[movementKey(r.material,r.op)]?.reversed??null,'Registros MB51':data.mb51Evidence?.[movementKey(r.material,r.op)]?.count??0,
+   'Origem do material':r.mb51Only?'Fora da BOM · MB51':'BOM',['Saldo '+depot+' (produção)']:r.sProduction,'Depósito produção':depot,'Saldo 2000 (Warehouse)':r.s2000,'Saldo 1500 (referência)':r.s1500,['Disponível '+depot]:r.available,'Disponível 2000':r.available2000,
+   ['Coberto no '+depot]:r.covered,'Necessário do 2000':r.request,'Pode transferir do 2000':r.transferable2000,['Sem saldo '+depot+' + 2000']:r.uncoveredBoth,'Situação do saldo':r.mb51Only?'Fora da BOM':r.completion==='review'?'Conferir dados':stockLabels[r.stockSituation]||'Consumo atendido','Itens da BOM consolidados':r.bomLines,
+   'Status manual da OP':OP_STATUS_LABELS[opStatus.states[r.op]?.status||'not_started'],'Diagnóstico SCRAP':scrapLabel(r.scrapStatus||'none'),'Qtd. SCRAP':r.scrapQuantity,'Lançamentos SCRAP':r.scrapCount,'Marcação manual':manualChecks[rowKey(r)]?'Sim':'Não','KIT':r.kit?'Sim':'Não',Status:r.mb51Only?'Fora da BOM':r.completion,Orientação:r.action
+  })));
+  sheet['!cols']=[{wch:18},{wch:18},{wch:45},{wch:9},{wch:9},{wch:14},{wch:16},{wch:18},{wch:18},{wch:18},{wch:14},{wch:14},{wch:25},{wch:18},{wch:24},{wch:18},{wch:14},{wch:70}];
+  const book=x.utils.book_new();x.utils.book_append_sheet(book,sheet,view==='materials'?'Materiais_OPs':view==='overview'?'Visao_Geral':view==='missing'?'Pendencias':view==='complete'?'Concluidos':view==='scrap'?'Scrap_Duplicidades':'Conferir');
+  if(view==='materials'){
+   const seen=new Set<string>();
+   const documents=exportRows.flatMap(row=>{
+    const key=movementKey(row.material,row.op);if(seen.has(key))return [];seen.add(key);
+    return (data.mb51Evidence?.[key]?.documents||[]).map(doc=>({OP:row.op,SAP:row.material,Descrição:row.description,MIGO:doc.document,Ano:doc.year,Item:doc.item,Movimento:doc.type,'Quantidade com sinal':doc.quantity,UMB:doc.unit||row.unit,Depósito:doc.depot,Data:movementDate(doc.date)}));
+   });
+   const migos=x.utils.json_to_sheet(documents,{header:['OP','SAP','Descrição','MIGO','Ano','Item','Movimento','Quantidade com sinal','UMB','Depósito','Data']});
+   migos['!cols']=[{wch:18},{wch:18},{wch:45},{wch:18},{wch:8},{wch:8},{wch:12},{wch:20},{wch:9},{wch:12},{wch:14}];
+   x.utils.book_append_sheet(book,migos,'MIGOs_MB51');
+  }
+  const info=x.utils.aoa_to_sheet([
+   ['Modelo',data.name],['Revisão',data.revision],['Consulta',readAt],['Origem BOM × SAP',data.source||'Não disponível'],
+   ['Regra MB51','261 conta como consumo, 262 desconta estorno e outros tipos são ignorados.'],
+   ['Materiais repetidos na BOM','Linhas com o mesmo SAP e unidade são somadas; o consumo MB51 correspondente entra uma vez por OP.'],
+   ['Regra dos depósitos',`Primeiro ${depot}, em todas as classes. Necessário do 2000 = máximo(pendência de consumo − disponível ${depot}, 0). Transferível = mínimo(necessário do 2000, disponível 2000). Sem saldo nos dois = necessário − transferível. Cada OP consulta o mesmo saldo, sem reserva entre ordens.`],
+   ['Regra do 1500',`Exibido separadamente; não substitui o saldo dos depósitos 2000 ou ${depot}.`],
+   [depot,stocks[0]?.source||'Não disponível',stocks[0]?.updatedAt||'Sem data'],
+   ['2000',stocks[1]?.source||'Não disponível',stocks[1]?.updatedAt||'Sem data'],
+   ['1500',stocks[2]?.source||'Não disponível',stocks[2]?.updatedAt||'Sem data'],
+   ['SCRAP',data.scrapSource||'Não configurada',data.scrap?.length||0],
+   ['Combinações para conferência',report.unknown],['Diagnósticos SCRAP/duplicidade',report.scrapRows.length],['Visão',view]
+  ]);
+  x.utils.book_append_sheet(book,info,'Criterios');
+  const filename=view==='materials'?'Materiais-OPs-MIGOs.xlsx':view==='overview'?'Resumo-BOM-SAP.xlsx':view==='missing'?'Pendencias-OP.xlsx':view==='complete'?'Concluidos-OP.xlsx':view==='scrap'?'Scrap-Duplicidades.xlsx':'Conferir-MB51.xlsx';
+  x.writeFile(book,filename);
+ }
+
+ if(view==='warehouse')return <section className="shortages panel warehouse-screen">
+  <div className="panel-head"><div><h2>Resumo Warehouse</h2><p>{data.name} · {data.revision} · todas as ordens desta BOM</p></div><button disabled={busy||!sourceReady} onClick={refresh}>{busy?'Consultando…':'Atualizar depósitos'}</button></div>
+  {(error||checksError)&&<div className="notice" role="alert">{[error,checksError].filter(Boolean).join(' ')}</div>}
+  {!sourceReady?<div className="empty source-wait" role="status"><h3>{syncing?'Conferindo a MB51 atual…':'Atualize as fontes para montar o resumo'}</h3><p>Clique em Atualizar dados no topo. O resumo usa MB51, SCRAP, os saldos e as marcações do administrador.</p></div>:<Warehouse key={data.id} rows={report.allRows} data={data} stocks={stocks} statuses={opStatus.states} checks={manualChecks} ready={!busy&&!opStatus.loading&&!opStatus.error&&checksReady&&!checksSaving&&!checksError} onSelect={selectChartOrder}/>}
+ </section>;
+
+ const tabLabel=view==='materials'?'Todos os materiais / MIGOs':view==='chart'?'Gráfico por OP':view==='overview'?'Visão geral':view==='missing'?'Diferenças BOM × SAP':view==='complete'?'Atendidos no SAP':view==='scrap'?'SCRAP / duplicidades':'Conferir dados';
+ const movementNote=hasZppActual?'A previsão e o consumo da OP vêm da ZPP009 (BOM QTY e Actual input of raw material). A MB51 mantém os documentos 261/262 para auditoria. Diferenças entre as fontes ficam visíveis. SCRAP e marcações OK não alteram o consumo SAP.':'O consumo é cruzado pelas colunas Material e Ordem do SAP. O 261 conta como consumo e o 262 como estorno. A coluna auxiliar NEW COD não substitui uma Ordem preenchida. '+(data.sapPlanning?'A previsão vem da ZPP009 desta OP. SCRAP e marcações da equipe não alteram o consumo SAP. Dados sem previsão ou unidade comprovada ficam para conferência.':'A diferença é calculada contra a revisão da BOM selecionada; compare a revisão correta da OP. Marcar uma OP em verde indica a conclusão informada pela equipe, sem criar apontamentos SAP.');
+
+ return <section className={`shortages panel${view==='chart'?' chart-screen':''}`}>
+  <div className="panel-head"><div><h2>{tabLabel}</h2><p><b className="active-bom">{data.name} · {data.revision}</b> · {op==='all'?`Todas as ${(data.ops||[]).length} OPs desta BOM`:`OP ${op} · ${OP_STATUS_LABELS[opStatus.states[op]?.status||'not_started']}`} · {hasZppActual?'ZPP009 · conferência MB51':'BOM × MB51'} · {depot} primeiro → 2000 somente para o restante</p></div><div className="actions" hidden={view==='chart'}><button disabled={busy||!sourceReady} onClick={refresh}>{busy?'Consultando…':'Atualizar depósitos'}</button><button disabled={busy||!sourceReady||!overviewRows.length} onClick={exportExcel}>Exportar resumo</button>{isAdmin&&<button type="button" className="op-item-add" disabled={syncing} onClick={()=>setAddItemOpen(true)}><Plus size={16}/>Adicionar item à OP</button>}{isAdmin&&<button className="manual-bulk" type="button" aria-busy={checksLoading||checksSaving||syncing} onClick={markAllVisible} title="Marca como OK os itens pendentes da lista filtrada">{checksProgress||(bulkMarkedCount===bulkRows.length&&bulkRows.length?'Tudo marcado como OK':`Marcar tudo como OK (${bulkRows.length.toLocaleString('pt-BR')})`)}</button>}<AllOpsOkButton ops={(data.ops||[]).map(String)} control={opStatus} bomLabel={`${data.name} · ${data.revision}`}/>{isAdmin&&manualCount>0&&<button className="manual-clear" type="button" disabled={checksLoading||checksSaving} onClick={()=>void clearManualChecks()}>Limpar marcações compartilhadas ({manualCount})</button>}{!isAdmin&&<span className="permission-note">Somente leitura · marcações do administrador</span>}</div></div>
+  {view!=='chart'&&<details className="shortage-details"><summary>Fontes e critérios de cálculo</summary><div className="shortage-sources"><span><b>BOM × SAP</b> · {data.source} · {data.updatedAt||'data não informada'}</span><span><b>SCRAP</b> · {data.scrapSource||'Aguardando Atualizar'}</span>{[depot,'2000','1500'].map((id,i)=><span key={id}><b>Depósito {id}</b> · {stocks[i]?.rows.length?`${stocks[i]?.source} · ${stocks[i]?.updatedAt||'data não informada'}`:'Base indisponível / não importada'}</span>)}<span>Consulta: {readAt||'—'}</span><span>Fontes pesadas: somente ao clicar em Atualizar · marcações: sincronização leve</span><span>{isAdmin?'Perfil: administrador · pode marcar':'Perfil: consulta · marcações bloqueadas'}</span></div>{sourceReady&&<div className="notice shortage-explanation"><b>Como ler este painel:</b> {movementNote} As diferenças de consumo representam combinações Material/OP; não comprovam falta física. A diferença usa a fonte de consumo indicada na linha. Em todas as classes, o {depot} cobre primeiro; o 2000 é consultado somente para o restante. O 1500 fica separado. A leitura atual cruza SCRAP por Material + OP e documento/ano/item: o que já está na MB51 não é somado novamente. Sem quantidade ou documento comprovável, o SCRAP fica para conferência; nenhuma peça é inventada. Nas linhas, verde = consumo atendido ou marcação manual; azul = há saldo no {depot}, com consumo a conferir; amarelo = há saldo para transferir do 2000; vermelho = saldo insuficiente nos dois; cinza = dados a conferir. As marcações ficam salvas no servidor e aparecem para todos, mas só o administrador pode alterá-las. {report.unknown>0&&`${report.unknown} combinações material/OP precisam de conferência; veja a aba Conferir dados.`}</div>}</details>}
+  {(error||checksError)&&<div className="notice" role="alert">{[error,checksError].filter(Boolean).join(' ')}</div>}
+  {sourceReady&&data.sapPlanning&&<div className="notice sap-planning-note" role="status"><b>{hasZppActual?'Previsão e consumo por OP · ZPP009':'Previsão por OP · ZPP009'}</b><p>{data.sapPlanning.coveredOps} de {(data.ops||[]).length} OPs com componentes na fonte. {data.sapPlanning.addedPairs} inclusões e {data.sapPlanning.quantityDifferences} quantidades diferentes do cadastro nesta BOM. O cadastro original foi preservado.</p><p><b>Conferência SAP no filtro:</b> {sapCounts.pending} pendências · {sapCounts.complete} atendidos · {sapCounts.review} para conferir. {hasZppActual?'Estes números usam o consumo informado na ZPP009, com a MB51 separada para auditoria.':'Estes números usam os lançamentos SAP e incluem itens dispensados pela equipe.'} Marcações OK não apagam diferenças SAP.</p>{data.sapPlanning.missingOps.length>0&&<p>Sem previsão ZPP009: {data.sapPlanning.missingOps.join(', ')}. Estas OPs ficam em Conferir dados.</p>}{data.sapPlanning.error&&<p>{data.sapPlanning.error}</p>}</div>}
+  {!sourceReady&&view!=='chart'?<div className="empty source-wait" role="status"><h3>{syncing?'Conferindo a MB51 atual…':'A conciliação MB51 ainda não foi atualizada'}</h3><p>{syncError?`${syncError} Os resultados antigos ficam ocultos até uma leitura válida.`:'Clique em Atualizar no topo para ler MB51, SCRAP e saldos antes de consultar as faltas.'}</p></div>:<>
+
+  {view!=='chart'&&view!=='materials'&&<div className="stock-rule-banner"><div><b>1 · Conferir consumo da OP</b><span>{hasZppActual?'Previsto − consumo ZPP009':data.sapPlanning?'ZPP009 − MB51':'BOM − MB51/SCRAP'}</span></div><div><b>2 · Usar o saldo do {depot}</b><span>Se cobre, não solicitar ao 2000</span></div><div><b>3 · Conferir o restante no 2000</b><span>Mostrar quanto pode transferir e quanto falta nos dois</span></div></div>}
+  {sourceReady&&missingMb51Orders.length>0&&<div className="notice mb51-coverage-note"><b>{missingMb51Orders.length} OPs sem movimentos 261/262 nesta MB51.</b> {hasZppActual?'Quando o consumo está informado na ZPP009, essa fonte permite conferir a OP. A ausência na MB51 permanece indicada para auditoria.':'A conferência SAP dessas ordens precisa de dados; elas não entram como falta confirmada. Confira o período e a extração completa.'}</div>}
+  <div hidden={view==='chart'} className="shortage-view-tabs" role="tablist" aria-label="Situação BOM × SAP">
+   <button role="tab" aria-selected={view==='overview'} aria-pressed={view==='overview'} onClick={()=>setView('overview')}>Visão geral</button>
+   <button role="tab" aria-selected={view==='chart'} aria-pressed={view==='chart'} onClick={()=>{setOp('all');setCls('all');setSearch('');setView('chart');}}>Gráfico por OP</button>
+   <button role="tab" aria-selected={view==='materials'} aria-pressed={view==='materials'} onClick={()=>setView('materials')}>Todos os materiais / MIGOs <b>{count(materialRows.length)}</b></button>
+   <button role="tab" aria-selected={view==='missing'} aria-pressed={view==='missing'} onClick={()=>setView('missing')}>Diferenças BOM × SAP <b>{count(report.rows.length)}</b></button>
+   
+   <button role="tab" aria-selected={view==='complete'} aria-pressed={view==='complete'} onClick={()=>setView('complete')}>Atendidos no SAP <b>{count(report.completed.length)}</b></button>
+   <button role="tab" aria-selected={view==='review'} aria-pressed={view==='review'} onClick={()=>setView('review')}>Conferir dados <b>{count(report.reviewRows.length)}</b></button>
+   <button role="tab" aria-selected={view==='scrap'} aria-pressed={view==='scrap'} onClick={()=>setView('scrap')}>SCRAP / duplicidades <b>{count(report.scrapRows.length)}</b></button>
+  </div>
+  {view==='chart'?<OpProgressChart rows={report.allRows} ops={allOps} revision={`${data.name} · ${data.revision}`} updatedAt={data.updatedAt} onSelect={selectChartOrder} statuses={opStatus.states} control={opStatus} sourceReady={sourceReady} actions={<GraficoEmail data={data} rows={report.allRows} ops={allOps} stocks={stocks} statuses={opStatus.states} checks={manualChecks} sourceReady={sourceReady} ready={!busy&&!opStatus.loading&&!opStatus.error&&checksReady&&!checksSaving&&!checksError}/>}/>:<div className="shortage-layout">
+   <nav className="op-rail" aria-label="OPs">
+   <button aria-pressed={op==='all'} onClick={()=>setOp('all')}><span>Todas as OPs</span><small>Visualizar ordens desta BOM</small></button>
+    {allOps.map(o=>{const status=opStatus.states[o]?.status||'not_started';return <div key={o} className={`op-card status-${status}`}><OpStatusButton op={o} control={opStatus}/><button className="op-select" aria-pressed={op===o} onClick={()=>selectOrder(o)}><span>OP {o}</span><small>Ver materiais da OP →</small></button></div>})}
+   </nav>
+   <div className="shortage-content">{op!=='all'&&<div className="selected-op-status"><OpStatusButton op={op} control={opStatus}/><b>OP {op}</b><small>{opStatus.states[op]?.status==='complete'?'Concluída pela equipe. Confira a revisão da BOM e os documentos das diferenças abaixo. Esta OP não entra nos pedidos Warehouse.':'Status manual de acompanhamento'}</small></div>}
+    <div className="filters"><label className="search"><input aria-label={view==='materials'?'Buscar material, OP ou MIGO':'Buscar material ou OP'} placeholder={view==='materials'?'SAP, descrição, OP ou MIGO':'SAP, descrição ou OP'} value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Classe" value={cls} onChange={e=>setCls(e.target.value)}><option value="all">Todas as classes</option>{['A','B','C'].map(c=><option key={c} value={c}>Classe {c}</option>)}</select><span>{view==='overview'?`${count(overviewRows.length)} combinações no resumo`:`${count(filtered.length)} ${view==='missing'?'diferenças SAP':view==='complete'?'atendidos no SAP':view==='scrap'?'diagnósticos SCRAP/duplicidade':view==='materials'?'combinações material/OP':'itens para conferir'}`}</span></div>
+    {report.removedParts.length>0&&<details className="removed-parts"><summary>Peças removidas desta BOM ({report.removedParts.length})</summary><ul>{report.removedParts.map(part=><li key={part.material}><b translate="no">{part.material}</b><span translate="no">{part.description||'—'}</span><small>{part.rows?`${part.rows} linha(s) fora da conferência`:'sem linhas nesta leitura'}</small>{isAdmin&&<button type="button" className="text-button" disabled={!!flagsBusy} onClick={()=>void setPartFlag(part.material,part.description,{removed:false})}>Restaurar</button>}</li>)}</ul></details>}
+    {view==='missing'&&<div className="stock-filter-tabs" role="group" aria-label="Filtrar disponibilidade nos depósitos"><button aria-pressed={stockFilter==='all'} onClick={()=>setStockFilter('all')}>Todas as diferenças <b>{count(visibleMissing.length)}</b></button>{Object.entries(stockLabels).map(([key,label])=><button className={key} key={key} aria-pressed={stockFilter===key} onClick={()=>setStockFilter(key)}>{label} <b>{count(stockCounts[key])}</b></button>)}</div>}
+    {view==='materials'?<MaterialsMb51 rows={filtered} data={data} page={page} onPageChange={setPage}/>:view==='overview'?<Overview depot={depot} pending={visibleMissing} complete={visibleComplete} review={visibleReview} ops={op==='all'?allOps:[op]} onSelect={selectOrder} busy={busy} statuses={opStatus.states}/>:<>
+     {busy&&view==='missing'?<div className="empty">Consultando saldos dos depósitos…</div>:<>
+      <TableViewport className="shortage-scroll" label="Materiais da OP"><table><thead><tr>{['Marcação','OP / Material',data.sapPlanning?'Previsto SAP · ZPP009':'Previsto BOM',hasZppActual?'Consumo SAP · fonte na linha':data.sapPlanning?'Consumo SAP · MB51':'Consumo efetivo','Diferença nesta base',`${depot} · Produção`,'2000 · Warehouse','Conferência'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{filtered.slice(current*25,current*25+25).map((r,i)=>{
+       const manual=!!manualChecks[rowKey(r)];const opDone=opStatus.states[r.op]?.status==='complete';const flagged=manual||opDone;const completed=manual||r.completion==='complete';
+       const evidence=data.mb51Evidence?.[movementKey(r.material,r.op)];
+       const explanation=r.completion==='review'?'Dados a conferir':r.completion==='complete'?'Quantidade atendida':r.mb51AheadOfZpp?'Previsto − consumo MB51':r.usesZppActual?'Previsto − consumo ZPP009':evidence&&!evidence.issue&&evidence.net===0?'Consumo estornado':!evidence&&data.mb51Evidence?'Não localizado na MB51':'Diferença de quantidade';
+       const rowClass=manual?'manual-complete-row':completed?'complete-row':opDone?'manual-complete-row op-complete-row':r.completion==='review'||r.stockSituation==='check_stock'?'review-row':r.stockSituation==='kit'?'kit-row':r.stockSituation==='covered_7000'?'covered-pending-row':r.stockSituation==='transfer_2000'?'transfer-pending-row':'pending-row';
+       return <tr className={rowClass} key={`${r.op}:${r.id}:${i}`}>
+        <td className="manual-cell"><button type="button" disabled={!isAdmin||checksLoading||checksSaving||(opDone&&!manual)} title={opDone&&!manual?'OK pela OP concluída. Reabra a OP para desmarcar os itens.':undefined} className={`manual-toggle${flagged?' is-checked':''}`} aria-pressed={flagged} aria-label={`${manual?'Desmarcar':'Marcar'} OP ${r.op} material ${r.material} como concluído${isAdmin?' pelo administrador':' pelo administrador (somente leitura)'}`} onClick={()=>toggleManual(r)}><span className="manual-toggle-mark">{flagged?'✓':'○'}</span><span>{manual?'OK · administrador':opDone?'OK · OP concluída':isAdmin?'Marcar como OK':'Somente leitura'}</span></button>{isAdmin&&<div className="part-actions"><button type="button" className={`part-kit${r.kit?' is-on':''}`} aria-pressed={!!r.kit} disabled={!!flagsBusy} title={r.kit?'Tirar a marcação KIT desta peça (todas as OPs da BOM)':'Peça KIT: continua na conferência, mas não vira pedido ao 2000 (todas as OPs da BOM)'} onClick={()=>void setPartFlag(String(r.material||''),String(r.description||''),{kit:!r.kit})}>KIT</button><button type="button" className="part-remove" disabled={!!flagsBusy} title="A peça não é usada: sai desta BOM em todas as OPs (dá para restaurar)" onClick={()=>void setPartFlag(String(r.material||''),String(r.description||''),{removed:true})}>Remover</button></div>}</td>
+        <td><b>OP {r.op}</b><span className="code" translate="no">{r.material}{r.kit&&<span className="kit-badge">KIT</span>}</span><span className="description" translate="no">{r.description}</span><small>Classe {r.classification||'não informada'}{r.bomLines>1?` · ${r.bomLines} linhas BOM`:''}{r.requiredSource==='ZPP009'?' · Componente ZPP009 desta OP':Array.isArray(r.applicableOps)&&' · Inclusão manual nesta OP'}</small></td>
+        <td className="num">{fmt(r.required)} <small>{r.unit}</small>{r.requiredSource==='ZPP009'&&<small>ZPP009 desta OP{r.portalRequired!==null&&r.portalRequired!==undefined&&r.portalRequired!==r.required?` · cadastro: ${fmt(r.portalRequired)}`:''}</small>}{isAdmin&&r.requiredSource!=='ZPP009'&&<button type="button" className="bom-quantity-edit" aria-label={`Editar quantidade da BOM do material ${r.material} na OP ${r.op}`} onClick={()=>setQuantityRow(r)}><Pencil size={11}/>Editar</button>}{r.quantityCorrected&&<small className="bom-quantity-corrected" title={`Quantidade original da BOM: ${fmt(r.originalRequired)} ${r.unit}`}>Corrigida</small>}</td>
+        <td className="num">{fmt(r.consumedWithScrap)} <small>{r.unit}</small>{r.mb51AheadOfZpp?<><small>MB51 · lançamento mais recente</small><small>ZPP009 colada: {fmt(r.zppConsumed)}</small></>:<>{r.usesZppActual&&<small>ZPP009 · consumo atual</small>}<small>MB51: {fmt(r.consumed)}{(r.scrapAdjustment??r.scrapApplied)?` · SCRAP adicional: ${fmt(r.scrapAdjustment??r.scrapApplied)}`:''}</small>{r.sapSourceMismatch&&<small className="proof-warning">ZPP009 e MB51 divergem</small>}</>}</td>
+        <td className={'num '+(r.completion==='complete'?'positive':'')}>{fmt(r.pending)} <small>{r.unit}</small><small>{explanation}</small></td>
+        <td className="num stock-7000">{fmt(r.sProduction)} <small>{r.unit}</small><small>{r.okMark?'OK · não precisa':r.kit&&r.completion==='pending'?'KIT · fora do pedido':r.completion==='pending'?`Cobre: ${fmt(r.covered)}`:'Saldo livre'}</small></td>
+        <td className="num stock-2000">{fmt(r.s2000)} <small>{r.unit}</small><small>{r.okMark?'Não pede ao 2000':r.kit&&r.completion==='pending'?'KIT · não pede ao 2000':r.completion==='pending'?`Pode transferir: ${fmt(r.transferable2000)}`:'Saldo livre'}</small></td>
+        <td className={'shortage-action '+(completed||r.request===0?'covered':'')}><b>{data.sapPlanning&&r.completion==='review'?r.action:manual?'Marcado como concluído pelo administrador.':opDone?'OK · OP concluída pela equipe. A diferença SAP fica registrada para auditoria; nada foi lançado no SAP.':r.kit&&r.completion==='pending'?'Peça KIT: chega pelo fluxo de kit. Confira o apontamento; não vira pedido de transferência do 2000.':r.action}</b><MovementProof row={r} data={data}/>{r.completion==='pending'&&!r.okMark&&!r.kit&&<StockProof row={r}/>}<details className="scrap-proof"><summary>SCRAP e saldo 1500</summary><p><span className={`scrap-badge scrap-${r.scrapStatus||'none'}`}>{scrapLabel(r.scrapStatus||'none')}</span></p><p>{r.scrapMessage}</p><p>1500: {fmt(r.s1500)} {r.unit} · saldo separado.</p><p>Necessário do 2000: <span className="stock-request">{fmt(r.request)} {r.unit}</span>. Sem saldo nos dois: <span className="stock-uncovered">{fmt(r.uncoveredBoth)} {r.unit}</span>.</p></details></td>
+       </tr>;
+      })}</tbody></table></TableViewport>
+      {!filtered.length&&<div className="empty">{view==='missing'?(op==='all'?'Nenhuma diferença de consumo nesta seleção.':'Nenhuma diferença de consumo nesta OP e filtro.') :view==='scrap'?'Nenhum SCRAP ou duplicidade foi encontrado nos filtros atuais.':'Nenhum registro para estes filtros.'}</div>}
+      <div className="table-footer"><span>{filtered.length} registros · quantidades por unidade</span><div><button disabled={current===0} onClick={()=>setPage(page-1)}>Anterior</button><span>{current+1} / {pages}</span><button disabled={current+1>=pages} onClick={()=>setPage(page+1)}>Próxima</button></div></div>
+     </>}
+    </>}
+  </div>
+ </div>}
+  </>}
+  {addItemOpen&&<OpItemDialog data={data} currentOp={op} onClose={()=>setAddItemOpen(false)} onSaved={onDataChanged}/>}
+  {quantityRow&&<BomQuantityDialog data={data} row={quantityRow} onClose={()=>setQuantityRow(null)} onSaved={onDataChanged}/>}
+ </section>;
+}
+
+
+
+

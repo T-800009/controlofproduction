@@ -1,0 +1,16 @@
+.ana-email-explanations{padding:14px;border:1px solid var(--w-border);border-radius:8px;background:var(--w-surface-2);font-size:12px}
+.ana-email-explanations-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.ana-email-explanations-head b{font-size:13px}
+.ana-email-explanations p{line-height:1.65;color:var(--w-text-2);margin:7px 0}
+.ana-email-explanations button{font-size:11px;min-height:32px;padding:7px 10px;flex-shrink:0}
+.ana-email-revision-review{margin-top:10px}
+.ana-email-revision-review summary{cursor:pointer;font-weight:600;padding:8px 0}
+.ana-email-revision-list{max-height:400px;overflow:auto;display:grid;gap:12px;padding:4px}
+.ana-email-revision-list article{padding:14px;border:1px solid var(--w-border);border-radius:6px;background:var(--w-surface)}
+.ana-email-revision-list article>small{display:block;margin-top:5px;color:var(--w-text-2);overflow-wrap:anywhere}
+.ana-email-revision-list article p{white-space:pre-wrap;overflow-wrap:anywhere}
+.ana-email-revision-list article label{display:block;font-size:11px;font-weight:600;margin:10px 0 6px}
+.ana-email-revision-list textarea{width:100%;padding:10px;border:1px solid var(--w-border-strong);border-radius:6px;background:var(--w-surface-2);color:var(--w-text);font:inherit;line-height:1.6;resize:vertical;min-height:80px}
+.ana-email-revision-list article button{margin-top:7px}
+.ana-email-revision-warning{padding:9px 12px;border-left:3px solid var(--w-warning-text,#b88843)}
+@media(max-width:620px){.ana-email-explanations-head{flex-direction:column}.ana-email-explanations{padding:12px}.ana-email-revision-list article{padding:10px}}

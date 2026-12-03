@@ -1,0 +1,79 @@
+import {normalize,type Row} from './materials.ts';
+import {mb51Columns} from './mb51-columns.ts';
+import {orderKey} from './mb51-evidence.ts';
+
+export const UPDATER_DEPOTS=['7000','7001','2000','1500'] as const;
+export type UpdaterDepot=typeof UPDATER_DEPOTS[number];
+export type SapReport=UpdaterDepot|'MB51'|'SAP';
+export type StockJobStatus='queued'|'running'|'saving'|'complete'|'failed';
+export type StockJob={id:string;depot:SapReport;status:StockJobStatus;createdAt:string;updatedAt:string;message:string;rows?:number;version?:string;agentHash?:string;orders?:string[]};
+export const STOCK_SCHEDULE_HOURS=[1,2,4] as const;
+export type StockScheduleHours=typeof STOCK_SCHEDULE_HOURS[number];
+export type StockSchedule={hours:StockScheduleHours;nextAt:string;lastQueuedAt?:string};
+export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule};
+export function updaterDepot(value:unknown):value is UpdaterDepot{return UPDATER_DEPOTS.includes(value as UpdaterDepot);}
+export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){return !!job&&['queued','running','saving'].includes(job.status)&&now-Date.parse(job.createdAt)<25*60_000;}
+
+export function sapOrders(values:unknown):string[]{
+ if(!Array.isArray(values)||!values.length||values.length>2500)throw Error('A COOIS deve conter de 1 a 2.500 OPs.');
+ if(values.some(value=>typeof value!=='string'||!/^\d{8,16}$/.test(value)))throw Error('A COOIS contém um número de OP inválido.');
+ return [...new Set<string>(values)];
+}
+
+export function cooisOrders(matrix:unknown[][]):string[]{
+ const aliases=new Set(['ordem','ordemdeproducao','ordemproducao','op','order','productionorder','aufnr']);
+ const header=matrix.slice(0,60).findIndex(row=>row.some(cell=>aliases.has(normalize(cell))));
+ if(header<0)throw Error('Não encontrei a coluna Ordem na COOIS.');
+ const column=matrix[header].findIndex(cell=>aliases.has(normalize(cell)));
+ const orders=matrix.slice(header+1).map(row=>orderKey(row[column])).filter(order=>/^\d{8,16}$/.test(order));
+ return sapOrders([...new Set(orders)]);
+}
+
+/** Keep the original SAP document fields used in BOM × OP and its MIGO evidence. */
+export function sapMb51Rows(matrix:unknown,orders:readonly string[]):Row[]{
+ if(!Array.isArray(matrix)||matrix.length<2||matrix.length>100_001||!Array.isArray(matrix[0])||matrix[0].length>160)throw Error('A MB51 deve conter o cabeçalho e os movimentos exportados.');
+ const headers=matrix[0],columns=mb51Columns(headers).filter(column=>column.name!=='Chave material + OP');
+ if(!['Centro','Depósito','UM básica'].every(name=>columns.some(column=>column.name===name)))throw Error('A MB51 precisa trazer Centro, Depósito e UM básica.');
+ const allowed=new Set(orders.map(orderKey));
+ return matrix.slice(1).map((cells:unknown,index:number)=>{
+  if(!Array.isArray(cells)||cells.length!==headers.length)throw Error(`Linha ${index+2} incompleta na MB51.`);
+  const row:Row={};
+  for(const {name,index:column} of columns){
+   const value=cells[column];
+   if(value!=null&&typeof value!=='string'&&typeof value!=='number'||typeof value==='string'&&value.length>240)throw Error(`Célula inválida na linha ${index+2} da MB51.`);
+   row[name]=value??'';
+  }
+  const op=orderKey(row.Ordem),movement=String(row['Tipo de movimento']).trim().replace(/\.0+$/,'');
+  const quantity=row.Quantidade;
+  if(!allowed.has(op)||String(row.Centro).trim().toUpperCase()!=='BR02'||!String(row.Material).trim()||!String(row['UM básica']).trim()||!['261','262'].includes(movement)||typeof quantity!=='number'||!Number.isFinite(quantity)||Math.abs(quantity)>1e12){
+   throw Error(`A linha ${index+2} da MB51 não corresponde às OPs da COOIS e aos movimentos 261/262 de BR02.`);
+  }
+  row.Ordem=op;
+  row['Tipo de movimento']=movement;
+  return row;
+ });
+}
+
+/** Accept the canonical, validated MB52 table from the Windows connector. */
+export function stockUpdaterRows(matrix:unknown,depot:UpdaterDepot):Row[]{
+ if(!Array.isArray(matrix)||matrix.length<2||matrix.length>20_001||!Array.isArray(matrix[0]))throw Error('A MB52 precisa conter cabeçalho e de 1 a 20.000 materiais.');
+ const headers=matrix[0];
+ const required=['Material','Centro','Depósito','UM básica','Utilização livre'];
+ const optional=['Texto breve material','Val.utiliz.livre','Localização'];
+ const columns=new Map<string,number>();
+ for(const name of [...required,...optional]){
+  const found=headers.flatMap((value:unknown,index:number)=>normalize(value)===normalize(name)?[index]:[]);
+  if(found.length>1||!found.length&&required.includes(name))throw Error(`Confira a coluna ${name} da MB52.`);
+  if(found.length)columns.set(name,found[0]);
+ }
+ const text=(row:unknown[],name:string,max=240)=>{const index=columns.get(name),value=index===undefined?'':row[index];if(value!==undefined&&value!==null&&typeof value!=='string'&&typeof value!=='number')throw Error('Há uma célula inválida na MB52.');const out=String(value??'').trim();if(out.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(out))throw Error('Há um texto inválido na MB52.');return out;};
+ return matrix.slice(1).map((row:unknown,index:number)=>{
+  if(!Array.isArray(row)||row.length!==headers.length)throw Error(`Linha ${index+2} incompleta na MB52.`);
+  const material=text(row,'Material',80),center=text(row,'Centro',8),sourceDepot=text(row,'Depósito',8),unit=text(row,'UM básica',16);
+  if(!material||!unit||center!=='BR02'||sourceDepot!==depot)throw Error(`A linha ${index+2} não corresponde ao centro BR02 e depósito ${depot}.`);
+  const quantity=row[columns.get('Utilização livre')!],value=columns.has('Val.utiliz.livre')?row[columns.get('Val.utiliz.livre')!]:null;
+  if(typeof quantity!=='number'||!Number.isFinite(quantity)||Math.abs(quantity)>1e12)throw Error(`Quantidade inválida na linha ${index+2}.`);
+  if(value!==null&&value!==''&&(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>1e15))throw Error(`Valor inválido na linha ${index+2}.`);
+  return {id:String(index+2),material,description:text(row,'Texto breve material'),center,depot,unit,quantity,value:value===''?null:value,location:text(row,'Localização')};
+ });
+}

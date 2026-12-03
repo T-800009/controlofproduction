@@ -1,0 +1,10 @@
+.ana-kob1-proof { margin-top: 12px; padding: 12px; border: 1px solid var(--w-border); border-radius: 8px; background: var(--w-surface-2); font-size: 12px; }
+.ana-kob1-copy-note { margin-bottom: 9px; padding-left: 9px; border-left: 3px solid var(--w-brand-text); }
+.ana-kob1-copy-note b { color: var(--w-brand-text); }
+.ana-kob1-copy-note p { margin: 4px 0 0; color: var(--w-text-2); }
+.ana-kob1-proof summary { cursor: pointer; font-weight: 650; }
+.ana-kob1-proof details > p { margin: 8px 0; }
+.ana-kob1-proof ul { display: grid; gap: 8px; max-height: 250px; overflow: auto; padding: 0; margin: 8px 0; list-style: none; }
+.ana-kob1-proof li { padding: 10px; border: 1px solid var(--w-border); border-radius: 6px; background: var(--w-surface); overflow-wrap: anywhere; }
+.ana-kob1-proof li p { margin: 5px 0 0; font-size: 11px; color: var(--w-text-3); }
+.ana-kob1-proof li .ana-kob1-ignored { color: var(--w-brand-text); }

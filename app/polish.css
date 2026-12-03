@@ -1,0 +1,200 @@
+/* MB51-73 · acesso, idioma e leitura. Carregado por último: só acrescenta e ajusta. */
+
+/* ---------- Cabeçalho: perfil, acesso e idioma ---------- */
+.header-right{gap:10px;flex-wrap:nowrap}
+.role-badge{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.8px;border:1px solid rgb(var(--w-ink) / 0.18);color:var(--w-text);background:rgb(var(--w-ink) / 0.051);white-space:nowrap}
+.role-badge.role-admin{border-color:rgb(var(--w-danger-rgb) / 0.6);background:rgb(var(--w-danger-rgb) / 0.122);color:var(--w-danger-text)}
+.role-badge.role-analyst{border-color:rgb(var(--w-warning-rgb) / 0.6);background:rgb(var(--w-warning-rgb) / 0.122);color:var(--w-warning-text)}
+.role-badge.role-viewer{border-color:rgb(var(--w-info-rgb) / 0.6);background:rgb(var(--w-info-rgb) / 0.102);color:var(--w-text)}
+.header-button,.shell .header-right form button.header-button{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:6px;border:1px solid rgb(var(--w-ink) / 0.18);background:transparent;color:var(--w-text);font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap;cursor:pointer}
+.header-button:hover{background:rgb(var(--w-ink) / 0.071);border-color:rgb(var(--w-ink) / 0.302)}
+.header-login{border-color:var(--w-brand);background:var(--w-brand);color:var(--w-on-brand)}
+.header-login:hover{background:var(--w-brand);border-color:var(--w-brand)}
+.lang-toggle{display:inline-flex;align-items:center;height:30px;padding:2px;border:1px solid rgb(var(--w-ink) / 0.18);border-radius:6px;gap:2px}
+.lang-toggle button{height:24px;min-width:32px;padding:0 7px;border:0;border-radius:4px;background:transparent;color:var(--w-text-2);font-size:11.5px;font-weight:800;letter-spacing:.4px;cursor:pointer}
+.lang-toggle button[aria-pressed=true]{background:var(--w-strong-bg);color:var(--w-strong-fg)}
+.lang-toggle button:focus-visible,.header-button:focus-visible{outline:2px solid var(--w-danger-text);outline-offset:2px}
+
+/* Faixa do modo consulta */
+.readonly-bar{position:sticky;top:var(--topbar-height,88px);z-index:25;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 4%;background:var(--w-surface-3);border-bottom:1px solid rgb(var(--w-info-rgb) / 0.302);color:var(--w-text);font-size:13px}
+.readonly-bar svg{flex:none;color:var(--w-info-text)}
+.readonly-bar a{margin-left:auto;color:var(--w-text);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.readonly-muted{margin-left:auto;color:var(--w-text-2)}
+/* Aviso único: gravação pausada (cota diária do Cloudflare D1) */
+.quota-bar{position:relative;z-index:24;display:flex;align-items:center;gap:10px;padding:9px 4%;background:rgb(var(--w-warning-rgb) / 0.12);border-bottom:1px solid rgb(var(--w-warning-rgb) / 0.4);color:var(--w-text);font-size:13px;line-height:1.45}
+.quota-bar>svg{flex:none;color:var(--w-warning-text)}
+.quota-bar b{color:var(--w-text)}
+.quota-bar button{margin-left:auto;flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:6px;border:1px solid rgb(var(--w-warning-rgb) / 0.4);background:transparent;color:var(--w-text);cursor:pointer}
+.quota-bar button:hover{background:rgb(var(--w-warning-rgb) / 0.16)}
+/* Sessão de ADM/Analista terminou (8 h) com a aba aberta */
+.session-bar{position:relative;z-index:24;display:flex;align-items:center;gap:10px;padding:9px 4%;background:rgb(var(--w-info-rgb) / 0.12);border-bottom:1px solid rgb(var(--w-info-rgb) / 0.4);color:var(--w-text);font-size:13px;line-height:1.45}
+.session-bar>svg{flex:none;color:var(--w-info-text)}
+.session-bar b{color:var(--w-text)}
+.session-bar .session-login{margin-left:auto;flex:none;height:28px;padding:0 12px;border-radius:6px;border:1px solid var(--w-brand);background:var(--w-brand);color:var(--w-on-brand);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.session-bar button:not(.session-login){flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:6px;border:1px solid rgb(var(--w-info-rgb) / 0.4);background:transparent;color:var(--w-text);cursor:pointer}
+
+/* Janela Acesso */
+.access-dialog{max-width:640px}
+.access-body{display:grid;gap:18px;margin-top:6px}
+.access-modes{display:grid;gap:10px;border:0;padding:0;margin:0}
+.access-modes legend{font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--w-text-2);margin-bottom:8px}
+.access-modes label{display:grid;grid-template-columns:auto auto 1fr;align-items:start;gap:10px;padding:13px 14px;border:1px solid rgb(var(--w-ink) / 0.122);border-radius:8px;cursor:pointer;background:rgb(var(--w-ink) / 0.02)}
+.access-modes label.selected{border-color:var(--w-brand);background:rgb(var(--w-brand-rgb) / 0.059)}
+.access-modes input{margin-top:3px;accent-color:var(--w-brand)}
+.access-modes b{display:block;font-size:14px}
+.access-modes small{display:block;margin-top:3px;font-size:12.5px;line-height:1.5;color:var(--w-text-2)}
+.access-warning{display:flex;gap:9px;align-items:flex-start;padding:11px 13px;border-radius:8px;background:rgb(var(--w-warning-rgb) / 0.102);border:1px solid rgb(var(--w-warning-rgb) / 0.4);color:var(--w-warning-text);font-size:12.5px;line-height:1.5;margin:0}
+.access-warning svg{flex:none;margin-top:2px}
+.access-link,.access-sessions{display:grid;gap:8px;padding-top:14px;border-top:1px solid rgb(var(--w-ink) / 0.078)}
+.access-link h3,.access-sessions h3{display:flex;align-items:center;gap:7px;margin:0;font-size:14px}
+.access-link small,.access-sessions small{font-size:12px;line-height:1.5;color:var(--w-text-2)}
+.access-link-row{display:flex;gap:8px}
+.access-link-row input{flex:1;min-width:0;padding:9px 10px;border-radius:6px;border:1px solid rgb(var(--w-ink) / 0.18);background:var(--w-bg);color:var(--w-text);font:12px ui-monospace,SFMono-Regular,Consolas,monospace}
+.access-link-row button{display:inline-flex;align-items:center;gap:6px;padding:0 12px;border-radius:6px}
+.access-link .text-button,.access-sessions .text-button{justify-self:start}
+.access-loading,.access-notice{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--w-text-2);margin:10px 0 0}
+.access-notice{color:var(--w-success-text)}
+
+@media(max-width:720px){
+ .readonly-bar{top:auto;position:relative;padding:8px 20px;font-size:12px}
+ .quota-bar,.session-bar{padding:8px 20px;font-size:12px}
+ .readonly-bar a,.readonly-muted{margin-left:0}
+ .header-right{gap:6px}
+ .header-button{padding:0 8px;font-size:11px}
+ .header-login span{display:none}
+ .role-badge{height:24px;padding:0 8px;font-size:10px}
+}
+
+/* ---------- CHECK ANA: leitura rápida ---------- */
+.shell .ana-header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:14px 28px;padding:24px 26px 18px}
+.shell .ana-header h2{font-size:26px}
+.shell .ana-header p:not(.eyebrow){font-size:14px;max-width:760px;color:var(--w-text-2)}
+.shell .ana-header .ana-meta{grid-column:1/-1;padding:12px 0 0;border-top:1px solid rgb(var(--w-ink) / 0.071);font-size:12.5px;color:var(--w-text-2)}
+.shell .ana-actions{flex-wrap:wrap;justify-content:flex-end;gap:10px}
+.shell .ana-actions .ana-email-button{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--w-pressed-edge);background:var(--w-pressed);color:var(--w-brand-text);font-weight:700;font-size:13px;box-shadow:inset 0 1px 0 rgb(255 255 255 / .7)}
+.shell .ana-actions .ana-email-button:hover:not(:disabled){background:rgb(var(--w-brand-rgb) / 0.18)}
+.shell .ana-actions .ana-email-button:disabled{opacity:.45}
+.shell .ana-stats{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.shell .ana-stats .ana-financial{grid-column:auto;display:block}
+.shell .ana-stats .stat{padding:16px 18px}
+.shell .ana-stats .stat>span{font-size:11.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--w-text-2)}
+.shell .ana-stats .stat>strong{font-size:30px;margin:10px 0 6px;font-variant-numeric:tabular-nums}
+.shell .ana-stats .stat small{font-size:12px;line-height:1.5;color:var(--w-text-2)}
+.shell .ana-stats .stat.featured{border-color:rgb(var(--w-danger-rgb) / 0.4)!important;background:linear-gradient(135deg,var(--w-surface-2),var(--w-surface))}
+.shell .ana-stats .stat.featured>strong{color:var(--w-danger-text)}
+.shell .ana-stats .ana-currency-total strong{font-size:22px}
+.shell .ana-coverage{padding:14px 20px}
+.shell .ana-coverage .ana-coverage-title{display:flex;align-items:center;gap:18px;justify-content:flex-start}
+.shell .ana-coverage .ana-coverage-title h3{font-size:16px;margin:2px 0 3px}
+.shell .ana-coverage .ana-coverage-title p:not(.eyebrow){font-size:12.5px;margin:0;color:var(--w-text-2)}
+.shell .ana-coverage .ana-coverage-score{font-size:22px;min-width:118px;text-align:left}
+.shell .ana-coverage .ana-coverage-alert{margin-top:12px}
+.shell .ana-coverage details{margin-top:10px;font-size:12.5px}
+.shell .ana-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:14px 16px;padding:16px 20px}
+.shell .ana-toolbar .search{flex:1 1 320px}
+.ana-chips{display:flex;flex-wrap:wrap;gap:8px;flex-basis:100%}
+.shell .ana-chip{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 12px;border-radius:999px;border:1px solid rgb(var(--w-ink) / 0.149);background:rgb(var(--w-ink) / 0.031);color:var(--w-text);font-size:12.5px;font-weight:600;cursor:pointer}
+.shell .ana-chip b{min-width:26px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;padding:3px 8px;border-radius:999px;background:rgb(var(--w-ink) / 0.078)}
+.shell .ana-chip::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--w-strong-bg)}
+.shell .ana-chip.chip-divergent::before,.shell .ana-chip.chip-shortage::before{background:var(--w-danger)}
+.shell .ana-chip.chip-excess::before,.shell .ana-chip.chip-review::before{background:var(--w-warning)}
+.shell .ana-chip.chip-complete::before{background:var(--w-success)}
+.shell .ana-chip.chip-incomplete::before{background:var(--w-status-idle)}
+.shell .ana-chip.chip-all::before{display:none}
+.shell .ana-chip[aria-pressed=true]{background:var(--w-strong-bg);border-color:var(--w-border-strong);color:var(--w-strong-fg)}
+.shell .ana-chip[aria-pressed=true] b{background:rgb(var(--w-shade) / calc(0.09 * var(--w-shade-k)))}
+.shell .ana-chip:disabled{opacity:.4;cursor:default}
+.shell .ana-chip:focus-visible{outline:2px solid var(--w-danger-text);outline-offset:2px}
+.shell .ana-review-workspace{grid-template-columns:minmax(0,1fr) 340px}
+.shell .ana-review-workspace.notes-collapsed{grid-template-columns:minmax(0,1fr)}
+.shell .ana-notes-toggle{display:inline-flex;align-items:center;gap:7px}
+.shell .ana-table-scroll .table-scroll-body{max-height:min(74vh,960px);overflow:auto}
+.shell .ana-table{min-width:1120px}
+.shell .ana-table thead th{position:sticky;top:0;z-index:2;background:var(--w-surface-2);font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--w-text-2);padding:12px 14px;border-bottom:1px solid rgb(var(--w-ink) / 0.122);vertical-align:bottom}
+.shell .ana-table thead th.num{text-align:right}
+.shell .ana-table td{font-size:13px!important;padding:12px 14px!important;vertical-align:top;border-bottom:1px solid rgb(var(--w-ink) / 0.047)}
+.shell .ana-table td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.shell .ana-table td:first-child{box-shadow:inset 3px 0 0 var(--row-accent,transparent)}
+.shell .ana-row.shortage{--row-accent:var(--w-danger-text)}
+.shell .ana-row.excess,.shell .ana-row.review{--row-accent:var(--w-warning)}
+.shell .ana-row.complete{--row-accent:var(--w-success)}
+.shell .ana-row.incomplete{--row-accent:var(--w-status-idle)}
+.shell .ana-table tbody tr:hover td{background:rgb(var(--w-ink) / 0.024)}
+.shell .ana-table .ana-key b{font-size:13px;font-variant-numeric:tabular-nums}
+.shell .ana-table .ana-key span{font-size:12px;color:var(--w-text-2);font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.shell .ana-table .ana-diff b{display:block;font-size:15px}
+.shell .ana-table details summary{font-size:11px;color:var(--w-text-2);cursor:pointer;margin-top:5px;list-style-position:inside}
+.shell .ana-table details[open] summary{color:var(--w-text)}
+.shell .ana-table details>div,.shell .ana-table details>p{margin-top:6px;font-size:12px;line-height:1.5;color:var(--w-text);text-align:left;white-space:normal}
+.shell .ana-add-note{margin-top:8px;padding:3px 9px;font-size:11px;border-radius:5px;border:1px solid rgb(var(--w-ink) / 0.169);background:transparent;color:var(--w-text)}
+.shell .ana-add-note:hover{background:rgb(var(--w-ink) / 0.063)}
+.shell .ana-badge{font-size:11px;padding:4px 9px;border-radius:999px}
+.ana-email-dialog{max-width:860px}
+.ana-email-langs label span{font-weight:700}
+.ana-email-count{display:flex;gap:8px;align-items:center}
+@media(max-width:1280px){.shell .ana-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.shell .ana-stats .ana-financial{grid-column:span 2}}
+@media(max-width:900px){.shell .ana-header{grid-template-columns:minmax(0,1fr)}.shell .ana-actions{justify-content:flex-start}.shell .ana-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.shell .ana-stats .ana-financial{grid-column:1/-1}.shell .ana-review-workspace{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.shell .ana-stats{grid-template-columns:minmax(0,1fr)}.shell .ana-chip{height:32px;font-size:12px}.shell .ana-coverage .ana-coverage-title{flex-wrap:wrap}}
+
+/* Uso do Cloudflare (janela Acesso) */
+.access-usage{display:grid;gap:8px;padding-top:14px;border-top:1px solid rgb(var(--w-ink) / 0.078)}
+.access-usage h3{display:flex;align-items:center;gap:7px;margin:0;font-size:14px}
+.access-usage-body{display:grid;gap:8px}
+.access-usage-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.access-usage-head b{font-size:20px;font-variant-numeric:tabular-nums}
+.access-usage-head span{font-size:12.5px;color:var(--w-text-2)}
+.access-usage-bar{height:8px;border-radius:999px;background:rgb(var(--w-ink) / 0.078);overflow:hidden}
+.access-usage-bar i{display:block;height:100%;background:var(--w-success);border-radius:999px}
+.access-usage-bar.warning i{background:var(--w-warning)}
+.access-usage-bar.danger i{background:var(--w-danger)}
+.access-usage ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:12.5px;color:var(--w-text)}
+.access-usage small{font-size:12px;line-height:1.5;color:var(--w-text-2)}
+.access-usage-error{font-size:12.5px;color:var(--w-danger-text)}
+
+/* GRÁFICO → e-mail: importar o controle de produção (chassi e datas) */
+.grafico-email-control{display:flex;justify-content:flex-end;margin-top:-4px}
+.grafico-email-control .text-button{font-size:12.5px}
+.grafico-email-callout{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--w-info);border-radius:10px;background:rgb(var(--w-info-rgb) / 0.078);color:var(--ui-text)}
+.grafico-email-callout>svg{flex-shrink:0;color:var(--w-info-text)}
+.grafico-email-callout>div{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;font-size:12.5px;line-height:1.5}
+.grafico-email-callout b{font-size:13px}
+.grafico-email-callout button{flex-shrink:0;white-space:nowrap}
+.grafico-email-callout small{flex-shrink:0;color:var(--ui-muted);max-width:180px}
+@media (max-width:640px){.grafico-email-callout{flex-direction:column;align-items:stretch}}
+
+/* BOM × OP: itens marcados OK (ADM ou OP concluída) não pedem ao 2000 */
+.stock-filter-tabs .ok_marked{color:var(--w-success-text)}
+
+/* BOM × OP: peça KIT e remover peça da BOM (ADM) */
+.manual-cell .part-actions{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.manual-cell .part-actions button{width:100%;white-space:nowrap;padding:4px 6px;border-radius:6px;font-size:10.5px;font-weight:600;letter-spacing:.3px;line-height:1.2;border:1px solid var(--ui-line);background:transparent;color:var(--ui-muted)}
+.manual-cell .part-actions button:hover:not(:disabled){color:var(--ui-text);border-color:rgb(var(--w-ink) / 0.251)}
+.manual-cell .part-actions .part-kit.is-on{color:var(--w-info-text);border-color:var(--w-info-text);background:rgb(var(--w-info-rgb) / 0.102)}
+.manual-cell .part-actions .part-remove:hover:not(:disabled){color:var(--w-danger-text);border-color:var(--w-danger)}
+.kit-badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;font-size:9.5px;font-weight:700;letter-spacing:.4px;color:var(--w-info-text);background:rgb(var(--w-info-rgb) / 0.149);border:1px solid rgb(var(--w-info-rgb) / 0.4);vertical-align:1px}
+.stock-filter-tabs .kit{color:var(--w-info-text)}
+.removed-parts{margin:0 0 14px;border:1px solid var(--ui-line);border-radius:8px;padding:8px 12px;font-size:12.5px}
+.removed-parts summary{cursor:pointer;color:var(--ui-muted)}
+.removed-parts ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.removed-parts li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.removed-parts li span{color:var(--ui-text)}
+.removed-parts li small{color:var(--ui-muted)}
+.removed-parts li .text-button{margin-left:auto;font-size:12px}
+.shortage-scroll tbody tr.kit-row{background:rgb(var(--w-info-rgb) / 0.039)}
+.shortage-scroll tbody tr.kit-row td:first-child{border-left:3px solid var(--w-info-text)}
+.shortage-scroll tbody tr.kit-row .shortage-action{color:var(--w-info-text)}
+
+/* CHECK ANA: replicar a observação em outras OPs */
+.ana-notes .ana-replicate{margin:10px 0 12px;border:1px solid var(--ui-line);border-radius:8px;padding:8px 10px;font-size:12.5px}
+.ana-notes .ana-replicate summary{cursor:pointer;color:var(--ui-text);display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.ana-notes .ana-replicate summary b{font-weight:600;color:var(--ui-muted);font-size:11.5px}
+.ana-notes .ana-replicate-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 8px}
+.ana-notes .ana-replicate-tools label{display:flex;flex-direction:row;margin:0;align-items:center;gap:6px;font-size:11.5px;color:var(--ui-muted)}
+.ana-notes .ana-replicate-tools select{padding:4px 6px;font-size:12px;max-width:170px}
+.ana-notes .ana-replicate-tools button{padding:4px 8px;font-size:11.5px;border-radius:6px}
+.ana-notes .ana-replicate-list{list-style:none;margin:0;padding:0;max-height:180px;overflow:auto;display:grid;gap:3px}
+.ana-notes .ana-replicate-list label{display:flex;flex-direction:row;margin:0;align-items:baseline;gap:7px;cursor:pointer;font-size:12px}
+.ana-notes .ana-replicate-list small{color:var(--ui-muted);font-size:11px}
+.ana-notes .ana-replicate-note{margin:8px 0 0;color:var(--ui-muted);font-size:11.5px;line-height:1.45}
+/* Celular estreito (360 px): só o logo, para o nome não ficar cortado embaixo do PT/EN. */
+@media(max-width:380px){.shell .topbar .brand strong{display:none}}

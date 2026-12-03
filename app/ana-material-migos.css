@@ -1,0 +1,22 @@
+.ana-material-migos { margin-top: 14px; padding: 14px; border: 1px solid var(--w-border-strong); border-radius: 9px; background: var(--w-surface-2); }
+.ana-material-migos > header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px; }
+.ana-material-migos h4 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; }
+.ana-material-migos header p { margin: 4px 0 0; font-size: 11px; color: var(--w-text-3); }
+.ana-material-migos-count { padding: 3px 7px; border-radius: 5px; background: var(--w-surface-3); color: var(--w-text-2); font-size: 11px; }
+.ana-migos-totals { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 12px 0; }
+.ana-migos-totals dt { font-size: 11px; color: var(--w-text-3); }
+.ana-migos-totals dd { margin: 2px 0 0; font-size: 17px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ana-material-migos .ana-migos-message { margin: 10px 0; font-size: 12px; color: var(--w-warning-text); }
+.ana-material-migos-list { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.ana-material-migos-list > li { padding: 10px 12px; border: 1px solid var(--w-border); border-radius: 7px; background: var(--w-surface); }
+.ana-migos-doc-heading, .ana-migos-doc-number { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ana-migos-doc-heading { color: var(--w-text-2); font-size: 12px; }
+.ana-migos-doc-heading strong { font-variant-numeric: tabular-nums; }
+.ana-migos-doc-heading small { font-weight: 500; font-size: 11px; }
+.ana-migos-doc-number { margin-top: 5px; font-size: 12px; overflow-wrap: anywhere; }
+.ana-migos-doc-number b { user-select: all; font-size: 15px; font-variant-numeric: tabular-nums; }
+.ana-review-dialog .ana-migos-doc-number button { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 30px; padding: 0; border: 1px solid var(--w-border); border-radius: 6px; color: var(--w-text-2); background: var(--w-surface-2); }
+.ana-material-migos-list p { margin: 5px 0 0; font-size: 11px; color: var(--w-text-3); overflow-wrap: anywhere; }
+.ana-material-migos .ana-migos-footnote { margin: 9px 0 0; font-size: 11px; color: var(--w-text-3); }
+.ana-review-dialog .ana-migos-more { margin-top: 10px; padding: 6px 10px; border: 1px solid var(--w-border); border-radius: 6px; background: var(--w-surface); color: var(--w-text); font-size: 12px; }
+.ana-material-migos button:focus-visible { outline: 2px solid var(--w-ring); outline-offset: 2px; }

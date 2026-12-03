@@ -1,0 +1,112 @@
+.pcp-assistant-launcher {
+ position:fixed; right:22px; bottom:calc(20px + env(safe-area-inset-bottom)); z-index:42;
+ display:flex; align-items:center; gap:10px; min-height:48px; padding:0 17px;
+ border:1px solid #6bace675; border-radius:999px;
+ background:linear-gradient(120deg,#183e6d,#245e9a); color:#fff;
+ box-shadow:0 10px 28px #0b24454d; font-size:14px; font-weight:750; cursor:pointer;
+}
+.pcp-assistant-launcher:hover { background:linear-gradient(120deg,#204f86,#286eb0); }
+
+.pcp-assistant-panel[data-slot="dialog-content"] {
+ top:auto; left:auto; right:18px; bottom:calc(18px + env(safe-area-inset-bottom)); z-index:96;
+ width:min(450px,calc(100vw - 36px)); max-width:none;
+ height:min(680px,calc(100vh - 36px)); height:min(680px,calc(100dvh - 36px - env(safe-area-inset-bottom)));
+ display:grid; grid-template-rows:auto auto minmax(0,1fr) auto auto;
+ margin:0; padding:0; gap:0; overflow:hidden; translate:none; transform:none;
+ border:1px solid var(--w-border); border-radius:20px; background:var(--w-surface);
+ color:var(--w-text); box-shadow:0 26px 80px #0c1c4359;
+}
+.pcp-assistant-head {
+ display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px;
+ padding:16px; background:linear-gradient(115deg,#14243c 5%,#214f81 100%); color:#f7fbff;
+}
+.pcp-assistant-mark {
+ display:grid; place-items:center; width:42px; height:42px; border-radius:12px;
+ background:#ffffff19; color:#c2e3ff; border:1px solid #a9cfff55;
+}
+.pcp-assistant-head h2 { margin:0; font-size:18px; font-weight:750; line-height:1.2; }
+.pcp-assistant-head p { margin:4px 0 0; color:#d0dfef; font-size:12px; }
+.pcp-assistant-close {
+ display:grid; place-items:center; width:40px; height:40px; border-radius:9px;
+ border:1px solid #afcff154; background:#ffffff0e; color:#fff; cursor:pointer;
+}
+.pcp-assistant-close:hover { background:#ffffff20; }
+.pcp-assistant-context {
+ display:flex; align-items:center; gap:7px; flex-wrap:wrap; padding:10px 16px;
+ background:var(--w-surface-2); border-bottom:1px solid var(--w-border);
+ color:var(--w-text-3); font-size:12px; line-height:1.3;
+}
+.pcp-assistant-context b { color:var(--w-text); font-weight:700; }
+.pcp-assistant-log { min-height:0; overflow:auto; overscroll-behavior:contain; padding:14px 15px; }
+.pcp-assistant-welcome, .pcp-assistant-guide {
+ margin:0; padding:13px; border:1px solid var(--w-border);
+ border-radius:12px; background:var(--w-surface-2); font-size:14px; line-height:1.5;
+}
+.pcp-assistant-welcome p { margin:4px 0 0; color:var(--w-text-2); }
+.pcp-assistant-turn + .pcp-assistant-turn { margin-top:15px; }
+.pcp-assistant-user {
+ margin:0 0 8px auto; padding:8px 11px; max-width:88%; width:fit-content;
+ border-radius:12px 12px 3px 12px; background:color-mix(in srgb,var(--w-brand) 12%,var(--w-surface));
+ color:var(--w-text); font-size:14px; white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.pcp-assistant-guide small { color:var(--w-brand-text); font-size:11px; font-weight:700; }
+.pcp-assistant-guide h3 { margin:3px 0 7px; font-size:15px; font-weight:750; line-height:1.3; }
+.pcp-assistant-guide ol { display:grid; gap:7px; margin:0; padding-left:20px; list-style:decimal; }
+.pcp-assistant-guide li { padding-left:3px; }
+.pcp-assistant-guide li::marker { color:var(--w-brand-text); font-weight:750; }
+.pcp-assistant-guide p { margin:0; }
+.pcp-assistant-results { list-style:none; display:grid; gap:4px; padding:0; margin:8px 0; }
+.pcp-assistant-results li { display:grid; gap:2px; padding:5px 8px; border-radius:7px; background:var(--w-surface); }
+.pcp-assistant-results span { color:var(--w-text-2); font-size:12px; }
+.pcp-assistant-results a { color:var(--w-brand-text); font-weight:700; text-decoration:underline; }
+.pcp-assistant-guide .pcp-assistant-check {
+ margin:10px 0 0; padding:7px 9px; border-left:2px solid var(--w-brand);
+ color:var(--w-text-2); background:var(--w-surface); font-size:12px; line-height:1.45;
+}
+.pcp-assistant-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:9px; }
+.pcp-assistant-actions button, .pcp-assistant-confirmed, .pcp-help-button {
+ display:inline-flex; align-items:center; gap:5px; min-height:31px; padding:3px 8px;
+ border:1px solid var(--w-border); border-radius:8px; background:var(--w-surface);
+ color:var(--w-brand-text); font-size:12px; font-weight:650;
+}
+.pcp-help-button { cursor:pointer; margin:3px 0; white-space:nowrap; }
+.pcp-assistant-confirmed { color:var(--w-text-2); }
+.pcp-assistant-feedback { margin:7px 0 0; color:var(--w-text-2); font-size:12px; }
+.pcp-assistant-quick {
+ display:flex; flex-wrap:wrap; gap:5px; padding:0 15px 9px;
+}
+.pcp-assistant-quick button {
+ display:flex; align-items:center; gap:4px; min-height:32px; padding:4px 7px;
+ border:1px solid var(--w-border); border-radius:8px; background:var(--w-surface);
+ color:var(--w-text-2); font-size:11px; line-height:1.25; font-weight:650;
+}
+.pcp-assistant-panel :is(.pcp-assistant-actions,.pcp-assistant-quick) button:hover,
+.pcp-help-button:hover { background:var(--w-surface-3); }
+.pcp-assistant-panel button:disabled { opacity:.62; cursor:default; }
+.pcp-assistant-form {
+ display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:7px;
+ padding:11px 15px 13px; border-top:1px solid var(--w-border); background:var(--w-surface);
+}
+.pcp-assistant-form input {
+ width:100%; min-height:43px; padding:8px 10px; border:1px solid var(--w-border-strong);
+ border-radius:9px; background:var(--w-surface-2); color:var(--w-text); font-size:16px;
+}
+.pcp-assistant-form button {
+ display:inline-flex; align-items:center; gap:6px; min-height:43px; padding:8px 10px;
+ border:1px solid transparent; border-radius:9px; background:var(--w-brand-strong);
+ color:#fff; font-size:13px; font-weight:750;
+}
+.pcp-assistant-form small { grid-column:1 / -1; color:var(--w-text-3); font-size:11px; line-height:1.35; }
+.pcp-assistant-panel :focus-visible, .pcp-assistant-launcher:focus-visible, .pcp-help-button:focus-visible {
+ outline:2px solid var(--w-brand); outline-offset:2px;
+}
+@media (max-width:600px) {
+ .pcp-assistant-launcher { right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); }
+ .pcp-assistant-panel[data-slot="dialog-content"] {
+  right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); width:calc(100vw - 16px);
+  height:min(680px,calc(100vh - 16px)); height:min(680px,calc(100dvh - 16px - env(safe-area-inset-bottom)));
+  border-radius:14px;
+ }
+ .pcp-assistant-head { padding:12px; }
+ .pcp-assistant-quick button { min-height:36px; }
+}

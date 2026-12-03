@@ -1,0 +1,235 @@
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),vm=require('node:vm');
+const {MemoryDatabase}=require('./helpers/memory-database.cjs');
+const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'stock-updater-'));
+const {build}=require(require.resolve('esbuild',{paths:[require.resolve('wrangler')]}));
+let stockUpdaterRoute,stockUpdaterAgentRoute,storage,handler,connectorZip,CONNECTOR_FILES,readAutomatic,readConsumptionMany,readPcpMigos,pcpOperation,scrapSchema,runScrapReminders,scrapReminderPreview;
+before(async()=>{
+ await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
+ ({stockUpdaterRoute,stockUpdaterAgentRoute}=require(temp+'/worker/stock-updater.cjs'));storage=require(temp+'/worker/storage.cjs');handler=require(temp+'/worker/index.cjs').default;
+ ({connectorZip}=require(temp+'/lib/connector-zip.cjs'));({CONNECTOR_FILES}=require(temp+'/worker/stock-connector-source.cjs'));({readAutomatic,readConsumptionMany,readPcpMigos}=require(temp+'/lib/automatic-client.cjs'));
+ ({pcpOperation}=require(temp+'/lib/pcp-operations.cjs'));({scrapSchema}=require(temp+'/worker/scrap-forms.cjs'));
+ ({runScrapReminders,scrapReminderPreview}=require(temp+'/worker/pcp-reminders.cjs'));
+});
+after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+const origin='https://portal.test';let sequence=0;
+const admin={role:'admin',via:'password',mode:'open',adminConfigured:true,linkCreatedAt:null};
+const matrix=(depot='7001',quantity=2)=>[['Material','Texto breve material','Centro','Depósito','UM básica','Utilização livre','Val.utiliz.livre'],['001-A','Peça comum','BR02',depot,'PCS',quantity,20]];
+async function fixture(t){
+ const db=new MemoryDatabase();t.after(()=>db.close());await storage.ensureSchema(db);const ip='test-'+(++sequence);
+ const req=(url,data,extra={})=>new Request(origin+url,{method:data===undefined?'GET':'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':ip,...extra},...(data===undefined?{}:{body:JSON.stringify(data)})});
+ const api=(data,access=admin)=>stockUpdaterRoute(req('/api/stock-updater',data),db,access);
+ const native=(name,data,token)=>stockUpdaterAgentRoute(req('/api/stock-updater/agent/'+name,data,token?{Authorization:'Bearer '+token}:{}),db);
+ async function pair(protocol){const code=await (await api({action:'pair-code'})).json(),response=await native('pair',{code:code.code,protocol});assert.equal(response.status,200);return {code:code.code,...await response.json()};}
+ async function start(depot='7001'){const pairInfo=await pair();const response=await api({action:'start',depot});assert.equal(response.status,202);const queued=await response.json();return {...pairInfo,queued};}
+ return {db,req,api,native,pair,start};
+}
+
+test('only a password-authenticated administrator can configure or start a stock refresh',async t=>{
+ const f=await fixture(t);
+ for(const access of [{...admin,role:'viewer'},{...admin,role:'analyst'},{...admin,via:'link'}]){
+  assert.equal((await f.api(undefined,access)).status,403);assert.equal((await f.api({action:'pair-code'},access)).status,403);
+ }
+ const foreign=f.req('/api/stock-updater',{action:'pair-code'},{Origin:'https://foreign.test'});
+ assert.equal((await stockUpdaterRoute(foreign,f.db,admin)).status,403);
+ assert.equal((await f.api({action:'start',depot:'7001'})).status,409);
+});
+
+test('pairing code is single use; browser status never exposes the native credential or its hash',async t=>{
+ const f=await fixture(t),paired=await f.pair();
+ assert.equal((await f.native('pair',{code:paired.code})).status,401);
+ const status=await (await f.api()).text();assert.equal(JSON.parse(status).connected,true);
+ assert.equal(status.includes(paired.token),false);assert.equal(status.includes(paired.code),false);assert.doesNotMatch(status,/hash|"pair"/);
+ assert.equal((await f.native('poll',{},'0'.repeat(64))).status,401);
+});
+
+test('queue runs exactly one MB52 request and rejects a second simultaneous refresh',async t=>{
+ const f=await fixture(t),{token,queued}=await f.start();
+ assert.equal((await f.api({action:'start',depot:'7000'})).status,409);
+ const claimed=await (await f.native('poll',{},token)).json();assert.deepEqual(claimed.job,{id:queued.job.id,depot:'7001',plant:'BR02'});
+ assert.equal((await (await f.native('poll',{},token)).json()).job,null);
+ assert.equal((await f.native('complete',{id:queued.job.id,rows:matrix()},'1'.repeat(64))).status,401);
+});
+
+test('a completed MB52 updates only the requested depot; duplicate delivery is idempotent',async t=>{
+ const f=await fixture(t);const before7000=await storage.read(f.db,'7000');
+ const {token,queued}=await f.start();await f.native('poll',{},token);
+ const body={id:queued.job.id,rows:matrix()};assert.equal((await f.native('complete',body,token)).status,200);
+ const saved=await storage.read(f.db,'7001');assert.equal(saved.stockOrigin,'sap-agent');assert.equal(saved.stockJobId,queued.job.id);assert.equal(saved.rows[0].quantity,2);assert.equal(saved.rows[0].material,'001-A');
+ assert.deepEqual(await storage.read(f.db,'7000'),before7000);
+ assert.equal((await f.native('complete',body,token)).status,200);assert.equal((await storage.read(f.db,'7001')).version,saved.version);
+ const status=await (await f.api()).json();assert.equal(status.job.status,'complete');assert.equal(status.job.rows,1);
+});
+
+test('wrong depot, center, missing unit or malformed quantities never replace the previous stock',async t=>{
+ const f=await fixture(t),{token,queued}=await f.start();await f.native('poll',{},token);
+ const invalid=[matrix('7000'),matrix('7001','2,5'),matrix()];invalid[2][1][2]='BR05';const noUnit=matrix();noUnit[1][4]='';invalid.push(noUnit);
+ for(const rows of invalid){const result=await f.native('complete',{id:queued.job.id,rows},token);assert.equal(result.status,400);assert.equal((await storage.read(f.db,'7001')).rows.length,0);}
+ assert.equal((await f.native('complete',{id:queued.job.id,rows:matrix()},token)).status,200);
+});
+
+test('a manual import made during SAP reading is preserved instead of being overwritten',async t=>{
+ const f=await fixture(t),{token,queued}=await f.start();await f.native('poll',{},token);
+ await storage.save(f.db,{...(await storage.read(f.db,'7001')),rows:[{material:'MANUAL',unit:'PCS',quantity:8,value:null,center:'BR02',depot:'7001'}],source:'Importação manual'});
+ const result=await f.native('complete',{id:queued.job.id,rows:matrix()},token);assert.equal(result.status,400);assert.equal((await storage.read(f.db,'7001')).rows[0].material,'MANUAL');
+ assert.equal((await (await f.api()).json()).job.status,'failed');
+});
+
+test('disconnect revokes the native credential and prevents late uploads',async t=>{
+ const f=await fixture(t),{token,queued}=await f.start();await f.native('poll',{},token);
+ assert.equal((await f.api({action:'disconnect'})).status,200);
+ assert.equal((await f.native('complete',{id:queued.job.id,rows:matrix()},token)).status,401);
+ assert.equal((await storage.read(f.db,'7001')).rows.length,0);
+});
+
+test('the automatic stock source reads the fresh native snapshot for all portal consumers',async t=>{
+ const f=await fixture(t),{token,queued}=await f.start();await f.native('poll',{},token);await f.native('complete',{id:queued.job.id,rows:matrix()},token);
+ const env={DB:f.db,ASSETS:{fetch:async()=>new Response('asset')},PORTAL_PASSWORD:'a-valid-test-password',REQUIRE_PASSWORD:'false'};
+ const response=await handler.fetch(f.req('/api/automatic?id=7001'),env);assert.equal(response.status,200);assert.equal(response.headers.get('X-Source-Format'),'portal-stock');
+ const previous=global.fetch;global.fetch=async()=>response.clone();try{const read=await readAutomatic({id:'7001',name:'7001',revision:'',source:'Google Sheets',rows:[]});assert.equal(read.rows[0].quantity,2);assert.equal(read.stockOrigin,'sap-agent');}finally{global.fetch=previous;}
+});
+
+test('Windows connector bundle matches its reviewed sources and retains the T800 MB52 validation',()=>{
+ for(const [name,text] of Object.entries(CONNECTOR_FILES))assert.equal(text,fs.readFileSync(path.join(root,'stock-connector',name==='Apoio-SAP.exe'?name+'.b64':name),'utf8'),name+' differs from generated bundle');
+ const sandbox={module:{exports:{}}};vm.runInNewContext(CONNECTOR_FILES['core.js'],sandbox);const core=sandbox.module.exports;
+ const rows=core.stockExport(matrix('7001',2),'7001','BR02');assert.equal(rows[1][0],'001-A');assert.equal(rows[1][5],2);
+ assert.throws(()=>core.stockExport(matrix('7000',2),'7001','BR02'),/depósito diferente/);
+ assert.doesNotMatch(CONNECTOR_FILES['Conectar.cmd'],/bypass|ExecutionPolicy|powershell/i);
+ assert.match(CONNECTOR_FILES['connector.js'],/action:"mb52"/);assert.match(CONNECTOR_FILES['worker.vbs'],/depot <> "7001"/);
+ const zip=connectorZip(CONNECTOR_FILES);assert.equal(new DataView(zip.buffer).getUint32(0,true),0x04034b50);assert.equal(new DataView(zip.buffer).getUint16(zip.length-12,true),Object.keys(CONNECTOR_FILES).length);
+});
+
+test('expired pairing codes and expired native credentials cannot be reused',async t=>{
+ const f=await fixture(t);const code=await (await f.api({action:'pair-code'})).json();
+ async function expire(field){const row=await f.db.prepare('SELECT payload FROM stock_updater_state WHERE id=1').first();const state=JSON.parse(row.payload);state[field].expires=0;await f.db.prepare('UPDATE stock_updater_state SET payload=? WHERE id=1').bind(JSON.stringify(state)).run();}
+ await expire('pair');assert.equal((await f.native('pair',{code:code.code})).status,401);
+ const paired=await f.pair();await expire('agent');assert.equal((await f.native('poll',{},paired.token)).status,401);assert.equal((await (await f.api()).json()).connected,false);
+});
+
+test('upload requires a claimed job and the connector download stays administrator-only',async t=>{
+ const f=await fixture(t),{token,queued}=await f.start();
+ assert.equal((await f.native('complete',{id:queued.job.id,rows:matrix()},token)).status,409);
+ assert.equal((await f.api({action:'start',depot:'1600'})).status,400);
+ const viewer=await stockUpdaterRoute(f.req('/api/stock-updater/connector'),f.db,{...admin,role:'viewer'});assert.equal(viewer.status,403);
+ const download=await stockUpdaterRoute(f.req('/api/stock-updater/connector'),f.db,admin);assert.equal(download.status,200);assert.equal(download.headers.get('Content-Type'),'application/zip');assert.ok((await download.arrayBuffer()).byteLength>100_000);
+});
+
+const op='19000003648';
+const mb51=[['Ordem','Material','Quantidade','Tipo de movimento','Centro','UM básica','Depósito','Doc.material','Ano doc.material','Item doc.material'],
+ [op,'001-A',4,'261','BR02','PCS','7001','4900000001','2026','0001'],
+ [op,'001-A',-1,'262','BR02','PCS','7000','4900000002','2026','0001']];
+
+test('the paired connector runs one due schedule without any browser request',async t=>{
+ const f=await fixture(t),{token}=await f.pair(2);
+ assert.equal((await f.api({action:'schedule',enabled:true,hours:2},{...admin,role:'viewer'})).status,403);
+ assert.equal((await f.api({action:'schedule',enabled:true,hours:2})).status,409);
+ await f.api({action:'coois',name:'Teste COOIS',orders:[op]});
+ assert.equal((await f.api({action:'schedule',enabled:true,hours:0})).status,400);
+ assert.equal((await f.api({action:'schedule',enabled:true,hours:2})).status,200);
+ assert.equal((await f.native('poll',{},'0'.repeat(64))).status,401);
+ const results=await Promise.all([f.native('poll',{},token),f.native('poll',{},token)]);
+ const jobs=(await Promise.all(results.map(result=>result.json()))).flatMap(result=>result.job?[result.job]:[]);
+ assert.equal(jobs.length,1);assert.equal(jobs[0].depot,'MB51');assert.deepEqual(jobs[0].orders,[op]);
+ const state=await (await f.api()).json();
+ assert.deepEqual(state.remaining,['7000','7001','2000','1500']);
+ assert.ok(Date.parse(state.schedule.nextAt)>Date.now());
+ await f.api({action:'schedule',enabled:false});
+ assert.equal((await (await f.api()).json()).schedule,undefined);
+ assert.equal((await f.native('complete',{id:jobs[0].id,rows:mb51},token)).status,200);
+ assert.equal((await (await f.native('poll',{},token)).json()).job.depot,'7000');
+});
+
+test('assistant returns the real MB51 documents of the exact OP without duplicate items',async t=>{
+ assert.deepEqual(pcpOperation('Quais as MIGOs desta OP?',op),{kind:'migos',op});
+ assert.deepEqual(pcpOperation('Quais as MIGOs da OP 3648?'),{kind:'migos',op:undefined});
+ assert.equal(pcpOperation('Atualizar saldos, como faço?'),null);
+ assert.equal(pcpOperation('Atualize tudo')?.kind,'atualizar');
+ const rows=mb51.slice(1).map(row=>Object.fromEntries(row.map((value,index)=>[mb51[0][index],value])));
+ const other={...rows[0],Ordem:'19010003648','Doc.material':'4900000999'};
+ const previous=global.fetch;t.after(()=>{global.fetch=previous;});
+ global.fetch=async url=>{
+  assert.equal(url,'/api/automatic?id=consumo:pcp-migos');
+  return Response.json({rows:[...rows,rows[0],other],orders:[op,other.Ordem]},{
+   headers:{'X-Source-Format':'portal-mb51','X-Source-Read-At':'2026-11-10T10:00:00.000Z'}
+  });
+ };
+ const answer=await readPcpMigos(op);
+ assert.equal(answer.source,'MB51 SAP · 261/262');
+ assert.equal(answer.covered,true);
+ assert.deepEqual(answer.documents.map(doc=>[doc.number,doc.items]),[['4900000001',1],['4900000002',1]]);
+});
+
+test('scrap mail waits for configuration and claims the exact next signer once',async t=>{
+ const f=await fixture(t);await scrapSchema(f.db);
+ const id='92c43c96-d1c9-4896-9b30-4d38bb37bc81',issued='2026-11-09T10:00:00.000Z',now=Date.parse('2026-11-10T14:00:00Z');
+ await f.db.prepare("INSERT INTO scrap_forms (id,number,year,seq,status,data,file_version,created_by,created_at,updated_at) VALUES (?,'SCRAP-2026-9999',2026,9999,'signing',?,1,'Teste',?,?)")
+  .bind(id,JSON.stringify({formDate:'2026-11-09',items:[],approvers:{production:'Responsável de Teste'}}),issued,issued).run();
+ await f.db.prepare("INSERT INTO scrap_files (form_id,version,part,kind,name,size,sha256,data,created_at,created_by) VALUES (?,1,0,'generated','teste.pdf',1,'teste','',?,'Teste')")
+  .bind(id,issued).run();
+ const blank=await scrapReminderPreview(f.db,{});
+ assert.equal(blank.configured,false);assert.equal(blank.items[0].name,'Responsável de Teste');
+ const env={PCP_EMAIL_TOKEN:'token-ficticio',PCP_REMINDER_CRON:'0 12 * * MON-FRI',PCP_SCRAP_EMAIL:JSON.stringify({
+  accountId:'a'.repeat(32),sender:'controle@empresa.test',fromDate:'2026-11-09',delayHours:24,
+  contacts:[{slot:'production',name:'Responsável de Teste',email:'responsavel@empresa.test'}]
+ })};
+ let sent=0;
+ const deliver=async(url,options)=>{
+  sent++;
+  const payload=JSON.parse(options.body);
+  assert.match(url,/\/email\/sending\/send$/);assert.equal(payload.to,'responsavel@empresa.test');
+  assert.match(payload.text,/modulo=baixas&scrap=/);assert.equal(payload.attachments,undefined);
+  return Response.json({success:true,result:{queued:[payload.to]}});
+ };
+ await runScrapReminders(f.db,{},now,deliver);
+ assert.equal(sent,0);
+ await Promise.all([runScrapReminders(f.db,env,now,deliver),runScrapReminders(f.db,env,now,deliver)]);
+ assert.equal(sent,1);
+ assert.equal((await scrapReminderPreview(f.db,env)).items[0].delivery,'accepted');
+ assert.equal((await f.db.prepare('SELECT status FROM scrap_forms WHERE id=?').bind(id).first()).status,'signing');
+});
+
+test('Atualizar tudo preserves the COOIS scope, queues MB51 then each MB52, and acknowledges retries',async t=>{
+ const f=await fixture(t),{token}=await f.pair(2);
+ assert.equal((await f.api({action:'start-all'})).status,409);
+ assert.equal((await f.api({action:'coois',name:'COOIS.xlsx',orders:[op]})).status,200);
+ const start=await f.api({action:'start-all'});assert.equal(start.status,202);
+ const status=await start.json();assert.deepEqual(status.remaining,['7000','7001','2000','1500']);assert.equal(status.job.depot,'MB51');assert.equal(status.job.orders,undefined);
+ const {job}=await (await f.native('poll',{},token)).json();assert.deepEqual(job.orders,[op]);
+ const wrong=structuredClone(mb51);wrong[1][0]='19000003649';
+ assert.equal((await f.native('complete',{id:job.id,rows:wrong},token)).status,400);
+ assert.equal(await storage.read(f.db,'sap:mb51'),null);
+ const send={id:job.id,rows:mb51};assert.equal((await f.native('complete',send,token)).status,200);
+ assert.equal((await f.native('complete',send,token)).status,200);
+ const saved=await storage.read(f.db,'sap:mb51');assert.deepEqual(saved.ops,[op]);assert.equal(saved.rows[1].Quantidade,-1);assert.equal(saved.rows[1]['Doc.material'],'4900000002');
+ for(const depot of status.remaining){
+  const {job:next}=await (await f.native('poll',{},token)).json();assert.equal(next.depot,depot);
+  assert.equal((await f.native('complete',{id:next.id,rows:matrix(depot)},token)).status,200);
+ }
+ const final=await (await f.api()).json();assert.deepEqual(final.activity.map(job=>job.depot),['1500','2000','7001','7000','MB51']);
+ assert.equal((await (await f.native('poll',{},token)).json()).job,null);
+ assert.equal(final.reports.MB51.rows,2);
+});
+
+test('the native MB51 reaches covered BOMs and uncovered BOMs keep the Sheets source',async t=>{
+ const f=await fixture(t),{token}=await f.pair(2);
+ await f.api({action:'coois',name:'COOIS.xlsx',orders:[op]});
+ await f.api({action:'start',depot:'MB51'});
+ const {job}=await (await f.native('poll',{},token)).json();
+ await f.native('complete',{id:job.id,rows:mb51},token);
+ const env={DB:f.db,ASSETS:{fetch:async()=>new Response('asset')},PORTAL_PASSWORD:'a-valid-test-password',REQUIRE_PASSWORD:'false'};
+ const nativeSource=await handler.fetch(f.req('/api/automatic?id=consumo:covered'),env);
+ assert.equal(nativeSource.headers.get('X-Source-Format'),'portal-mb51');
+ const other='19000003649',previous=global.fetch;
+ global.fetch=async url=>{
+  if(String(url).includes('id=scrap'))return Response.json({error:'Aba SCRAP não disponível'},{status:422});
+  if(String(url).includes('source=google'))return Response.json({valueRanges:[['Ordem',other],['Material','001-A'],['Quantidade',9],['Tipo de movimento','261']].map(column=>({values:column.map(value=>[value])}))},{headers:{'X-Source-Format':'sheets-api'}});
+  return nativeSource.clone();
+ };
+ try{
+  const base={id:'consumo:covered',name:'BC22',revision:'1363',source:'BOM',rows:[{material:'001-A',unit:'PCS',required:5}],ops:[op]};
+  const [covered,uncovered]=await readConsumptionMany([base,{...base,id:'consumo:uncovered',ops:[other]}]);
+  assert.equal(covered.data.rows[0].consumption[op],3);assert.match(covered.data.source,/^SAP · MB51/);
+  assert.equal(uncovered.data.rows[0].consumption[other],9);assert.match(uncovered.data.source,/^Google Sheets · MB51/);
+ }finally{global.fetch=previous;}
+});

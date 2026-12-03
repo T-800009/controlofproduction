@@ -1,0 +1,37 @@
+.sap-updater{display:grid;gap:14px;margin-bottom:28px}
+.sap-updater-summary,.sap-updater-grid{display:grid;gap:14px}
+.sap-updater-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sap-updater-grid{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}
+.sap-updater-panel{min-width:0;padding:18px;background:var(--w-surface);border:1px solid rgb(var(--w-ink) / .14);border-radius:12px;color:var(--w-text)}
+.sap-updater-panel h2{margin:0;font-size:17px;color:var(--w-text)}
+.sap-updater-panel p,.sap-updater-panel small{margin:5px 0 0;color:var(--w-text-2);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.sap-updater-status{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-content:start}
+.sap-updater-status h2{margin-bottom:7px;font-size:12px;letter-spacing:.04em;color:var(--w-text-2)}
+.sap-updater-status strong{font-size:16px}
+.sap-updater-status button{grid-column:2;justify-self:start}
+.sap-updater-status>svg,.sap-updater-query header>svg,.sap-updater-progress>svg{color:var(--w-brand-text);margin-top:2px;flex:none}
+.sap-updater button,.sap-updater-download{min-height:34px;border-radius:7px;padding:7px 12px;font-size:12px;line-height:1.35}
+.sap-updater-download{display:inline-flex;align-items:center;gap:7px;text-decoration:none;font-weight:700;color:var(--w-brand-text);border:1px solid rgb(var(--w-ink) / .2)}
+.sap-updater-toolbar,.sap-updater-other,.sap-updater-progress,.sap-updater-record{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.sap-updater-toolbar{flex-wrap:wrap}
+.sap-updater-toolbar .view-tabs{margin:0}
+.sap-updater-query header{display:flex;gap:12px;align-items:flex-start;margin-bottom:13px}
+.sap-updater-scope{padding:13px 14px;border-radius:8px;background:var(--w-surface-2);margin-bottom:13px}
+.sap-updater-buttons{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:9px 0}
+.sap-updater-depot{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 9px;border-top:1px solid rgb(var(--w-ink) / .1);font-size:13px}
+.sap-updater-depot.selected{background:rgb(var(--w-brand-rgb) / .10);border-radius:7px;border-color:transparent}
+.sap-updater-depot span{color:var(--w-text-2)}
+.sap-updater-other>div,.sap-updater-progress>div{flex:1}
+.sap-updater-progress.complete>svg,.sap-updater-record.complete b{color:var(--w-success-text)}
+.sap-updater-progress.failed>svg,.sap-updater-record.failed b{color:var(--w-warning-text)}
+.sap-updater-record{padding:13px 0;border-top:1px solid rgb(var(--w-ink) / .12);margin-top:7px}
+.sap-updater-record time{color:var(--w-text-2);font-size:12px;text-align:right}
+.sap-updater-setup ol{list-style:decimal;margin:10px 0;padding-left:22px;color:var(--w-text-2);font-size:13px;line-height:1.7}
+.sap-updater-setup li::marker{color:var(--w-brand-text);font-weight:700}
+.sap-updater-code{display:flex;gap:9px;align-items:end;flex-wrap:wrap;padding:12px 14px;background:var(--w-surface-2);border-radius:8px}
+.sap-updater-code label{flex:1;min-width:210px;font-size:12px;color:var(--w-text-2)}
+.sap-updater-code input{display:block;width:100%;margin-top:5px;padding:8px;color:var(--w-text);border:1px solid rgb(var(--w-ink) / .2);font:12px ui-monospace,monospace}
+.sap-updater-code small{flex-basis:100%;font-size:11px}
+.stock-updater-open{white-space:nowrap}
+@media(max-width:870px){.sap-updater-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.sap-updater-status:last-child{grid-column:1/-1}}
+@media(max-width:620px){.sap-updater-summary,.sap-updater-grid{grid-template-columns:minmax(0,1fr)}.sap-updater-other,.sap-updater-progress{align-items:flex-start;flex-wrap:wrap}.sap-updater-other>div{flex-basis:100%}.sap-updater-panel{padding:15px}.sap-updater-toolbar .view-tabs{width:100%}}

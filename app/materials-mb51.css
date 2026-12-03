@@ -1,0 +1,25 @@
+.mb51-materials{min-width:0}
+.mb51-materials-note{font-size:12px;line-height:1.7;color:var(--w-text-2);margin:0 0 15px;padding:12px 14px;border:1px solid var(--w-border);border-radius:7px;background:var(--w-surface-2)}
+.mb51-materials-scroll table{width:100%;min-width:1480px;font-size:12px}
+.mb51-materials-scroll th{white-space:nowrap;font-size:10px}
+.mb51-materials-scroll td{vertical-align:top}
+.mb51-materials-scroll .num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.mb51-materials-scroll td small,.mb51-material-name span{display:block;margin-top:5px;font-size:10px;line-height:1.5;color:var(--w-text-2);white-space:normal}
+.mb51-material-name{min-width:210px;max-width:300px}
+.mb51-material-name b{display:block;white-space:nowrap}
+.mb51-status{display:inline-block;white-space:nowrap;padding:4px 7px;border:1px solid var(--w-border);border-radius:5px;font-size:10px;font-weight:600;background:var(--w-surface-2)}
+.mb51-status-complete{color:var(--w-success-text,#32a879);border-color:currentColor}
+.mb51-status-pending{color:var(--w-warning-text,#bb8b42);border-color:currentColor}
+.mb51-state-outside .mb51-material-name small,.mb51-materials-scroll .mb51-issue{color:var(--w-warning-text,#bb8b42)}
+.mb51-net{font-weight:700}
+.mb51-documents{min-width:260px;max-width:550px}
+.mb51-migos summary{cursor:pointer;list-style:revert;color:var(--w-text);font-size:11px;line-height:1.6}
+.mb51-migos summary b{font-weight:600}
+.mb51-migos summary small{margin:3px 0 0 14px}
+.mb51-migos p,.mb51-no-migo{font-size:10px;color:var(--w-text-2);line-height:1.6}
+.mb51-migo-list{max-height:300px;overflow:auto;margin-top:10px;border:1px solid var(--w-border);border-radius:5px}
+.mb51-migo-list table{min-width:460px;font-size:10px}
+.mb51-migo-list th,.mb51-migo-list td{padding:8px!important;white-space:nowrap}
+.mb51-migo-list th{font-size:9px}
+.mb51-migo-list td small{margin:2px 0 0}
+@media(max-width:620px){.mb51-materials-note{padding:10px;font-size:11px}.mb51-documents{min-width:230px}.mb51-material-name{min-width:180px}}

@@ -1,0 +1,10 @@
+overrides:
+  'miniflare>sharp': 0.35.4
+  # ws 8.18 tem dois alertas (GHSA-58qx-3vcg-4xpx e DoS por fragmentos); o Worker usa o WebSocket nativo.
+  ws: ^8.21.0
+strictDepBuilds: true
+allowBuilds:
+  esbuild: true
+  fsevents: true
+  sharp: true
+  workerd: true

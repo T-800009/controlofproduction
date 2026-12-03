@@ -1,0 +1,99 @@
+(function(){
+ // Windows JScript COM dispatch supports indexed property setters.
+ var PORTAL="https://controlofproduction.wesleyoriginal31.workers.dev",fs,shell,appDir,dataDir,token="",timer=null,job=null,polling=false;
+ var allowed={"7000":true,"7001":true,"2000":true,"1500":true,"MB51":true,"SAP":true};
+ function el(id){return document.getElementById(id);}
+ function status(message){el("status").innerText=String(message);}
+ function quote(value){return '"'+String(value).replace(/"/g,'')+'"';}
+ function write(path,text){var f=fs.CreateTextFile(path,true,true);f.Write(text);f.Close();}
+ function read(path){var f=fs.OpenTextFile(path,1,false,-1),text=f.ReadAll();f.Close();return text;}
+ function remove(path){try{if(fs.FileExists(path))fs.DeleteFile(path,true);}catch(ignore){}}
+ function post(path,data,credential){
+  if(path.indexOf("/api/stock-updater/agent/")!==0)throw new Error("Pedido nao permitido.");
+  var http=new ActiveXObject("WinHttp.WinHttpRequest.5.1");http.SetTimeouts(10000,10000,20000,60000);
+  http.Open("POST",PORTAL+path,false);http.Option(6)=false;http.SetRequestHeader("Content-Type","application/json; charset=utf-8");
+  if(credential)http.SetRequestHeader("Authorization","Bearer "+credential);http.Send(JSON.stringify(data||{}));
+  var result;try{result=JSON.parse(http.ResponseText);}catch(ignore){throw new Error("O site nao retornou uma resposta valida. Confira a conexao de rede.");}
+  if(http.Status<200||http.Status>=300){var e=new Error(result.error||"Nao foi possivel falar com o site.");e.httpStatus=http.Status;throw e;}return result;
+ }
+ function connect(){
+  var code=el("code").value.replace(/^\s+|\s+$/g,"");if(!/^[a-f0-9]{64}$/.test(code)){status("Cole o codigo completo gerado em Atualizar saldos no site.");return;}
+  el("connect").disabled=true;
+  try{var result=post("/api/stock-updater/agent/pair",{code:code,protocol:2});if(!/^[a-f0-9]{64}$/.test(result.token))throw new Error("Resposta de conexao incompleta.");token=result.token;el("code").value="";el("setup").className="hidden";status("Windows conectado. Controle as consultas pela aba Atualizar saldos do site.");if(timer)clearInterval(timer);timer=setInterval(poll,10000);poll();}
+  catch(e){status(e.message);}finally{el("connect").disabled=false;}
+ }
+ function disconnected(message){token="";if(timer)clearInterval(timer);timer=null;el("setup").className="";status(message);}
+ function poll(){
+  if(!token||polling||job)return;polling=true;
+  try{var result=post("/api/stock-updater/agent/poll",{},token);if(result.job)run(result.job);}
+  catch(e){if(e.httpStatus===401)disconnected(e.message);else status("Nao foi possivel consultar os pedidos. Nova tentativa em instantes. "+e.message);}
+  finally{polling=false;}
+ }
+ function run(request){
+  if(!request||!/^[a-f0-9-]{36}$/.test(request.id)||!Object.prototype.hasOwnProperty.call(allowed,request.depot)||request.plant!=="BR02"){status("O site enviou um pedido de consulta invalido.");return;}
+  var mb51=request.depot==="MB51",checkSAP=request.depot==="SAP";
+  var variant=el(mb51?"variant51":"variant").value.replace(/^\s+|\s+$/g,"");
+  if(!checkSAP&&!/^[A-Za-z0-9_\/ -]{0,40}$/.test(variant)){fail(request.id,"Confira a variante do relatorio SAP.");return;}
+  if(mb51){
+   if(Object.prototype.toString.call(request.orders)!=="[object Array]"||!request.orders.length||request.orders.length>2500){fail(request.id,"A lista de OPs da COOIS esta vazia ou invalida.");return;}
+   for(var i=0;i<request.orders.length;i++)if(!/^\d{8,16}$/.test(request.orders[i])){fail(request.id,"A lista da COOIS contem uma OP invalida.");return;}
+  }
+  var input=dataDir+"\\"+request.id+".req",output=input+".result",progress=input+".status",cancel=input+".cancel";
+  var params={action:"mb52",depot:request.depot,plant:"BR02",variant:variant,output:output,status:progress,cancel:cancel,exportDir:dataDir+"\\exportacoes",diagnostic:dataDir+"\\diagnostico-sap.txt"},lines=[],key;
+  if(checkSAP)params.action="check";
+  if(mb51){params.action="mb51";params.ordersFile=input+".orders";params.exe=appDir+"\\Apoio-SAP.exe";}
+  for(key in params)if(Object.prototype.hasOwnProperty.call(params,key))lines.push(key+"="+String(params[key]).replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"));
+  try{
+   if(mb51)write(params.ordersFile,request.orders.join("\r\n"));
+   write(input,lines.join("\r\n"));var root=shell.ExpandEnvironmentStrings("%SystemRoot%"),host=root+"\\System32\\cscript.exe";
+   if(el("host").value==="32"&&fs.FileExists(root+"\\SysWOW64\\cscript.exe"))host=root+"\\SysWOW64\\cscript.exe";
+   if(el("host").value==="64"&&fs.FileExists(root+"\\Sysnative\\cscript.exe"))host=root+"\\Sysnative\\cscript.exe";
+   var process=shell.Exec(quote(host)+" //nologo "+quote(appDir+"\\worker.vbs")+" "+quote(input));
+   job={id:request.id,depot:request.depot,input:input,output:output,progress:progress,cancel:cancel,process:process,started:Date.now(),lastSent:0,timedOut:false,orders:request.orders,ordersFile:params.ordersFile,decimal:el("decimal51").value};
+   status(jobLabel()+"...");job.timer=setInterval(check,1000);
+  }catch(e){remove(input);if(params.ordersFile)remove(params.ordersFile);job=null;fail(request.id,"O Windows nao iniciou a consulta. "+e.message);}
+ }
+ function jobLabel(){return job.depot==="SAP"?"Testando a sessao SAP":job.depot==="MB51"?"Consultando MB51 das OPs da COOIS":"Consultando MB52 do deposito "+job.depot;}
+ function fail(id,message){try{post("/api/stock-updater/agent/fail",{id:id,error:message},token);}catch(ignore){}status(message);}
+ function cleanup(){if(!job)return;clearInterval(job.timer);remove(job.input);remove(job.output);remove(job.progress);remove(job.cancel);if(job.ordersFile)remove(job.ordersFile);job=null;}
+ function complete(id,rows,attempt){
+  if(!job||job.id!==id)return;
+  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot+": "+result.rows+" linhas atualizadas no site.");cleanup();}
+  catch(e){if(attempt<2&&(!e.httpStatus||e.httpStatus>=500||e.httpStatus===409)){status("Conferindo a confirmacao do site...");setTimeout(function(){complete(id,rows,attempt+1);},5000);return;}fail(id,"Nao foi possivel concluir o envio. "+e.message);cleanup();}
+ }
+ function check(){
+  if(!job)return;
+  try{
+   if(!job.timedOut&&Date.now()-job.started>20*60000){job.timedOut=true;write(job.cancel,"cancel");fail(job.id,"A consulta demorou mais de 20 minutos. Confira a janela do SAP.");}
+   if(job.process.Status!==0){
+    clearInterval(job.timer);if(job.timedOut){cleanup();return;}
+    if(!fs.FileExists(job.output))throw new Error("O Windows nao retornou o resultado da MB52. Confira se o Windows Script Host esta liberado.");
+    var result=JSON.parse(read(job.output));if(!result.ok)throw new Error(result.error||"A consulta SAP nao foi concluida.");
+    if(job.depot==="SAP"){complete(job.id,[],0);return;}
+    if(result.source!==job.depot||(result.format!=="sap-workbook"&&result.format!=="sap-text"))throw new Error("O SAP retornou um relatorio diferente do solicitado.");
+    var raw=result.format==="sap-text"?window.T800Core.sapText(result.text):result.rows;
+    var rows=job.depot==="MB51"?window.T800Core.mb51Export(raw,job.orders,"BR02",job.decimal):window.T800Core.stockExport(raw,job.depot,"BR02");
+    if(rows.length<2)throw new Error("O relatorio SAP nao trouxe linhas. A leitura anterior permanece disponivel.");
+    status("Validando e enviando "+(rows.length-1)+" linhas ao site...");complete(job.id,rows,0);return;
+   }
+   if(!job.timedOut&&Date.now()-job.lastSent>20000){
+    var message=jobLabel()+"...";
+    try{if(fs.FileExists(job.progress)){var info=JSON.parse(read(job.progress));message=info.message||message;status(message);}}catch(partialStatus){}
+    try{post("/api/stock-updater/agent/progress",{id:job.id,message:message},token);}catch(e){
+     if(e.httpStatus===401||e.httpStatus===409){job.timedOut=true;write(job.cancel,"cancel");status(e.message);if(e.httpStatus===401)disconnected(e.message);}
+    }
+    job.lastSent=Date.now();
+   }
+  }catch(e){if(job){fail(job.id,e.message);write(job.cancel,"cancel");cleanup();}else status(e.message);}
+ }
+ function openPortal(){shell.Run(quote(PORTAL+"/?modulo=atualizar-saldos"),1,false);}
+ function openExports(){shell.Run(quote(dataDir+"\\exportacoes"),1,false);}
+ try{
+  fs=new ActiveXObject("Scripting.FileSystemObject");shell=new ActiveXObject("WScript.Shell");
+  var path=decodeURIComponent(location.pathname);if(/^\/[A-Za-z]:/.test(path))path=path.slice(1);appDir=fs.GetParentFolderName(path.replace(/\//g,"\\"));
+  dataDir=shell.ExpandEnvironmentStrings("%LOCALAPPDATA%")+"\\WBYD-Atualizar-Saldos";if(!fs.FolderExists(dataDir))fs.CreateFolder(dataDir);if(!fs.FolderExists(dataDir+"\\exportacoes"))fs.CreateFolder(dataDir+"\\exportacoes");
+  window.resizeTo(590,720);
+ }catch(e){status("Abra Conectar.cmd no Windows depois de extrair todos os arquivos. "+e.message);el("connect").disabled=true;}
+ window.onbeforeunload=function(){if(job){try{write(job.cancel,"cancel");fail(job.id,"A janela do conector foi fechada durante a consulta.");}catch(ignore){}}token="";};
+ window.Connector={connect:connect,openPortal:openPortal,openExports:openExports};
+}());
