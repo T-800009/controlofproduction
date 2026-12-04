@@ -89,14 +89,15 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   // The ZPP009 tab is pasted by hand, so its Actual input is frozen at that
   // moment, while the MB51 is re-extracted from SAP. A posting made after the
   // paste must still close the item. MB51 only overrides a lower, valid
-  // (non-negative) ZPP009 figure when its own evidence is complete: no
-  // evidence issue, every document with a base unit, that unit equal to the
-  // component's unit and a non-negative 261 − 262 net. Without units (the
-  // OP 4031 case) the ZPP009 figure still decides.
+  // (non-negative) ZPP009 figure, and only without evidence issues, with no
+  // stated unit that differs from the component's and a non-negative net.
   const zppConsumed=usesZppActual?planned.actualConsumed:null;
   const zppKnown=typeof zppConsumed==='number'&&Number.isFinite(zppConsumed);
   const rowUnit=unitKey(row.unit);
-  const mb51Confirmed=mb51Known&&!!evidence&&evidence.count>0&&!evidence.issue&&!mb51UnitMissing&&!!rowUnit&&evidence.units.every(unit=>unitKey(unit)===rowUnit)&&(consumed as number)>=0;
+  // MB51 "Quantidade" is always in the base unit (UM básica), so a document
+  // without the UM column still counts. Only a stated unit that differs from
+  // the component's unit blocks it (the join already flags those as issues).
+  const mb51Confirmed=mb51Known&&!!evidence&&evidence.count>0&&!evidence.issue&&evidence.units.every(unit=>!unitKey(unit)||!rowUnit||unitKey(unit)===rowUnit)&&(consumed as number)>=0;
   const mb51AheadOfZpp=usesZppActual&&zppKnown&&zppConsumed>=0&&mb51Confirmed&&round((consumed as number)-zppConsumed)>0;
   const selectedConsumed=usesZppActual?(mb51AheadOfZpp?consumed:zppConsumed):consumed;
   const missingOrder=!usesZppActual&&data.mb51OrderCoverage?.[op]===0;

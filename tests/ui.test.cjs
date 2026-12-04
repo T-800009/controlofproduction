@@ -1188,7 +1188,7 @@ test('recolher as observações amplia a conferência sem perder o rascunho ou r
  ui.assertHealthy();
 });
 
-test('SAP por OP: consumo atual ZPP009 mantém parafuso e tubo pendentes, com MB51 e Excel separados',async t=>{
+test('SAP por OP: MB51 sem coluna UM fecha o parafuso; adesivo e tubo sem MB51 seguem pela ZPP009',async t=>{
  const op='19000004031';
  const parts=[['16125192-00','PARAFUSO HEXAGONAL',79,'PCS'],['18897312-00','ADESIVO EXTINTOR',1,'PCS'],['12048739-00','TUBO DE BORRACHA31,5×23,5',18,'M']];
  const source={...bom,name:'BC12S01',ops:[op],rows:parts.slice(0,2).map(([material,description,required,unit])=>({material,description,required,unit,classification:'C',consumption:{[op]:0}}))};
@@ -1203,27 +1203,23 @@ test('SAP por OP: consumo atual ZPP009 mantém parafuso e tubo pendentes, com MB
  await ui.click('button[aria-label="Atualizar dados"]');
  await ui.click('.main-nav [role="tab"]','BOM × OP');
  await ui.click('.view-tabs button','Pendências por OP');
- await ui.settle(()=>ui.container.querySelectorAll('.shortage-scroll tbody tr').length===3);
+ await ui.settle(()=>ui.container.querySelectorAll('.shortage-scroll tbody tr').length===2);
  const find=code=>[...ui.container.querySelectorAll('.shortage-scroll tbody tr')].find(row=>row.querySelector('.code')?.textContent===code);
- const screw=find('16125192-00'),tube=find('12048739-00');
- assert.match(screw.cells[3].textContent,/0 PCSZPP009 · consumo atualMB51: 79/);
- assert.match(screw.textContent,/ZPP009 e MB51 divergem/);assert.match(screw.cells[4].textContent,/79 PCS/);
+ const sticker=find('18897312-00'),tube=find('12048739-00');
+ assert.equal(find('16125192-00'),undefined,'o parafuso lançado na MB51 (sem coluna UM) sai das pendências');
+ assert.match(sticker.cells[3].textContent,/0 PCSZPP009 · consumo atual/);assert.match(sticker.cells[4].textContent,/1 PCS/);
  assert.match(tube.cells[4].textContent,/18 M/);assert.match(tube.textContent,/TUBO DE BORRACHA/);
- assert.equal(screw.classList.contains('review-row'),false);assert.equal(tube.classList.contains('review-row'),false);
- await act(async()=>screw.querySelector('.movement-proof summary').click());
- assert.match(screw.querySelector('.movement-proof').textContent,/Consumo usado: 0 PCS · ZPP009/);
- assert.match(screw.querySelector('.movement-proof').textContent,/4901548698/);
+ assert.equal(sticker.classList.contains('review-row'),false);assert.equal(tube.classList.contains('review-row'),false);
  let exported;
  excelDownloadHandler=book=>{exported=xlsx.utils.sheet_to_json(book.Sheets.Pendencias);};
  t.after(()=>{excelDownloadHandler=null;});
  await ui.click('.actions button','Exportar resumo');await ui.settle(()=>exported);
- const item=exported.find(row=>row.SAP==='16125192-00');
- assert.equal(item['Consumido MB51'],79);assert.equal(item['Consumo ZPP009'],0);assert.match(item['Fonte do consumo'],/ZPP009/);
- assert.equal(item['Diferença de consumo BOM × SAP + SCRAP'],79);
+ assert.equal(exported.some(row=>row.SAP==='16125192-00'),false);
+ assert.equal(exported.find(row=>row.SAP==='18897312-00')['Consumo ZPP009'],0);
  await ui.click('.view-tabs button','Todos os materiais / MIGOs');
  await ui.settle(()=>ui.container.querySelectorAll('.mb51-material-row').length===3);
  const audit=ui.container.querySelector('.mb51-material-row[data-material="16125192-00"]');
- assert.match(audit.querySelector('.mb51-net').textContent,/79/);assert.match(audit.textContent,/0ZPP009/);
+ assert.match(audit.querySelector('.mb51-net').textContent,/79/);assert.match(audit.textContent,/Atendido no SAP/);assert.match(audit.textContent,/ZPP009 colada antes da MB51/);
  assert.match(ui.container.querySelector('.mb51-materials-scroll thead').textContent,/Consumo usado · fonte/);ui.assertHealthy();
 });
 

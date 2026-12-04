@@ -120,7 +120,7 @@ test('projetos não injetam Tirreno fixo nem tratam uma leitura incompleta como 
 
 const gviz=(headers:string[],values:unknown[][])=>'google.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{cols:headers.map(label=>({label})),rows:values.map(row=>({c:row.map(v=>({v}))}))}})+');';
 
-test('OP 4031: os dez componentes do SAP continuam pendentes quando a MB51 contradiz o consumo atual da ZPP009',()=>{
+test('OP 4031: MB51 sem coluna UM fecha o que a ZPP009 colada ainda mostra 0; o que não tem MB51 segue pendente',()=>{
  const op='19000004031';
  const parts:[string,string,number,string][]=[
   ['16125192-00','Q1840620T1F70KHP1_PARAFUSO HEXAGONAL',79,'PCS'],
@@ -141,17 +141,21 @@ test('OP 4031: os dez componentes do SAP continuam pendentes quando a MB51 contr
  const data=joined(projected,movements);
  const stock=(id:string,quantity:number):Dataset=>({id,name:id,source:'SAP MB52',revision:'',rows:parts.map(([material,description,,unit])=>({material,description,unit,center:'BR02',depot:id,quantity}))});
  const report=shortageReport(data,stock('7000',0),null,stock('2000',2000));
- assert.equal(report.rows.length,10);assert.equal(report.reviewRows.length,0);assert.equal(report.completed.length,0);
+ const withoutMb51=['18897312-00','12048739-00'];
+ assert.equal(report.rows.length,2);assert.equal(report.reviewRows.length,0);assert.equal(report.completed.length,8);
  for(const [material,,qty,unit] of parts){
-  const row=report.rows.find(row=>row.material===material)!;
-  assert.ok(row,material);assert.equal(row.pending,qty);assert.equal(row.unit,unit);assert.equal(row.consumedWithScrap,0);
-  assert.equal(row.usesZppActual,true);assert.equal(row.request,qty);assert.match(row.consumptionSource,/ZPP009/);
+  const pending=withoutMb51.includes(material);
+  const row=(pending?report.rows:report.completed).find(row=>row.material===material)!;
+  assert.ok(row,material);assert.equal(row.unit,unit);assert.equal(row.usesZppActual,true);
+  if(pending){assert.equal(row.pending,qty);assert.equal(row.consumedWithScrap,0);assert.equal(row.request,qty);assert.match(row.consumptionSource,/ZPP009/);}
+  else{assert.equal(row.pending,0);assert.equal(row.consumedWithScrap,qty);assert.equal(row.mb51AheadOfZpp,true);assert.match(row.consumptionSource,/MB51/);}
  }
- const screw=report.rows.find(row=>row.material==='16125192-00')!;
- assert.equal(screw.consumed,79);assert.equal(screw.sapSourceMismatch,true);
+ const screw=report.completed.find(row=>row.material==='16125192-00')!;
+ assert.equal(screw.consumed,79);assert.equal(screw.zppConsumed,0);assert.equal(screw.sapSourceMismatch,true);
  assert.match(report.rows.find(row=>row.material==='12048739-00')!.sapUnitSource,/MB52.*BR02/);
- const marked=markOkRows(report,{[manualCheckKey(screw)]:true});
- assert.equal(marked.rows.length,10);assert.equal(marked.rows.find(row=>row.material===screw.material)!.pending,79);
+ const sticker=report.rows.find(row=>row.material==='18897312-00')!;
+ const marked=markOkRows(report,{[manualCheckKey(sticker)]:true});
+ assert.equal(marked.rows.length,2);assert.equal(marked.rows.find(row=>row.material===sticker.material)!.okMark,'manual');
  assert.equal(registered.rows.length,9);assert.equal(registered.rows.some(row=>row.material==='12048739-00'),false);
 });
 
@@ -159,7 +163,7 @@ test('consumo ZPP009 mantém sinal, soma por OP e não transforma campo vazio em
  const native=(op:string,actual:unknown)=>({...zpp(op,'11242550-00',5),'Actual input of raw material':actual});
  const source=plan([native(one,'4-'),{...native(one,1),'BOM QTY':0},native(two,0)]);
  // MB51 abaixo da ZPP009 (ou sem unidade) não muda o consumo assinado da ZPP009.
- const report=shortageReport(joined(source,[move(one,'11242550-00',1),move(two,'11242550-00',99,'')]),null,null);
+ const report=shortageReport(joined(source,[move(one,'11242550-00',1),move(two,'11242550-00',0)]),null,null);
  const first=report.rows.find(row=>row.op===one)!;
  assert.equal(first.consumedWithScrap,3);assert.equal(first.pending,2);
  assert.equal(report.rows.find(row=>row.op===two)!.pending,5);
@@ -171,7 +175,7 @@ test('consumo ZPP009 mantém sinal, soma por OP e não transforma campo vazio em
  assert.equal(reversed.reviewRows[0].consumedWithScrap,-2);assert.match(reversed.reviewRows[0].action,/negativo/);
 });
 
-test('ZPP009 colada antes do lançamento: MB51 completa e com unidade fecha o item; sem unidade ou com estorno não fecha',()=>{
+test('ZPP009 colada antes do lançamento: MB51 fecha o item (com ou sem coluna UM); unidade diferente ou estorno não fecha',()=>{
  const op='19000009101',washer='10000001-00';
  const bom:Dataset={...base,ops:[op],rows:[{material:washer,description:'ARRUELA TESTE',unit:'PCS',classification:'C',required:4}]};
  const zppRow=(actual:unknown)=>({'Pro. No.':null,'SAP No.':washer,'BOM QTY':4,Description:'ARRUELA TESTE','Actual input of raw material':actual});
@@ -197,14 +201,14 @@ test('ZPP009 colada antes do lançamento: MB51 completa e com unidade fecha o it
  const zppAhead=report('4-',[posted(1)]);
  assert.equal(zppAhead.completed.length,1);assert.equal(zppAhead.completed[0].completionSource,'ZPP009');assert.equal(zppAhead.completed[0].mb51AheadOfZpp,false);
 
- // Sem unidade básica, com unidade diferente ou com líquido negativo, a MB51 não fecha.
- for(const movements of [[posted(4,'')],[posted(4,'KG')],[posted(4),posted(4),posted(9,'PCS',262)]]){
+ // Com unidade diferente ou com líquido negativo, a MB51 não fecha.
+ for(const movements of [[posted(4,'KG')],[posted(4),posted(4),posted(9,'PCS',262)]]){
   const kept=report(0,movements);
   assert.equal(kept.completed.length,0,JSON.stringify(movements));
   const row=kept.rows[0]||kept.reviewRows[0];
   assert.equal(row.mb51AheadOfZpp,false);assert.notEqual(row.completionSource,'MB51');
  }
- assert.equal(report(0,[posted(4,'')]).rows[0].pending,4,'sem UM, a pendência segue a ZPP009 (caso OP 4031)');
+ assert.equal(report(0,[posted(4,'')]).completed[0]?.completionSource,'MB51','sem a coluna UM, a quantidade da MB51 já está na UM básica');
 
  // Estorno líquido na ZPP009 segue para conferência, mesmo com MB51 completa.
  const reversal=report(2,[posted(4)]);

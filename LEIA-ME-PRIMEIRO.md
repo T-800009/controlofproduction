@@ -10,6 +10,14 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-166 — MB51 sem a coluna UM também fecha o item no BOM × OP
+
+- A MB51 do robô não traz a coluna "UM básica", e a regra da MB51-160 exigia essa coluna para a MB51 passar à frente da ZPP009 colada. Resultado: nada fechava (ex.: OP 19000004197, 45 itens pedidos ao 2000 quando o SAP tinha 2).
+- Agora a quantidade da MB51 conta mesmo sem a coluna, porque ela já vem na UM básica. Continua bloqueando: unidade informada diferente da do componente, aviso de dados da MB51 e estorno maior que a saída.
+- O caso OP 4031 passa a fechar pela MB51 os componentes lançados; o que não tem lançamento segue pela ZPP009.
+
+---
+
 # MB51-165 — SCRAP FORM: Trazer do site antigo (com assinaturas e PDFs)
 
 - Botão **Trazer do site antigo** na lista de Scrap Forms (só ADM). Informe o endereço do portal antigo (`…workers.dev`) e a senha de ADM de lá, clique em **Conferir** e depois em **Trazer**.
