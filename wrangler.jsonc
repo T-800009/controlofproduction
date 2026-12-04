@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "controlofproduction",
-  "account_id": "c144758915fb5a7c5bea6b1e82c9cdb8",
+  "account_id": "c62f84f873931ae2519e8d37b4b7bf25",
   "main": "worker/index.ts",
   "compatibility_date": "2026-05-15",
   "compatibility_flags": [
@@ -26,13 +26,13 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": true
   },
-  // A conta ribero731 já possui este D1. O deploy confere o UUID antes
+  // A conta c62f84f8… (oficial desde 04/12/2026) possui este D1. O deploy confere o UUID antes
   // de vinculá-lo. Nunca cria outro banco nem escreve na conta de origem.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "controle-producao-db",
-      "database_id": "b21c1b7f-8bc7-4f88-a8c8-401eb2330a1a"
+      "database_id": "559ead9a-3606-4763-87a2-4f23055c5050"
     }
   ]
 }

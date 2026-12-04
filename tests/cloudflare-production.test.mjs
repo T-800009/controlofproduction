@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { TARGET, checkPublication, credentials, inspectProduction, productionConfig, bindingSnapshot } from "../scripts/cloudflare-production.mjs";
 
-const accountId = "c144758915fb5a7c5bea6b1e82c9cdb8";
-const databaseId = "b21c1b7f-8bc7-4f88-a8c8-401eb2330a1a";
+const accountId = "c62f84f873931ae2519e8d37b4b7bf25";
+const databaseId = "559ead9a-3606-4763-87a2-4f23055c5050";
 const base = ts.parseConfigFileTextToJson("wrangler.jsonc", readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")).config;
 const live = () => ({ accountId, subdomain: "ribero731", bindings: [{ type: "d1", name: "DB", database_id: databaseId }, { type: "assets", name: "ASSETS" }] });
 

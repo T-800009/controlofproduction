@@ -5,8 +5,8 @@ import ts from "typescript";
 
 export const TARGET = Object.freeze({
   worker: "controlofproduction",
-  accountId: "c144758915fb5a7c5bea6b1e82c9cdb8",
-  databaseId: "b21c1b7f-8bc7-4f88-a8c8-401eb2330a1a",
+  accountId: "c62f84f873931ae2519e8d37b4b7bf25",
+  databaseId: "559ead9a-3606-4763-87a2-4f23055c5050",
   databaseName: "controle-producao-db",
   subdomain: "ribero731",
   origin: "https://controlofproduction.ribero731.workers.dev",
