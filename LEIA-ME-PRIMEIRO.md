@@ -10,6 +10,15 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-163 — Volta o visual de antes (abas no topo), sem perder funções
+
+- Sai a barra lateral "bydproduction"; volta o cabeçalho WBYD · CONTROLE DE PRODUÇÃO com as abas no topo, BR02, PT/EN, tema, ADM, Acesso e Sair, e a linha "01 / CONTROLE DE CONSUMO" acima do título.
+- Continua tudo o que veio depois: busca Ctrl K (botão de lupa no cabeçalho), menu ☰ no celular, voltar/avançar do navegador, aviso e "Tentar novamente" quando a lista de BOMs falha, e todas as telas e cálculos.
+- O estilo da barra lateral (app/production-ui.css) só vale com a classe `.production-shell`, que a tela não usa mais; as cores voltam a vir de app/theme.css.
+- Publicação: a Cloudflare publica a partir do repositório **T-800009/controlofproduction** (branch main). O repositório antigo Controle-de-produ-o-Wesley não publica mais.
+
+---
+
 # MB51-160 — Itens já lançados na MB51 voltam a fechar sozinhos no BOM × OP
 
 - **O problema**: desde a MB51-150 a pendência usa o "consumo atual" (Actual input of raw material) da **ZPP009**. Essa aba é colada à mão, então o número fica parado no dia em que foi colada. A MB51 é extraída de novo do SAP. Um item lançado depois da última colagem (ex.: previsto 4, ZPP009 0, MB51 4) ficava em "Em estoque 7000 · falta apontamento" com "ZPP009 e MB51 divergem", mesmo já consumido.

@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
-import {ArrowDownLeft,ArrowRight,Boxes,ChevronRight,ClipboardCheck,Command,FileCheck2,LayoutGrid,Menu,Package,RefreshCw,Search,Truck,Warehouse,X,type LucideIcon} from 'lucide-react';
+import {ArrowDownLeft,ArrowRight,Boxes,ClipboardCheck,Command,FileCheck2,LayoutGrid,Menu,Package,RefreshCw,Search,Truck,Warehouse,X,type LucideIcon} from 'lucide-react';
 import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 
@@ -21,13 +21,15 @@ const destinations:Destination[]=[
 const groups=['Produção','Materiais e estoque','Depósitos','Documentos'];
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 
-export default function ProductionNavigation({value,onNavigate,canUpdateSap,tools}:{value:string;onNavigate:(value:string)=>void;canUpdateSap:boolean;tools:ReactNode}){
+// Ordem das abas do cabeçalho clássico (o mesmo de antes da barra lateral).
+const classicOrder=['grafico','consumo','warehouse','projetos','ana','7000','7001','2000','1500','baixas','vin','atualizar-saldos'];
+
+export default function ProductionNavigation({value,onNavigate,canUpdateSap,brand,tools}:{value:string;onNavigate:(value:string)=>void;canUpdateSap:boolean;brand:ReactNode;tools:ReactNode}){
  const [compact,setCompact]=useState(()=>typeof window!=='undefined'&&window.matchMedia('(max-width: 1100px)').matches);
  const [menuOpen,setMenuOpen]=useState(false),[searchOpen,setSearchOpen]=useState(false),[query,setQuery]=useState(''),[selected,setSelected]=useState(0);
  const menuTrigger=useRef<HTMLButtonElement>(null);
  const searchTrigger=useRef<HTMLButtonElement>(null);
  const available=useMemo(()=>destinations.filter(item=>item.id!=='atualizar-saldos'||canUpdateSap),[canUpdateSap]);
- const current=available.find(item=>item.id===value);
  const filtered=useMemo(()=>{
   const words=normalize(query).trim().split(/\s+/).filter(Boolean);
   return available.filter(item=>words.every(word=>normalize(`${item.label} ${item.title} ${item.description} ${item.keywords.join(' ')}`).includes(word)));
@@ -47,9 +49,8 @@ export default function ProductionNavigation({value,onNavigate,canUpdateSap,tool
  },[]);
  function navigate(id:string){onNavigate(id);setMenuOpen(false);setSearchOpen(false);}
  function openSearch(){setQuery('');setSelected(0);setMenuOpen(false);setSearchOpen(true);}
- const wordmark=<strong className="production-wordmark" translate="no">bydproduction</strong>;
  const navigation=<>
-  <div className="production-sidebar-brand">{wordmark}{compact&&<button type="button" className="production-icon-button" aria-label="Fechar navegação" onClick={()=>setMenuOpen(false)}><X size={18}/></button>}</div>
+  <div className="production-sidebar-brand">{brand}{compact&&<button type="button" className="production-icon-button" aria-label="Fechar navegação" onClick={()=>setMenuOpen(false)}><X size={18}/></button>}</div>
   <Tabs value={value} onValueChange={navigate} orientation="vertical" className="production-navigation-tabs">
    <TabsList className="main-nav production-main-nav" variant="line" aria-label="Módulos da produção">
     {groups.map(group=><div className={`production-nav-group${group==='Depósitos'?' production-depots':''}`} key={group}>
@@ -63,15 +64,14 @@ export default function ProductionNavigation({value,onNavigate,canUpdateSap,tool
  </>;
  return <>
   <a className="production-skip" href="#production-main">Ir para o conteúdo</a>
-  {!compact&&<aside className="production-sidebar" aria-label="Navegação principal">{navigation}</aside>}
-  <header className="topbar production-topbar">
-   {compact&&<div className="production-mobile-brand">
-    <button ref={menuTrigger} type="button" className="production-menu-toggle" aria-label="Abrir navegação" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={()=>setMenuOpen(true)}><Menu size={20}/></button>
-    {wordmark}
-   </div>}
-   <div className="production-breadcrumb"><span>{current?.group||'Produção'}</span><ChevronRight size={13} aria-hidden="true"/><strong>{current?.title||'Dossiê Warehouse'}</strong></div>
-   <div className="production-topbar-tools">
-    <button ref={searchTrigger} type="button" className="production-search-trigger" aria-label="Buscar módulo" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={openSearch}><Search size={16}/><span>Ir para…</span><kbd>Ctrl K</kbd></button>
+  <header className="topbar classic-topbar">
+   {compact&&<button ref={menuTrigger} type="button" className="production-menu-toggle" aria-label="Abrir navegação" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={()=>setMenuOpen(true)}><Menu size={20}/></button>}
+   {brand}
+   {!compact&&<Tabs value={value} onValueChange={navigate}><TabsList className="main-nav production-main-nav" variant="line" aria-label="Módulos da produção">
+    {classicOrder.map(id=>available.find(item=>item.id===id)).filter((item):item is Destination=>!!item).map(item=><TabsTrigger key={item.id} value={item.id} title={item.title}>{item.label}</TabsTrigger>)}
+   </TabsList></Tabs>}
+   <div className="classic-topbar-tools">
+    <button ref={searchTrigger} type="button" className="header-button production-search-trigger" aria-label="Buscar módulo" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="Ir para… (Ctrl K)" onClick={openSearch}><Search size={14}/><kbd>Ctrl K</kbd></button>
     {tools}
    </div>
   </header>

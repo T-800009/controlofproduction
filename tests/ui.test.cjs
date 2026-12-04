@@ -35,7 +35,7 @@ test('Navegação de produção: busca por tarefa abre o módulo com o teclado e
  await ui.settle(()=>ui.container.querySelector('[aria-label="BOM ativa"]')?.textContent.includes('BOM de teste'));
  const main=ui.container.querySelector('#production-main');assert.ok(main);
  assert.equal(ui.container.querySelector('.production-skip').getAttribute('href'),'#production-main');
- assert.equal(ui.container.querySelectorAll('.production-nav-group').length,4);
+ assert.ok(ui.container.querySelectorAll('header.topbar .production-main-nav [role=tab]').length>=11,'abas no cabeçalho');
  await act(async()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true})));
  await ui.settle(()=>document.querySelector('.production-command input'));
  const input=document.querySelector('.production-command input');
