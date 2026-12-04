@@ -528,6 +528,49 @@ function ScrapFormList({
   const drafts = forms.filter((form) => form.status === "draft").length;
   const hasFilters = !!query.trim() || status !== "all" || month !== "all";
 
+  const sheetInput = useRef<HTMLInputElement>(null);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  /** Recria os Scrap Forms a partir do Excel "Baixar Excel" (mesmo número, como rascunho). */
+  async function importFormsSheet(file: File | undefined) {
+    if (!file) return;
+    setSheetBusy(true);
+    try {
+      if (file.size > 25_000_000) throw Error("Use uma planilha com até 25 MB.");
+      const [x, { readScrapSheet }] = await Promise.all([import("xlsx"), import("@/lib/scrap-sheet-import")]);
+      const book = await readWorkbook(await file.arrayBuffer(), { cellDates: false });
+      const sheet = (name: string) => {
+        const found = book.SheetNames.find((entry) => entry.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() === name);
+        return found ? (x.utils.sheet_to_json(book.Sheets[found], { defval: null }) as Record<string, unknown>[]) : null;
+      };
+      const formRows = sheet("formularios"), itemRows = sheet("itens");
+      if (!formRows || !itemRows) throw Error('A planilha precisa das abas "Formulários" e "Itens" (o arquivo do botão Baixar Excel).');
+      const parsed = readScrapSheet(formRows, itemRows, new Date().toLocaleDateString("pt-BR"));
+      const known = new Set(forms.map((form) => form.number));
+      const fresh = parsed.forms.filter((form) => !known.has(form.number));
+      if (!fresh.length) {
+        toast.message(`Nada para recriar: os ${parsed.forms.length} Scrap Forms da planilha já estão no portal.`);
+        return;
+      }
+      const ok = window.confirm(
+        `Recriar ${fresh.length} Scrap Form(s) com o mesmo número?\n\n` +
+          `Entram como rascunho, com itens, OP, VIN, defeito, causa e valores. O Excel não traz o PDF nem as assinaturas: ` +
+          `a situação da planilha fica em Observações. ${parsed.forms.length - fresh.length} já existem e não serão tocados.` +
+          (parsed.warnings.length ? `\n\nAvisos:\n• ${parsed.warnings.slice(0, 8).join("\n• ")}` : ""),
+      );
+      if (!ok) return;
+      const result = (await requestJson("/api/scrap-forms", { action: "importSheet", forms: fresh }, 120_000)) as { created: string[]; existing: string[]; failed: { number: string; error: string }[] };
+      await docs.load();
+      const parts = [`${result.created.length} Scrap Form(s) recriado(s) como rascunho`];
+      if (result.existing.length) parts.push(`${result.existing.length} já existia(m)`);
+      if (result.failed.length) parts.push(`${result.failed.length} com erro: ${result.failed.map((entry) => `${entry.number} (${entry.error})`).join("; ")}`);
+      (result.failed.length ? toast.warning : toast.success)(parts.join(" · ") + ".", { duration: 12_000 });
+    } catch (e) {
+      toast.error((e as Error).message || "Não foi possível ler a planilha.");
+    } finally {
+      setSheetBusy(false);
+      if (sheetInput.current) sheetInput.current.value = "";
+    }
+  }
   async function exportExcel() {
     setExporting(true);
     try {
@@ -617,6 +660,15 @@ function ScrapFormList({
               <Upload size={16} />
               Adicionar PDFs
             </button>
+          )}
+          {list?.canEdit && (
+            <>
+              <button type="button" disabled={busy || sheetBusy} onClick={() => sheetInput.current?.click()} title="Recria os Scrap Forms do Excel baixado em Baixar Excel, com o mesmo número, como rascunho">
+                {sheetBusy ? <RefreshCw size={16} className="spin" /> : <FileSpreadsheet size={16} />}
+                {sheetBusy ? "Lendo planilha…" : "Importar Excel"}
+              </button>
+              <input ref={sheetInput} type="file" hidden accept=".xlsx,.xls" aria-label="Planilha de Scrap Forms" onChange={(event) => void importFormsSheet(event.target.files?.[0])} />
+            </>
           )}
           <button type="button" disabled={busy || exporting || !!pdfBusy || query !== deferredQuery || !filtered.length} onClick={exportExcel} title="Baixa os formulários do filtro atual e seus itens">
             {exporting ? <RefreshCw size={16} className="spin" /> : <FileSpreadsheet size={16} />}

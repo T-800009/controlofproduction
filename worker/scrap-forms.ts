@@ -192,6 +192,37 @@ export async function updateScrapDraft(db:PortalDatabase,id:unknown,revision:unk
  return (await getScrapForm(db,form.id,kind))!;
 }
 /**
+ * Recria Scrap Forms a partir do Excel "Baixar Excel" (lido na tela por
+ * lib/scrap-sheet-import.ts), mantendo o número original (SCRAP-aaaa-nnnn).
+ * Número que já existe no portal não é tocado. Cada um entra como rascunho, e
+ * o contador do ano passa a continuar depois do maior número recriado.
+ */
+export async function importScrapSheet(db:PortalDatabase,input:unknown,role:PortalRole,now=new Date()){
+ await scrapSchema(db);
+ const list=Array.isArray((input as {forms?:unknown})?.forms)?(input as {forms:unknown[]}).forms:null;
+ if(!list||!list.length)throw new ScrapError('A planilha não tem Scrap Forms para recriar.');
+ if(list.length>500)throw new ScrapError('Envie no máximo 500 Scrap Forms por vez.');
+ const created:string[]=[],existing:string[]=[],failed:{number:string;error:string}[]=[];
+ const stamp=now.toISOString();
+ for(const entry of list){
+  const number=String((entry as {number?:unknown})?.number??'').trim().toUpperCase();
+  const match=number.match(/^SCRAP-(\d{4})-(\d{4,})$/);
+  if(!match){failed.push({number:number||'(sem número)',error:'Número inválido.'});continue;}
+  const year=Number(match[1]),seq=Number(match[2]);
+  let data;
+  try{data=sanitizeFormData((entry as {data?:unknown}).data);}catch(e){failed.push({number,error:(e as Error).message});continue;}
+  const taken=await db.prepare('SELECT 1 AS x FROM scrap_forms WHERE number=? OR (year=? AND seq=?) LIMIT 1').bind(number,year,seq).first();
+  if(taken){existing.push(number);continue;}
+  await db.batch([
+   db.prepare(`INSERT INTO scrap_forms(id,number,year,seq,status,data,signatures,file_version,revision,created_by,created_at,updated_at) VALUES(?,?,?,?,'draft',?,'[]',0,1,?,?,?)`)
+    .bind(crypto.randomUUID(),number,year,seq,JSON.stringify(data),role,stamp,stamp),
+   db.prepare('INSERT INTO scrap_counters(year,seq) VALUES(?,?) ON CONFLICT(year) DO UPDATE SET seq=MAX(scrap_counters.seq,excluded.seq)').bind(year,seq),
+  ]);
+  created.push(number);
+ }
+ return {created,existing,failed};
+}
+/**
  * Qualquer PDF de Scrap Form ou FO.FI.C.007 (do Excel, de outro lugar, com ou
  * sem assinatura): ganha número do portal e o PDF fica guardado como versão 1.
  * Quem assinou no arquivo conta como assinado; sem assinatura, fica aguardando.

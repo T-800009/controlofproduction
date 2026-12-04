@@ -10,6 +10,15 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-164 — SCRAP FORM: Importar Excel recria os Scrap Forms com o mesmo número
+
+- Novo botão **Importar Excel** na lista de Scrap Forms (Analista e ADM). Ele lê o arquivo do próprio botão **Baixar Excel** (abas "Formulários" e "Itens").
+- Cada Scrap Form volta com o **mesmo número** (SCRAP-aaaa-nnnn), a data, os itens (P/N, descrição, classe, quantidade, valor unitário, OP, VIN, defeito, causa), centro de custo, documento SAP, PR/PO e os nomes de quem estava pendente.
+- Entra como **rascunho**: o Excel não traz o PDF nem as assinaturas. A situação da planilha ("Assinado", "Falta Financeiro"…) e as datas de assinatura/envio ficam em Observações.
+- Número que já existe no portal não é tocado; importar de novo não duplica. O próximo Scrap Form novo continua depois do maior número recriado.
+
+---
+
 # MB51-163 — Volta o visual de antes (abas no topo), sem perder funções
 
 - Sai a barra lateral "bydproduction"; volta o cabeçalho WBYD · CONTROLE DE PRODUÇÃO com as abas no topo, BR02, PT/EN, tema, ADM, Acesso e Sair, e a linha "01 / CONTROLE DE CONSUMO" acima do título.

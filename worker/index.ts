@@ -23,7 +23,7 @@ import {allowRequest,underLimit,record,VIEW_LIMITS} from './rate-limit';
 import {usageReport} from './usage';
 import {resolveDatabase,databaseProvider,type DatabaseEnv} from './database';
 import {DossieError,listDossies,getDossie,createDossies,updateDossie,sendDossie,answerDossie,closeDossie,reopenDossie,deleteDossie,addDossieFile,deleteDossieFile,readDossieFile,bomLookup} from './dossies';
-import {ScrapError,docKind,listScrapForms,lookupMaterials,readScrapFile,listScrapPdfReviews,readScrapPdfReview,createScrapForm,importScrapForm,updateScrapDraft,uploadScrapPdf,confirmScrapSignature,reopenScrapForm,updateScrapPosting,markScrapSent,deleteScrapForm} from './scrap-forms';
+import {ScrapError,docKind,listScrapForms,lookupMaterials,readScrapFile,listScrapPdfReviews,readScrapPdfReview,createScrapForm,importScrapForm,importScrapSheet,updateScrapDraft,uploadScrapPdf,confirmScrapSignature,reopenScrapForm,updateScrapPosting,markScrapSent,deleteScrapForm} from './scrap-forms';
 import {qaScrapFormRoute} from './qa-scrap-form';
 interface Env extends Omit<PasswordEnv,'DB'>,DatabaseEnv,ReminderEnv {GOOGLE_SERVICE_ACCOUNT_JSON?:string;REQUIRE_PASSWORD?:string;ASSETS:Fetcher;AI?:ExplanationAI;BYD_QA_SCRAP_DRAFT_PUBLIC_KEY?:string;}
 function json(value:unknown,status=200){return Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}
@@ -206,6 +206,7 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
       case 'create':return json({form:await createScrapForm(env.DB,body.data,role,new Date(),kind)});
       case 'update':return json({form:await updateScrapDraft(env.DB,body.id,revision,body.data,kind)});
       case 'import':return json({form:await importScrapForm(env.DB,body,role,kind)});
+      case 'importSheet':if(kind!=='scrap')return json({error:'Ação inválida.'},400);return json(await importScrapSheet(env.DB,body,role));
       case 'upload':{const result=await uploadScrapPdf(env.DB,body,role,kind);if(role==='viewer')record(uploadKey,3_600_000);return json(result);}
       case 'confirm':return json({form:await confirmScrapSignature(env.DB,body.id,revision,body.field,role,kind)});
       case 'reopen':return json({form:await reopenScrapForm(env.DB,body.id,revision,role,kind)});

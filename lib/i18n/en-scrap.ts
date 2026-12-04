@@ -297,6 +297,11 @@ export const text: Record<string, string> = {
   "O perfil Consulta só pode devolver o PDF assinado.": "The Viewer role can only return signed PDFs.",
   "Este formulário ainda não tem um PDF emitido.": "This form does not have an issued PDF yet.",
   "O PDF precisa preservar as assinaturas já recebidas. Baixe a versão atual, assine e envie novamente.": "The PDF must preserve the signatures already received. Download the current version, sign it and upload it again.",
+  "Use uma planilha com até 25 MB.": "Use a spreadsheet of up to 25 MB.",
+  "A planilha precisa das abas \"Formulários\" e \"Itens\" (o arquivo do botão Baixar Excel).": "The spreadsheet needs the \"Formulários\" and \"Itens\" sheets (the file from the Download Excel button).",
+  "Entram como rascunho, com itens, OP, VIN, defeito, causa e valores. O Excel não traz o PDF nem as assinaturas:": "They come in as drafts, with items, order, VIN, defect, cause and values. The Excel has no PDF or signatures:",
+  "Recria os Scrap Forms do Excel baixado em Baixar Excel, com o mesmo número, como rascunho": "Recreates the Scrap Forms from the Excel downloaded with Download Excel, with the same number, as drafts",
+  "Planilha de Scrap Forms": "Scrap Forms spreadsheet",
 };
 
 export const templates: Record<string, string> = {
@@ -379,5 +384,10 @@ export const templates: Record<string, string> = {
   "PDFs para conferência ({})": "PDFs for review ({})",
   "Itens ({})": "Items ({})",
   "{} prontos para baixa": "{} ready for write-off",
+  "Nada para recriar: os {} Scrap Forms da planilha já estão no portal.": "Nothing to recreate: the {} Scrap Forms in the spreadsheet are already in the portal.",
+  "Recriar {} Scrap Form(s) com o mesmo número?": "Recreate {} Scrap Form(s) with the same number?",
+  "a situação da planilha fica em Observações. {} já existem e não serão tocados.": "the spreadsheet status goes to Notes. {} already exist and will not be touched.",
+  "{} Scrap Form(s) recriado(s) como rascunho": "{} Scrap Form(s) recreated as drafts",
+  "{} já existia(m)": "{} already existed",
 };
 
