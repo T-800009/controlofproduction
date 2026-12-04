@@ -198,3 +198,14 @@
 .ana-notes .ana-replicate-note{margin:8px 0 0;color:var(--ui-muted);font-size:11.5px;line-height:1.45}
 /* Celular estreito (360 px): só o logo, para o nome não ficar cortado embaixo do PT/EN. */
 @media(max-width:380px){.shell .topbar .brand strong{display:none}}
+/* SCRAP FORM · Trazer do site antigo */
+.scrap-migrate{max-width:640px!important;display:flex;flex-direction:column;gap:14px}
+.scrap-migrate .field input{width:100%;padding:10px 12px;border:1px solid rgb(var(--w-ink) / .18);background:var(--w-field,transparent);color:var(--w-text);font-size:14px}
+.scrap-migrate-list p{margin:0 0 8px;font-size:13px;color:var(--w-text-2)}
+.scrap-migrate-list ul{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto;border:1px solid rgb(var(--w-ink) / .12)}
+.scrap-migrate-list li{display:grid;grid-template-columns:150px 70px 1fr;gap:10px;align-items:center;padding:7px 10px;font-size:13px;border-bottom:1px solid rgb(var(--w-ink) / .08)}
+.scrap-migrate-list li small{color:var(--w-text-2)}
+.scrap-migrate-list li.state-conflict small{color:var(--w-danger-text)}
+.scrap-migrate-list li.state-same small{color:var(--w-success-text)}
+.scrap-migrate .dialog-actions{flex-wrap:wrap}
+@media(max-width:560px){.scrap-migrate-list li{grid-template-columns:1fr auto}.scrap-migrate-list li small{grid-column:1/-1}}

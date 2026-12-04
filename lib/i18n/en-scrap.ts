@@ -302,6 +302,22 @@ export const text: Record<string, string> = {
   "Entram como rascunho, com itens, OP, VIN, defeito, causa e valores. O Excel não traz o PDF nem as assinaturas:": "They come in as drafts, with items, order, VIN, defect, cause and values. The Excel has no PDF or signatures:",
   "Recria os Scrap Forms do Excel baixado em Baixar Excel, com o mesmo número, como rascunho": "Recreates the Scrap Forms from the Excel downloaded with Download Excel, with the same number, as drafts",
   "Planilha de Scrap Forms": "Scrap Forms spreadsheet",
+  "Novo aqui": "New here",
+  "Substitui a cópia importada": "Replaces the imported copy",
+  "Já trazido": "Already brought over",
+  "Trazido": "Brought over",
+  "Conflito: fica como está": "Conflict: stays as is",
+  "Conflito: ficou como está": "Conflict: left as is",
+  "Trazer do site antigo": "Bring from the old site",
+  "Copia os Scrap Forms e as baixas em CC do portal antigo com o mesmo número, a situação, as assinaturas e todas as versões dos PDFs. Cópias que entraram aqui pelo Importar Excel ou Adicionar PDFs são substituídas pelo original. Nada do site antigo é alterado.": "Copies the Scrap Forms and cost-center write-offs from the old portal with the same number, status, signatures and every PDF version. Copies that came in here through Import Excel or Add PDFs are replaced by the original. Nothing on the old site is changed.",
+  "Endereço do site antigo": "Old site address",
+  "Senha de administrador do site antigo": "Old site administrator password",
+  "no site antigo ·": "on the old site ·",
+  "para trazer ·": "to bring over ·",
+  "já trazidos ·": "already brought over ·",
+  "em conflito": "in conflict",
+  "PDF(s)": "PDF(s)",
+  "Copia do portal antigo os Scrap Forms e baixas em CC com número, assinaturas e PDFs": "Copies Scrap Forms and cost-center write-offs from the old portal with number, signatures and PDFs",
 };
 
 export const templates: Record<string, string> = {
@@ -389,5 +405,9 @@ export const templates: Record<string, string> = {
   "a situação da planilha fica em Observações. {} já existem e não serão tocados.": "the spreadsheet status goes to Notes. {} already exist and will not be touched.",
   "{} Scrap Form(s) recriado(s) como rascunho": "{} Scrap Form(s) recreated as drafts",
   "{} já existia(m)": "{} already existed",
+  "{} formulário(s) com erro. Confira a lista e clique em Trazer de novo para tentar só os que faltam.": "{} form(s) with errors. Check the list and click Bring again to retry only the missing ones.",
+  "{} formulário(s) trazido(s) do site antigo, com número, assinaturas e PDFs.": "{} form(s) brought from the old site, with number, signatures and PDFs.",
+  "Trazer {}": "Bring {}",
+  "Trazendo {}/{}…": "Bringing {}/{}…",
 };
 

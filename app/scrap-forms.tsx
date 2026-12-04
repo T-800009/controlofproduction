@@ -393,6 +393,111 @@ function statusText(kind: DocKind, form: AnyForm) {
 const itemReferences = (items: ScrapItem[], field: "op" | "vin") =>
   [...new Set(items.map((item) => item[field]).filter(Boolean))].join(", ");
 
+/* ------------------------------------------------------------------------ */
+/* Trazer do site antigo                                                     */
+/* ------------------------------------------------------------------------ */
+type MigrationRow = { kind: DocKind; number: string; status: string; versions: number; state: "new" | "replace" | "same" | "conflict" };
+const MIGRATION_STATE: Record<MigrationRow["state"], string> = { new: "Novo aqui", replace: "Substitui a cópia importada", same: "Já trazido", conflict: "Conflito: fica como está" };
+function MigrateDialog({ open, onOpenChange, onDone }: { open: boolean; onOpenChange: (open: boolean) => void; onDone: () => void }) {
+  const [origin, setOrigin] = useState("https://controlofproduction.wesleyoriginal31.workers.dev");
+  const [password, setPassword] = useState("");
+  const [rows, setRows] = useState<MigrationRow[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [results, setResults] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const todo = (rows || []).filter((row) => row.state === "new" || row.state === "replace");
+  const key = (row: Pick<MigrationRow, "kind" | "number">) => `${row.kind}:${row.number}`;
+  async function check() {
+    setBusy(true);
+    setError("");
+    setResults({});
+    try {
+      const found = (await requestJson("/api/scrap-forms", { action: "migrateList", origin, password }, 60_000)) as { forms: MigrationRow[] };
+      setRows(found.forms);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function run() {
+    setBusy(true);
+    setError("");
+    setProgress({ done: 0, total: todo.length });
+    const next: Record<string, string> = {};
+    let failures = 0;
+    for (const [index, row] of todo.entries()) {
+      try {
+        const result = (await requestJson("/api/scrap-forms", { action: "migrateForm", origin, password, number: row.number, doc: row.kind }, 120_000)) as { state: string };
+        next[key(row)] = result.state === "conflict" ? "Conflito: ficou como está" : result.state === "same" ? "Já trazido" : "Trazido";
+      } catch (e) {
+        failures++;
+        next[key(row)] = "Erro: " + (e as Error).message;
+      }
+      setResults({ ...next });
+      setProgress({ done: index + 1, total: todo.length });
+    }
+    setBusy(false);
+    onDone();
+    if (failures) setError(`${failures} formulário(s) com erro. Confira a lista e clique em Trazer de novo para tentar só os que faltam.`);
+    else toast.success(`${todo.length} formulário(s) trazido(s) do site antigo, com número, assinaturas e PDFs.`, { duration: 10_000 });
+    try {
+      const found = (await requestJson("/api/scrap-forms", { action: "migrateList", origin, password }, 60_000)) as { forms: MigrationRow[] };
+      setRows(found.forms);
+    } catch {
+      // A lista atualiza na próxima conferência.
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={(value) => !busy && onOpenChange(value)}>
+      <DialogContent className="scrap-migrate">
+        <DialogHeader>
+          <DialogTitle>Trazer do site antigo</DialogTitle>
+          <DialogDescription>
+            Copia os Scrap Forms e as baixas em CC do portal antigo com o mesmo número, a situação, as assinaturas e todas as versões dos PDFs. Cópias que entraram aqui pelo
+            Importar Excel ou Adicionar PDFs são substituídas pelo original. Nada do site antigo é alterado.
+          </DialogDescription>
+        </DialogHeader>
+        <label className="field">
+          <span>Endereço do site antigo</span>
+          <input value={origin} onChange={(event) => setOrigin(event.target.value)} disabled={busy} />
+        </label>
+        <label className="field">
+          <span>Senha de administrador do site antigo</span>
+          <input type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} />
+        </label>
+        {error && <p className="notice danger" role="alert">{error}</p>}
+        {rows && (
+          <div className="scrap-migrate-list">
+            <p>
+              {rows.length} no site antigo · {todo.length} para trazer · {rows.filter((row) => row.state === "same").length} já trazidos ·{" "}
+              {rows.filter((row) => row.state === "conflict").length} em conflito
+            </p>
+            <ul>
+              {rows.map((row) => (
+                <li key={key(row)} className={`state-${row.state}`}>
+                  <b>{row.number}</b> <span>{row.versions} PDF(s)</span> <small>{results[key(row)] || MIGRATION_STATE[row.state]}</small>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="dialog-actions">
+          <button type="button" disabled={busy || !password} onClick={() => void check()}>
+            {busy && !progress.total ? <RefreshCw size={16} className="spin" /> : <FileSearch size={16} />}
+            Conferir
+          </button>
+          <button type="button" className="primary" disabled={busy || !rows || !todo.length} onClick={() => void run()}>
+            {busy && progress.total ? <RefreshCw size={16} className="spin" /> : <Download size={16} />}
+            {busy && progress.total ? `Trazendo ${progress.done}/${progress.total}…` : `Trazer ${todo.length}`}
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 async function downloadScrapForms(forms: ScrapForm[], ccByScrap: Map<string, string>, month: string) {
   const x = await import("xlsx");
   const book = x.utils.book_new();
@@ -528,6 +633,7 @@ function ScrapFormList({
   const drafts = forms.filter((form) => form.status === "draft").length;
   const hasFilters = !!query.trim() || status !== "all" || month !== "all";
 
+  const [migrateOpen, setMigrateOpen] = useState(false);
   const sheetInput = useRef<HTMLInputElement>(null);
   const [sheetBusy, setSheetBusy] = useState(false);
   /** Recria os Scrap Forms a partir do Excel "Baixar Excel" (mesmo número, como rascunho). */
@@ -668,6 +774,15 @@ function ScrapFormList({
                 {sheetBusy ? "Lendo planilha…" : "Importar Excel"}
               </button>
               <input ref={sheetInput} type="file" hidden accept=".xlsx,.xls" aria-label="Planilha de Scrap Forms" onChange={(event) => void importFormsSheet(event.target.files?.[0])} />
+            </>
+          )}
+          {list?.canDelete && (
+            <>
+              <button type="button" disabled={busy} onClick={() => setMigrateOpen(true)} title="Copia do portal antigo os Scrap Forms e baixas em CC com número, assinaturas e PDFs">
+                <Download size={16} />
+                Trazer do site antigo
+              </button>
+              <MigrateDialog open={migrateOpen} onOpenChange={setMigrateOpen} onDone={() => void docs.load()} />
             </>
           )}
           <button type="button" disabled={busy || exporting || !!pdfBusy || query !== deferredQuery || !filtered.length} onClick={exportExcel} title="Baixa os formulários do filtro atual e seus itens">

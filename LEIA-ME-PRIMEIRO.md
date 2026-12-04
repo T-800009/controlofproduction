@@ -10,6 +10,15 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-165 — SCRAP FORM: Trazer do site antigo (com assinaturas e PDFs)
+
+- Botão **Trazer do site antigo** na lista de Scrap Forms (só ADM). Informe o endereço do portal antigo (`…workers.dev`) e a senha de ADM de lá, clique em **Conferir** e depois em **Trazer**.
+- Cada Scrap Form e cada baixa em CC vem com o **mesmo id e número**, a situação, as assinaturas (com os IDs digitais conhecidos), PR/PO, data de envio e **todas as versões dos PDFs**, conferidas por tamanho e SHA-256.
+- Substitui aqui só cópias: o rascunho com o mesmo número criado pelo Importar Excel e o formulário que entrou por Adicionar PDFs com um PDF idêntico a uma versão do antigo. Qualquer outro formulário com o mesmo número fica como está e aparece como conflito.
+- Um formulário por vez (limite do Worker). Repetir não duplica: o que já veio aparece como "Já trazido". O contador volta ao maior número que existe aqui. Nada do site antigo é alterado, e a senha não fica guardada.
+
+---
+
 # MB51-164 — SCRAP FORM: Importar Excel recria os Scrap Forms com o mesmo número
 
 - Novo botão **Importar Excel** na lista de Scrap Forms (Analista e ADM). Ele lê o arquivo do próprio botão **Baixar Excel** (abas "Formulários" e "Itens").

@@ -4,6 +4,7 @@ import {initial,ensureReadSchema,entryRows} from './storage';
 import {missingTable,schemaGate} from './schema-gate';
 import {MAX_PDF_BYTES,SCRAP_QUALITY_LEAD,accepted,acceptAttached,acceptOriginal,assignScrapQuality,isIsoDate,isTranscription,sanitizeFormData,sanitizeSignatures,signatureProgress,statusFromSignatures,type DocKind,type ScrapFileMeta,type ScrapForm,type ScrapPdfReview,type ScrapSignature,type ScrapStatus} from '../lib/scrap-form';
 import {sanitizeCcData,type CcForm} from '../lib/cc-form';
+import {bytesToBase64} from '../lib/base64';
 
 /**
  * Scrap Form e FO.FI.C.007 (baixa em centro de custo): formulários, versões do
@@ -539,3 +540,116 @@ export async function lookupMaterials(db:PortalDatabase,raw:string){
 }
 
 
+
+/* ---------------------------------------------------------------------- */
+/* Trazer do site antigo (outra conta Cloudflare)                          */
+/* ---------------------------------------------------------------------- */
+/* O ADM informa o endereço e a senha do portal antigo. Este Worker entra lá,
+ * lê a lista e baixa cada versão de PDF, conferindo tamanho e SHA-256, e grava
+ * aqui o formulário com o mesmo id, número, situação, assinaturas e histórico.
+ * Um formulário por chamada (limite de subrequisições do Worker).
+ * Aqui, só é substituído o que veio de importação e é cópia do antigo:
+ *  - rascunho com o mesmo número recriado pelo Excel ("Recriado da planilha"), sem PDF;
+ *  - formulário importado (Adicionar PDFs) cujo PDF é idêntico a uma versão do antigo.
+ * Qualquer outro formulário com o mesmo número fica como está e volta como conflito. */
+type RemoteForm={id:string;number:string;status:ScrapStatus;data:unknown;signatures:unknown;fileVersion:number;files:ScrapFileMeta[];revision:number;createdAt:string;updatedAt:string;createdBy:string;signedAt:string|null;sentAt:string|null};
+function remoteOrigin(value:unknown){
+ let url:URL;
+ try{url=new URL(String(value||'').trim());}catch{throw new ScrapError('Endereço do site antigo inválido.');}
+ if(url.protocol!=='https:'||!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev$/i.test(url.hostname))throw new ScrapError('Use o endereço https://….workers.dev do site antigo.');
+ return url.origin;
+}
+async function remoteLogin(origin:string,password:unknown){
+ if(typeof password!=='string'||password.length<12||password.length>256)throw new ScrapError('Digite a senha de administrador do site antigo.');
+ const response=await fetch(origin+'/auth/login',{method:'POST',redirect:'manual',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({password}).toString()});
+ const cookies=(response.headers.getSetCookie?.()||[response.headers.get('Set-Cookie')||'']).map(value=>value.split(';')[0]).filter(value=>/^[^=\s]+=.+/.test(value));
+ if(response.status===429)throw new ScrapError('O site antigo bloqueou por muitas tentativas. Aguarde 15 minutos.',429);
+ if(response.status>=400||!cookies.length)throw new ScrapError('O site antigo recusou a senha.',400);
+ return cookies.join('; ');
+}
+async function remoteList(origin:string,cookie:string,kind:DocKind){
+ const response=await fetch(`${origin}/api/scrap-forms${kind==='cc'?'?doc=cc':''}`,{headers:{Cookie:cookie,Accept:'application/json'}});
+ if(!response.ok)throw new ScrapError(`O site antigo não entregou a lista (${response.status}).`,502);
+ const body=await response.json() as {forms?:RemoteForm[]};
+ if(!Array.isArray(body.forms))throw new ScrapError('Resposta inesperada do site antigo.',502);
+ return body.forms;
+}
+export async function migrateList(db:PortalDatabase,input:{origin?:unknown;password?:unknown}){
+ await scrapSchema(db);
+ const origin=remoteOrigin(input.origin),cookie=await remoteLogin(origin,input.password);
+ const out:{kind:DocKind;number:string;status:ScrapStatus;versions:number;state:'new'|'replace'|'same'|'conflict'}[]=[];
+ for(const kind of ['scrap','cc'] as DocKind[]){
+  const forms=await remoteList(origin,cookie,kind);
+  for(const form of forms){
+   const plan=await migrationPlan(db,form,kind);
+   out.push({kind,number:form.number,status:form.status,versions:form.files.length,state:plan.state});
+  }
+ }
+ return {origin,forms:out};
+}
+async function migrationPlan(db:PortalDatabase,form:RemoteForm,kind:DocKind){
+ const {forms}=KINDS[kind];
+ const same=await db.prepare(`SELECT id FROM ${forms} WHERE id=?`).bind(form.id).first<{id:string}>();
+ if(same)return {state:'same' as const,remove:[] as string[]};
+ const remove=new Set<string>();
+ const byNumber=await db.prepare(`SELECT id,status,data,file_version FROM ${forms} WHERE number=?`).bind(form.number).first<{id:string;status:string;data:string;file_version:number}>();
+ if(byNumber){
+  const sheetDraft=byNumber.status==='draft'&&!Number(byNumber.file_version)&&/Recriado da planilha/.test(byNumber.data);
+  if(!sheetDraft)return {state:'conflict' as const,remove:[]};
+  remove.add(byNumber.id);
+ }
+ const hashes=form.files.map(file=>file.sha256).filter(value=>/^[a-f0-9]{64}$/.test(value));
+ if(hashes.length){
+  const copies=await db.prepare(`SELECT DISTINCT t.id,t.data FROM scrap_files f JOIN ${forms} t ON t.id=f.form_id WHERE f.part=0 AND f.sha256 IN (${hashes.map(()=>'?').join(',')})`).bind(...hashes).all<{id:string;data:string}>();
+  for(const row of copies.results){
+   // Só o que entrou por "Adicionar PDFs" (tem a origem do arquivo); nada emitido aqui.
+   if(!/"source"\s*:\s*"[^"]/.test(row.data))return {state:'conflict' as const,remove:[]};
+   remove.add(row.id);
+  }
+ }
+ return {state:remove.size?'replace' as const:'new' as const,remove:[...remove]};
+}
+export async function migrateForm(db:PortalDatabase,input:{origin?:unknown;password?:unknown;number?:unknown;doc?:unknown},role:PortalRole){
+ await scrapSchema(db);
+ const kind=docKind(input.doc),{forms,counters,prefix}=KINDS[kind];
+ const number=String(input.number||'').trim().toUpperCase();
+ const match=number.match(new RegExp(`^${prefix}-(\\d{4})-(\\d{4,})$`));
+ if(!match)throw new ScrapError('Número inválido.');
+ const origin=remoteOrigin(input.origin),cookie=await remoteLogin(origin,input.password);
+ const form=(await remoteList(origin,cookie,kind)).find(entry=>entry.number===number);
+ if(!form)throw new ScrapError(`${number} não está no site antigo.`,404);
+ if(!validId(form.id))throw new ScrapError('Resposta inesperada do site antigo.',502);
+ const plan=await migrationPlan(db,form,kind);
+ if(plan.state==='same')return {number,state:'same'};
+ if(plan.state==='conflict')return {number,state:'conflict'};
+ const data=valid(()=>(KINDS[kind].sanitize as (input:unknown)=>any)(form.data));
+ const signatures=valid(()=>sanitizeSignatures(form.signatures));
+ const files:{meta:ScrapFileMeta;clean:string;bytes:number}[]=[];
+ for(const meta of [...form.files].sort((a,b)=>a.version-b.version)){
+  const response=await fetch(`${origin}/api/scrap-forms?file=${form.id}&version=${meta.version}`,{headers:{Cookie:cookie}});
+  if(!response.ok)throw new ScrapError(`${number}: o site antigo não entregou a versão ${meta.version} (${response.status}).`,502);
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(bytes.length!==Number(meta.size)||await sha256(bytes)!==meta.sha256)throw new ScrapError(`${number}: a versão ${meta.version} veio diferente do site antigo; nada foi gravado.`,502);
+  files.push({meta,clean:bytesToBase64(bytes),bytes:bytes.length});
+ }
+ const status:ScrapStatus=['draft','signing','signed'].includes(form.status)?form.status:'draft';
+ const stamp=new Date().toISOString(),year=Number(match[1]),seq=Number(match[2]);
+ const statements=[];
+ for(const id of plan.remove){
+  statements.push(db.prepare('DELETE FROM scrap_files WHERE form_id=?').bind(id));
+  statements.push(db.prepare(`DELETE FROM ${forms} WHERE id=?`).bind(id));
+ }
+ statements.push(db.prepare(`INSERT INTO ${forms}(id,number,year,seq,status,data,signatures,file_version,revision,created_by,created_at,updated_at,signed_at,sent_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  .bind(form.id,number,year,seq,status,JSON.stringify(data),JSON.stringify(signatures),Number(form.fileVersion)||files.length,Number(form.revision)||1,String(form.createdBy||role).slice(0,80),form.createdAt||stamp,form.updatedAt||stamp,status==='signed'?form.signedAt||stamp:null,form.sentAt||null));
+ for(const {meta,clean,bytes} of files)
+  for(let part=0;part*PART<clean.length;part++)
+   statements.push(db.prepare('INSERT INTO scrap_files(form_id,version,part,kind,name,size,sha256,data,created_at,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .bind(form.id,meta.version,part,meta.kind==='generated'?'generated':'signed',safeName(meta.name,`${number}-v${meta.version}.pdf`),bytes,meta.sha256,clean.slice(part*PART,(part+1)*PART),meta.createdAt||stamp,String(meta.createdBy||role).slice(0,80)));
+ // O contador segue o maior número que existe aqui: as cópias apagadas (números novos dados
+ // pelo "Adicionar PDFs") não deixam buraco no próximo Scrap Form.
+ statements.push(db.prepare(`INSERT OR IGNORE INTO ${counters}(year,seq) VALUES(?,?)`).bind(year,seq));
+ statements.push(db.prepare(`UPDATE ${counters} SET seq=(SELECT MAX(seq) FROM ${forms} WHERE year=?) WHERE year=?`).bind(year,year));
+ statements.push(...pinStatements(db,signatures,role,stamp));
+ await db.batch(statements);
+ return {number,state:plan.state==='replace'?'replaced':'created',removed:plan.remove.length};
+}
