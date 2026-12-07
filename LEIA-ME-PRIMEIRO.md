@@ -10,6 +10,13 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-167 — MB51 e saldos do conector antigos não escondem mais a planilha
+
+- Quando o banco tem um retrato da MB51 (ou de um depósito) enviado pelo conector SAP de "Atualizar saldos", o site usava esse retrato e ignorava a planilha Google. Depois da troca de conta, o banco novo veio com um retrato antigo, e o que o Robô SAP gravava na planilha não aparecia.
+- Agora o retrato do conector só vale por **12 horas**. Mais velho que isso, o site lê a planilha (o que o robô atualiza). Se o Google falhar, o retrato antigo ainda é usado em vez de deixar a tela vazia.
+
+---
+
 # MB51-166 — MB51 sem a coluna UM também fecha o item no BOM × OP
 
 - A MB51 do robô não traz a coluna "UM básica", e a regra da MB51-160 exigia essa coluna para a MB51 passar à frente da ZPP009 colada. Resultado: nada fechava (ex.: OP 19000004197, 45 itens pedidos ao 2000 quando o SAP tinha 2).

@@ -25,6 +25,8 @@ import {resolveDatabase,databaseProvider,type DatabaseEnv} from './database';
 import {DossieError,listDossies,getDossie,createDossies,updateDossie,sendDossie,answerDossie,closeDossie,reopenDossie,deleteDossie,addDossieFile,deleteDossieFile,readDossieFile,bomLookup} from './dossies';
 import {ScrapError,docKind,listScrapForms,lookupMaterials,readScrapFile,listScrapPdfReviews,readScrapPdfReview,createScrapForm,importScrapForm,importScrapSheet,migrateList,migrateForm,updateScrapDraft,uploadScrapPdf,confirmScrapSignature,reopenScrapForm,updateScrapPosting,markScrapSent,deleteScrapForm} from './scrap-forms';
 import {qaScrapFormRoute} from './qa-scrap-form';
+/** Connector snapshots (MB51, MB52) older than this give way to the Google sheet. */
+const SNAPSHOT_FRESH_MS=12*60*60*1000;
 interface Env extends Omit<PasswordEnv,'DB'>,DatabaseEnv,ReminderEnv {GOOGLE_SERVICE_ACCOUNT_JSON?:string;REQUIRE_PASSWORD?:string;ASSETS:Fetcher;AI?:ExplanationAI;BYD_QA_SCRAP_DRAFT_PUBLIC_KEY?:string;}
 function json(value:unknown,status=200){return Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}
 async function bodyLimited(req:Request){
@@ -352,12 +354,20 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     if(!env.DB)return json({error:'Banco de dados não configurado.'},503);
     const id=url.searchParams.get('id')||'';
     if(!/^consumo:.{1,190}$/.test(id)&&!stockModule(id)&&id!=='scrap')return json({error:'Módulo inválido.'},400);
-    if(stockModule(id)){const snapshot=await read(env.DB,id);if(snapshot?.stockOrigin==='sap-agent')return Response.json({dataset:snapshot},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-stock','X-Source-Read-At':snapshot.updatedAt||''}});}
+    // A snapshot sent by the SAP connector wins only while it is fresh. An old
+    // one (e.g. copied with the database to a new account, or a connector that
+    // stopped sending) must not hide the robot's newer data in the Google sheet.
+    const fresh=(at:unknown)=>{const time=Date.parse(String(at||''));return Number.isFinite(time)&&Date.now()-time<SNAPSHOT_FRESH_MS;};
+    let stale:{snapshot:any;kind:'stock'|'mb51'}|null=null;
+    if(stockModule(id)){const snapshot=await read(env.DB,id);if(snapshot?.stockOrigin==='sap-agent'){if(fresh(snapshot.updatedAt))return Response.json({dataset:snapshot},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-stock','X-Source-Read-At':snapshot.updatedAt||''}});stale={snapshot,kind:'stock'};}}
     if(id.startsWith('consumo:')&&id!=='consumo:ana-migos'&&url.searchParams.get('source')!=='google'){
      const snapshot=await read(env.DB,SAP_MB51_ID);
-     if(snapshot)return Response.json({rows:snapshot.rows,orders:snapshot.ops},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-mb51','X-Source-Read-At':snapshot.updatedAt||''}});
+     if(snapshot){if(fresh(snapshot.updatedAt))return Response.json({rows:snapshot.rows,orders:snapshot.ops},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-mb51','X-Source-Read-At':snapshot.updatedAt||''}});stale={snapshot,kind:'mb51'};}
     }
-    try{return await automaticSource(id,env);}catch{return json({error:'Falha na leitura Google. Confira a conexão e tente novamente.'},502);}
+    const fallback=()=>stale?.kind==='stock'?Response.json({dataset:stale.snapshot},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-stock','X-Source-Read-At':stale.snapshot.updatedAt||''}})
+     :stale?Response.json({rows:stale.snapshot.rows,orders:stale.snapshot.ops},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-mb51','X-Source-Read-At':stale.snapshot.updatedAt||''}}):null;
+    try{const google=await automaticSource(id,env);if(google.ok||!stale)return google;await google.body?.cancel();return fallback()!;}
+    catch{return fallback()||json({error:'Falha na leitura Google. Confira a conexão e tente novamente.'},502);}
    }
    if(path==='/api/coois'){
     if(req.method!=='GET')return json({error:'Método não permitido.'},405);

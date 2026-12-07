@@ -233,3 +233,22 @@ test('the native MB51 reaches covered BOMs and uncovered BOMs keep the Sheets so
   assert.equal(uncovered.data.rows[0].consumption[other],9);assert.match(uncovered.data.source,/^Google Sheets · MB51/);
  }finally{global.fetch=previous;}
 });
+
+test('an MB51 snapshot older than 12 hours gives way to the Google sheet, and is still the fallback when Google fails',async t=>{
+ const f=await fixture(t),{token}=await f.pair(2);
+ await f.api({action:'coois',name:'COOIS.xlsx',orders:[op]});
+ await f.api({action:'start',depot:'MB51'});
+ const {job}=await (await f.native('poll',{},token)).json();
+ await f.native('complete',{id:job.id,rows:mb51},token);
+ const env={DB:f.db,ASSETS:{fetch:async()=>new Response('asset')},PORTAL_PASSWORD:'a-valid-test-password',REQUIRE_PASSWORD:'false'};
+ const read=()=>handler.fetch(f.req('/api/automatic?id=consumo:covered'),env);
+ assert.equal((await read()).headers.get('X-Source-Format'),'portal-mb51','fresh snapshot wins');
+ const now=Date.now();t.mock.method(Date,'now',()=>now+13*60*60*1000);
+ const previous=global.fetch;t.after(()=>{global.fetch=previous;});
+ const header=['Ordem','Material','Texto breve material','Quantidade','Tipo de movimento','Centro','Doc.material','Item doc.material'].map(v=>({v}));
+ global.fetch=async()=>new Response('/*O_o*/\ngoogle.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{cols:header.map(()=>({label:''})),rows:[{c:header}]}})+');',{headers:{'content-type':'text/javascript'}});
+ assert.equal((await read()).headers.get('X-Source-Format'),'gviz','stale snapshot gives way to the sheet');
+ global.fetch=async()=>new Response('down',{status:503});
+ const fallback=await read();
+ assert.equal(fallback.status,200);assert.equal(fallback.headers.get('X-Source-Format'),'portal-mb51','Google down: the old snapshot is still better than nothing');
+});
