@@ -636,7 +636,7 @@ test('MIGOs: todos os materiais e OPs, status, busca por documento e lista compl
  await ui.click('.op-select');
  assert.ok(ui.container.querySelector('.mb51-materials'),'Escolher OP mantém a aba de todos os materiais');
  assert.equal(ui.container.querySelectorAll('.mb51-material-row').length,3);
- await typeInto(ui.container.querySelector('input[aria-label="Buscar material, OP ou MIGO"]'),'49001006');
+ await typeInto(ui.container.querySelector('input[aria-label="Buscar material, OP, MIGO ou usuário"]'),'49001006');
  await ui.settle(()=>ui.container.querySelectorAll('.mb51-material-row').length===1);
  await ui.click('.mb51-migos summary');
  await ui.settle(()=>ui.container.querySelectorAll('.mb51-migo-list tbody tr').length===7);
@@ -644,7 +644,7 @@ test('MIGOs: todos os materiais e OPs, status, busca por documento e lista compl
  assert.match(ui.container.querySelector('.mb51-migo-list').textContent,/26\/10\/2026/);
  assert.match(ui.container.querySelector('.mb51-migo-list').textContent,/Estorno 262/);
  assert.equal(ui.requests.filter(url=>url.includes('/api/automatic')).length,reads);
- await typeInto(ui.container.querySelector('input[aria-label="Buscar material, OP ou MIGO"]'),'nao-existe');
+ await typeInto(ui.container.querySelector('input[aria-label="Buscar material, OP, MIGO ou usuário"]'),'nao-existe');
  await ui.settle(()=>ui.container.querySelector('.mb51-materials .empty'));
  assert.match(ui.container.querySelector('.mb51-materials .empty').textContent,/Nenhum material ou MIGO/);ui.assertHealthy();
 });
@@ -656,7 +656,7 @@ test('MIGOs: Excel respeita filtros e exporta todos os documentos com sinal de e
  await ui.settle(()=>ui.container.querySelector('.shortages'));
  await ui.click('button[aria-label="Atualizar dados"]');
  await ui.settle(()=>ui.container.querySelectorAll('.mb51-material-row').length===6);
- await typeInto(ui.container.querySelector('input[aria-label="Buscar material, OP ou MIGO"]'),'001-A');
+ await typeInto(ui.container.querySelector('input[aria-label="Buscar material, OP, MIGO ou usuário"]'),'001-A');
  await ui.settle(()=>ui.container.querySelectorAll('.mb51-material-row').length===2);
  await ui.click('.shortages .actions button','Exportar resumo');await ui.settle(()=>downloaded);
  assert.equal(downloaded.name,'Materiais-OPs-MIGOs.xlsx');
@@ -678,7 +678,7 @@ test('MIGOs: paginação e filtro de classe mantêm o conjunto de materiais corr
  await ui.settle(()=>ui.container.querySelectorAll('.mb51-material-row').length===25);
  await ui.click('.mb51-materials .table-footer button','Próxima');
  assert.equal(ui.container.querySelector('.mb51-materials .table-footer div span').textContent,'2 / 3');
- await typeInto(ui.container.querySelector('input[aria-label="Buscar material, OP ou MIGO"]'),'M029');
+ await typeInto(ui.container.querySelector('input[aria-label="Buscar material, OP, MIGO ou usuário"]'),'M029');
  await ui.settle(()=>ui.container.querySelectorAll('.mb51-material-row').length===2);
  assert.equal(ui.container.querySelector('.mb51-materials .table-footer div span').textContent,'1 / 1');
  assert.ok([...ui.container.querySelectorAll('.mb51-material-row')].every(row=>row.dataset.material==='M029'));
@@ -2283,7 +2283,7 @@ test('Limpar marcações da OP selecionada pede confirmação e preserva as outr
  let asked='';window.confirm=message=>{asked=String(message);return true;};
  await ui.click('button[aria-label="Atualizar dados"]');
  await ui.settle(()=>ui.container.querySelector('.op-rail .op-card'));
- await ui.click('.op-rail .op-card','19000002315');
+ await ui.click('.op-rail .op-select','19000002315');
  await ui.settle(()=>/Remover OKs desta OP \(1\)/.test(ui.container.querySelector('.op-clear-checks')?.textContent||'')&&!ui.container.querySelector('.op-clear-checks').disabled);
  assert.equal(ui.container.querySelector('.quota-bar'),null,'sem aviso enquanto o banco grava');
  await ui.click('.manual-clear');
