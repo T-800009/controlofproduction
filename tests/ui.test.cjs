@@ -1253,6 +1253,11 @@ test('SAP por OP: MB51 com unidade fecha o item quando a ZPP009 colada ainda mos
  const washer=ui.container.querySelector('.mb51-material-row[data-material="10000001-00"]');
  assert.match(washer.textContent,/Atendido no SAP/);assert.match(washer.textContent,/4MB51/);assert.match(washer.textContent,/ZPP009 colada antes da MB51/);
  assert.doesNotMatch(washer.textContent,/ZPP009 e MB51 divergem/);
+ await ui.click('.shortage-view-tabs button','Atendidos no SAP');
+ await ui.settle(()=>ui.container.querySelector('.shortage-scroll .manual-toggle'));
+ const automatic=ui.container.querySelector('.shortage-scroll .manual-toggle');
+ assert.match(automatic.textContent,/OK · SAP automático/);
+ assert.equal(automatic.getAttribute('aria-pressed'),'true');assert.equal(automatic.disabled,true);
  ui.assertHealthy();
 });
 
@@ -2262,6 +2267,7 @@ test('Limpar marcações pede confirmação e vai num pedido só; cota de grava�
  const posts=[];let checks={'19000002315|M0001|PCS':true,'19000002316|M0001|PCS':true},revision=1,full=false;
  const ui=await mount(t,{url:'https://portal.test/?modulo=consumo',respond(url,init){
   if(url.pathname==='/api/session')return Response.json({role:'admin'});
+  if(url.pathname==='/api/op-status')return Response.json({statuses:{},revision:0,canEdit:true});
   if(url.pathname==='/api/data'&&url.searchParams.get('id')?.startsWith('consumo:'))return Response.json({...bom,rows});
   if(url.pathname==='/api/checks'){
    if(init?.method==='POST'){
@@ -2277,12 +2283,12 @@ test('Limpar marcações pede confirmação e vai num pedido só; cota de grava�
  }});
  let asked='';window.confirm=message=>{asked=String(message);return true;};
  await ui.click('button[aria-label="Atualizar dados"]');
- await ui.settle(()=>/Limpar marcações compartilhadas \(2\)/.test(ui.container.querySelector('.manual-clear')?.textContent||''));
+ await ui.settle(()=>/Remover todos os OKs manuais \(2 itens/.test(ui.container.querySelector('.manual-clear')?.textContent||'')&&!ui.container.querySelector('.manual-clear').disabled);
  assert.equal(ui.container.querySelector('.quota-bar'),null,'sem aviso enquanto o banco grava');
  await ui.click('.manual-clear');
- await ui.settle(()=>posts.length===1&&!ui.container.querySelector('.manual-clear'));
+ await ui.settle(()=>posts.length===1&&/\(0 itens/.test(ui.container.querySelector('.manual-clear')?.textContent||''));
  assert.deepEqual(posts,[{id:bom.id,clear:true}],'um pedido só, sem reenviar cada item');
- assert.match(asked,/Limpar as 2 marcações OK desta BOM/);
+ assert.match(asked,/Remover todos os OKs manuais desta BOM/);assert.match(asked,/2 marcações individuais/);
  full=true;
  await ui.settle(()=>ui.container.querySelector('.manual-bulk')&&!ui.container.querySelector('.manual-bulk').disabled);
  await ui.click('.manual-bulk');
