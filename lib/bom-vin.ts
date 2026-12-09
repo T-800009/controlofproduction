@@ -7,10 +7,10 @@ import { cooisAliases } from "./coois.ts";
 import { number as numericValue, pick, type Row } from "./materials.ts";
 import { orderKey } from "./mb51-evidence.ts";
 import { OP_STATUS_LABELS, type OpStatuses } from "./op-status.ts";
-import { chassisModelCode, chassisFamily, compatibleChassisModel as compatibleModel, modelCodes, pairChassisByDate } from "./chassis-dates.ts";
+import { chassisModelCode, chassisFamily, compatibleChassisModel as compatibleModel, modelCodes, pairChassisByDate, productionDate } from "./chassis-dates.ts";
 export { chassisModelCode } from "./chassis-dates.ts";
 
-export const VIN_LINK_HELP = "O portal confere a OP e a versão de produção na COOIS. A coluna Critério indica se o vínculo veio da OP SAP registrada, da sequência do lote ou do cruzamento da data de conclusão da OP com a saída registrada pelo Riese.";
+export const VIN_LINK_HELP = "O portal confere a OP e a versão de produção na COOIS. O vínculo automático exige a mesma data de conclusão da OP e de saída por turno do Riese, com quantidade de OPs e VINs compatível no dia. A OP SAP registrada no controle é identificada separadamente; datas divergentes bloqueiam o vínculo.";
 
 export type VinState = "out" | "line" | "waiting" | "missing";
 export const VIN_STATE_LABELS: Record<VinState, string> = {
@@ -79,36 +79,6 @@ function cooisIdentities(rows: Row[]) {
   return identities;
 }
 
-// Pontos de partida da produção e intervalos de VIN do controle de chassis.
-// DWB1587 retoma no VIN 1261 depois de um intervalo ocupado por outro lote.
-const PRODUCTION_SEQUENCES = [
-  { lot: "DWB1363", model: "BC22S02", line: "2", blocks: [
-    { firstOp: 19000003230, lastOp: 19000003241, firstVin: 1136 },
-    { firstOp: 19000003648, lastOp: 19000003657, firstVin: 1148 },
-  ] },
-  { lot: "DWB1587", model: "BC12S01", line: "1", blocks: [
-    { firstOp: 19000004031, lastOp: 19000004058, firstVin: 1208 },
-    { firstOp: 19000004059, lastOp: 19000004076, firstVin: 1261 },
-  ] },
-];
-
-function sequenceLinks(run: (typeof PRODUCTION_SEQUENCES)[number], chassis: ChassisRow[]) {
-  const expected = new Map<number, string>();
-  for (const { firstOp, lastOp, firstVin } of run.blocks) {
-    for (let op = firstOp; op <= lastOp; op++) expected.set(firstVin + op - firstOp, String(op));
-  }
-  const byOp = new Map<string, ChassisRow | null>();
-  const reserved = new Set<string>();
-  for (const row of chassis) {
-    if (row.line !== run.line || !/^[A-Z0-9]{13}\d{4}$/.test(row.vin)) continue;
-    const op = expected.get(Number(row.vin.slice(-4)));
-    if (!op) continue;
-    reserved.add(row.vin);
-    byOp.set(op, byOp.has(op) || row.sapOp ? null : row);
-  }
-  return { byOp, reserved, orders: new Set(expected.values()) };
-}
-
 const chassisState = (row: ChassisRow | null): VinState => !row ? "missing" : row.exit ? "out" : row.entry ? "line" : "waiting";
 
 export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): BomVinReport {
@@ -121,14 +91,11 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
   const assignments = chassisByOp(control);
   const bomModel = bomModelCode(bom);
   const versionKnown = number !== null && ops.some((op) => identities.get(orderKey(op))?.version === number);
-  const run = versionKnown ? PRODUCTION_SEQUENCES.find((item) => item.lot === lot && item.model === bomModel) : undefined;
-  const sequence = run ? sequenceLinks(run, chassis) : null;
   const dateOps = ops.filter((op) => {
     const version = identities.get(orderKey(op))?.version;
     return version !== null && (version === undefined || number === null || version === number);
   });
-  const dateCandidates = sequence ? control.filter((row) => !sequence.reserved.has(row.vin) || row.sapOp) : control;
-  const dated = pairChassisByDate(dateCandidates, coois, { ops: dateOps, lot, sameLot: versionKnown, sequenceOps: sequence?.orders });
+  const dated = pairChassisByDate(control, coois, { ops: dateOps, lot, sameLot: versionKnown });
   const rows: VinRow[] = [];
   const linked = new Set<string>();
   for (const [index, op] of ops.entries()) {
@@ -137,17 +104,15 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     const orderModel = identity?.model;
     const orderVersion = identity?.version;
     const explicit = assignments.get(key);
-    const bySequence = explicit === undefined && run && orderModel === run.model && orderVersion === number && identity?.singleChassis
-      ? sequence?.byOp.get(key) : undefined;
     const byDate = explicit === undefined ? dated.links.get(key) : undefined;
-    const candidate = explicit === undefined ? bySequence ?? byDate?.chassis : explicit;
+    const candidate = explicit === undefined ? byDate?.chassis : explicit;
     const candidateModel = chassisModelCode(candidate?.model);
     let review: VinReview | undefined;
     if (orderModel === null) review = "coois-conflict";
     else if (!orderModel) review = "coois";
     else if (orderVersion === null) review = "version-conflict";
     else if (orderVersion !== undefined && number !== null && orderVersion !== number) review = "bom-version";
-    else if (!sequence?.orders.has(key) && explicit === undefined && dated.conflicts.has(key)) review = "date-conflict";
+    else if (dated.conflicts.has(key)) review = "date-conflict";
     // A identidade vem da OP e do chassi. Um nome de revisão no cadastro não
     // apaga um par encontrado por data entre modelos compatíveis da mesma família.
     else if (bomModel && !compatibleModel(orderModel, bomModel) && !(byDate && chassisFamily(orderModel) === chassisFamily(bomModel))) review = "bom-model";
@@ -156,10 +121,11 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     else if ((!lot || candidate.lot !== lot) && !byDate) review = "chassis-lot";
     else if (!candidateModel) review = "chassis-unknown";
     else if (!compatibleModel(orderModel, candidateModel)) review = "chassis-model";
+    else if (explicit && dated.dates.get(key) && productionDate(explicit.exit) && dated.dates.get(key)!==productionDate(explicit.exit)) review = "date-conflict";
     const matched = review ? null : candidate ?? null;
     if (matched) linked.add(matched.vin);
     rows.push({ position: index + 1, op, chassis: matched, state: chassisState(matched), orderModel: orderModel || "", review,
-      opDate: dated.dates.get(key) || "", linkBasis: matched ? (bySequence ? "lot-sequence" : byDate?.basis || "explicit") : undefined,
+      opDate: dated.dates.get(key) || "", linkBasis: matched ? (byDate?.basis || "explicit") : undefined,
       daysApart: byDate?.daysApart, lotMismatch: !!matched && !!lot && matched.lot !== lot });
   }
   for (const row of ordered) {
@@ -184,7 +150,7 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     opsWithoutChassis: ops.length - linked.size,
     opsToReview: rows.filter((row) => row.op && row.review).length,
     chassisWithoutOp: rows.filter((row) => !row.op && row.chassis).length,
-    factoryLine: run && rows.some(row => row.linkBasis === "lot-sequence") ? run.line : "",
+    factoryLine: "",
     dateBased: rows.some(row => row.linkBasis === "date" || row.linkBasis === "sequence"),
     rows,
   };
@@ -215,10 +181,10 @@ export function vinControlRows(rows: VinRow[]) {
 export const vinPortalStatus = (row: VinRow, statuses: OpStatuses) => (row.op ? OP_STATUS_LABELS[statuses[row.op]?.status || "not_started"] : "Chassi sem OP nesta BOM");
 
 export function vinLinkBasis(row: VinRow) {
-  if (row.linkBasis === "explicit") return "OP SAP do controle";
+  if (row.linkBasis === "explicit") return row.opDate && productionDate(row.chassis?.exit) === row.opDate ? "OP SAP do controle · mesma data" : "OP SAP do controle · data não validada";
   if (row.linkBasis === "lot-sequence") return "Sequência do lote";
   if (row.linkBasis === "sequence") return "Sequência após a última saída";
-  if (row.linkBasis === "date") return row.daysApart === 0 ? "Mesma data de conclusão" : `Data e ordem de produção (${Math.abs(row.daysApart || 0)} dia(s) de diferença)`;
+  if (row.linkBasis === "date") return "Mesma data de conclusão";
   return "";
 }
 

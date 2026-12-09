@@ -30,14 +30,14 @@ test("a data da OP define o VIN, mesmo quando a ordem numérica é diferente", (
   const rows = [at(1139,"2026-11-05"),at(1137,"2026-11-04"),at(1136,"2026-11-04"),at(1138,"2026-11-05")];
   const coois = [datedOrder(ops[0],"2026-11-04"),datedOrder(ops[1],"2026-11-03"),datedOrder(ops[2],"2026-11-04"),datedOrder(ops[3],"2026-11-05")];
   const report = bomVinReport({name:"BC22S02",revision:"1363",ops},rows,coois);
-  assert.equal(report.paired,4); assert.equal(report.dateBased,true);
-  assert.deepEqual(report.rows.map(row=>[row.op,row.chassis?.seq]),[[ops[0],1137],[ops[1],1136],[ops[2],1138],[ops[3],1139]]);
-  assert.deepEqual(vinControlRows(report.rows).map(row=>[row.chassis?.seq,row.op]),[[1136,ops[1]],[1137,ops[0]],[1138,ops[2]],[1139,ops[3]]]);
-  assert.equal(vinLinkBasis(report.rows[1]),"Data e ordem de produção (1 dia(s) de diferença)");
+  assert.equal(report.paired,2); assert.equal(report.dateBased,true);
+  assert.deepEqual(report.rows.filter(row=>row.op).map(row=>[row.op,row.chassis?.seq]),[[ops[0],1136],[ops[1],undefined],[ops[2],1137],[ops[3],undefined]]);
+  assert.deepEqual(vinControlRows(report.rows).filter(row=>row.chassis).map(row=>[row.chassis?.seq,row.op]),[[1136,ops[0]],[1137,ops[2]],[1138,null],[1139,null]]);
+  assert.equal(vinLinkBasis(report.rows[1]),"");
   assert.equal(vinLinkBasis(report.rows[0]),"Mesma data de conclusão");
 });
 
-test("BOM 1363 com versão na COOIS segue a sequência da Linha 2 mesmo após reprogramação", () => {
+test("BOM 1363 não usa sequência fixa para substituir datas conflitantes ou ausentes", () => {
   const ops = ["19000003230", "19000003231", "19000003233", "19000003648", "19000003649"];
   const rows = [
     { ...at(1136, "2026-11-04"), line: "2" },
@@ -49,21 +49,21 @@ test("BOM 1363 com versão na COOIS segue a sequência da Linha 2 mesmo após re
   const order = (op: string, date: string, version = 1363) => ({ ...datedOrder(op, date), "Versão de produção": version });
   const coois = [order(ops[1], "2026-11-03"), order(ops[0], "2026-11-04"), order(ops[0], "2026-11-05"), order(ops[2], "2026-11-05"), order(ops[3], "2026-11-04", 1339), order(ops[4], "2026-11-04")];
   const report = bomVinReport({ name: "BC22S02", revision: "1363", ops }, rows, coois);
-  assert.deepEqual(report.rows.filter(row => row.op).map(row => row.chassis?.seq), [1136, 1137, undefined, undefined, 1149]);
-  assert.equal(vinLinkBasis(report.rows[0]), "Sequência do lote");
+  assert.deepEqual(report.rows.filter(row => row.op).map(row => row.chassis?.seq), [undefined, undefined, 1139, undefined, undefined]);
+  assert.equal(report.rows[0].review, "date-conflict");
   assert.equal(report.rows[3].review, "bom-version");
-  assert.equal(report.rows[4].state, "waiting");
-  assert.equal(report.factoryLine, "2");
+  assert.equal(report.rows[4].state, "missing");
+  assert.equal(report.factoryLine, "");
 });
 
-test("BOM 1587 retoma a sequência no VIN correto e reserva cada chassi para sua OP", () => {
+test("BOM 1587 não usa blocos fixos quando as datas não coincidem", () => {
   const ops = ["19000004058", "19000004059", "19000004060", "19000004181"];
   const rows = [at(1235, "2026-11-17", "BC12LE", "DWB1587"), at(1236, "2026-11-18", "BC12LE", "DWB1301"), at(1261, "2026-11-17", "BC12LE", "DWB1587"), at(1262, "2026-11-17", "BC12LE", "DWB1587")];
   const coois = ops.map(op => ({ ...datedOrder(op, "2026-11-18", "BC12S01"), "Versão de produção": "1587" }));
   const report = bomVinReport({ name: "BC12S01", revision: "1587", ops }, rows, coois);
-  assert.deepEqual(report.rows.map(row => row.chassis?.seq), [1235, 1261, 1262, undefined]);
+  assert.deepEqual(report.rows.map(row => row.chassis?.seq), [undefined, undefined, undefined, undefined]);
   const shifted = bomVinReport({ name: "BC12S01", revision: "1587", ops }, rows.filter(row => row.seq !== 1261), coois);
-  assert.deepEqual(shifted.rows.map(row => row.chassis?.seq), [1235, undefined, 1262, undefined]);
+  assert.deepEqual(shifted.rows.map(row => row.chassis?.seq), [undefined, undefined, undefined, undefined]);
 });
 
 test("BC12 cruza as seis OPs antigas no lote 1447 e as treze atuais no 1587", () => {
@@ -74,15 +74,15 @@ test("BC12 cruza as seis OPs antigas no lote 1447 e as treze atuais no 1587", ()
   const rows=Array.from({length:13},(_,i)=>at(1208+i,i<1?"2026-11-09":i<4?"2026-11-10":i<8?"2026-11-11":"","BC12LE","DWB1587",i<8?"2026-11-06T10:00":"2026-11-11T10:00"));
   const coois=[...oldOps.map((op,i)=>datedOrder(op,i<3?"2026-10-29":"2026-10-30","BC12S01")),...nextOps.map((op,i)=>datedOrder(op,i<3?"2026-11-09":i<6?"2026-11-11":i<9?"2026-11-12":i<12?"2026-11-13":"2026-11-16","BC12S01"))];
   const report=bomVinReport({name:"BC12S02",revision:"1587",ops},[...oldRows,...rows].reverse(),coois);
-  assert.equal(report.paired,19); assert.equal(report.chassis,13); assert.equal(report.opsWithoutChassis,2); assert.equal(report.chassisWithoutOp,0);
-  assert.deepEqual(report.rows.filter(row=>row.chassis).map(row=>row.chassis?.seq),Array.from({length:19},(_,i)=>1202+i));
+  assert.equal(report.paired,6); assert.equal(report.chassis,13); assert.equal(report.opsWithoutChassis,15); assert.equal(report.chassisWithoutOp,13);
+  assert.deepEqual(report.rows.filter(row=>row.chassis).map(row=>row.chassis?.seq),Array.from({length:6},(_,i)=>1202+i));
   assert.equal(report.rows[0].lotMismatch,true); assert.equal(report.rows[6].lotMismatch,false);
-  assert.equal(report.rows[18].linkBasis,"sequence"); assert.equal(report.rows[18].chassis?.exit,"");
+  assert.equal(report.rows[18].linkBasis,undefined); assert.equal(report.rows[18].chassis,null);
   const sheet=bomVinSheet(report,{bomLabel:"BC12",control:"Riese.xlsx"});
   const order = (op: string) => sheet.find(row=>row[VIN_COLUMNS.indexOf("OP SAP")]===op);
   assert.equal(order(oldOps[0])?.[VIN_COLUMNS.indexOf("Ordem de produção")],"DWB1447");
   assert.equal(order(nextOps[0])?.[VIN_COLUMNS.indexOf("Data de conclusão da OP")],"09/11/2026");
-  assert.match(String(order(nextOps[12])?.[VIN_COLUMNS.indexOf("Critério do vínculo")]),/Sequência/);
+  assert.equal(order(nextOps[12])?.[VIN_COLUMNS.indexOf("Critério do vínculo")],"");
 });
 
 test("sem data não aplica blocos fixos; dados conflitantes e modelos diferentes continuam sem par", () => {
@@ -106,6 +106,7 @@ test("OP SAP explícita prevalece sobre o pareamento por data e não repete o VI
   const rows=[{...at(1136,"2026-11-04"),sapOp:ops[1]}];
   const report=bomVinReport(bom,rows,ops.map(op=>datedOrder(op,"2026-11-04")));
   assert.equal(report.paired,1); assert.equal(report.rows[1].chassis?.seq,1136); assert.equal(report.rows[1].linkBasis,"explicit");
+  const conflict=bomVinReport(bom,rows,ops.map(op=>datedOrder(op,"2026-11-05")));assert.equal(conflict.paired,0);assert.equal(conflict.rows[1].review,"date-conflict");
   assert.equal(bomVinReport(bom,[{...rows[0],sapOp:undefined},{...rows[0],sapOp:undefined}],ops.map(op=>datedOrder(op,"2026-11-04"))).paired,0);
 });
 
@@ -238,4 +239,16 @@ test("vínculo duplicado ou em outro lote deixa a OP sem VIN", () => {
   assert.equal(report.paired, 0);
   assert.deepEqual(report.rows.slice(0, 3).map((row) => row.review), ["chassis-lot", "vin-unconfirmed", "vin-conflict"]);
   assert.equal(pairOps(ops, rows).has(ops[0]), false);
+});
+
+
+test("BC10: não desloca OPs quando faltam chassis em um dia; saída por turno prevalece sobre hora civil",()=>{
+ const ops=["19000004015","19000004016","19000004017","19000004018"];
+ const rows=[{...at(1236,"2026-12-03","BC10LE","DWB1301"),line:"2",exitAt:"2026-12-04T00:30"},{...at(1237,"2026-12-04","BC10LE","DWB1301"),line:"2"},{...at(1238,"2026-12-04","BC10LE","DWB1301"),line:"2"}];
+ const coois=ops.map((op,i)=>datedOrder(op,i<2?"2026-12-03":"2026-12-04","BC10S01"));
+ const report=bomVinReport({name:"BC10S01",revision:"1301",ops},rows,coois);
+ assert.deepEqual(report.rows.filter(row=>row.op).map(row=>row.chassis?.seq),[undefined,undefined,1237,1238]);
+ assert.ok(report.rows.filter(row=>row.op&&row.chassis).every(row=>row.opDate===row.chassis!.exit));
+ const single=bomVinReport({name:"BC10S01",revision:"1301",ops:[ops[0]]},rows,[coois[0]]);assert.equal(single.rows[0].chassis?.seq,1236);
+ const noFinish=bomVinReport({name:"BC10S01",revision:"1301",ops:[ops[0]]},rows,[{...cooisOrder(ops[0],"BC10S01"),"Base do início":"2026-12-03"}]);assert.equal(noFinish.paired,0);
 });

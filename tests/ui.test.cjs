@@ -3786,7 +3786,7 @@ test('aba BOM × VIN (no lugar do DOSSIÊ): vínculo explícito, datas da linha,
  ui.assertHealthy();
 });
 
-test('BOM × VIN: BC12S01 1587 une os 13 chassis com as OPs e exporta os mesmos pares',async t=>{
+test('BOM × VIN: BC12S01 1587 une somente os chassis com a mesma data e exporta os mesmos pares',async t=>{
  let exported;
  excelDownloadHandler=book=>{exported=xlsx.utils.sheet_to_json(book.Sheets['OP x VIN'],{header:1,defval:''});};
  t.after(()=>{excelDownloadHandler=null;});
@@ -3799,15 +3799,15 @@ test('BOM × VIN: BC12S01 1587 une os 13 chassis com as OPs e exporta os mesmos 
   if(url.pathname==='/api/coois')return gviz(['Ordem','Material','Texto breve material','Data de conclusão base'],ops.map(op=>[op,'19990001-00','CHASSIS ELECTRIC BUS BC12S01',Number(op)>=19000004031&&Number(op)<=19000004043?(Number(op)<=19000004038?'2026-11-11':'2026-11-12'):'']));
   return apiResponse(url);
  }});
- await ui.settle(()=>ui.container.querySelectorAll('.bom-vin-table tbody tr').length===96);
- assert.deepEqual([...ui.container.querySelectorAll('.bom-vin-totals strong')].map(e=>e.textContent),['96','13','8','5','83']);
+ await ui.settle(()=>ui.container.querySelectorAll('.bom-vin-table tbody tr').length===101);
+ assert.deepEqual([...ui.container.querySelectorAll('.bom-vin-totals strong')].map(e=>e.textContent),['96','8','8','5','88']);
  assert.match(ui.container.querySelector('.warehouse-heading').textContent,/data de conclusão da OP.*Riese/);
- const linked=[...ui.container.querySelectorAll('.bom-vin-table tbody tr')].filter(row=>row.cells[1].textContent!=='—');
- assert.equal(linked.length,13);
- assert.deepEqual(linked.map(row=>[row.cells[8].querySelector('b').textContent,row.cells[1].textContent]),rows.map((row,i)=>[String(19000004031+i),row[1]]));
+ const linked=[...ui.container.querySelectorAll('.bom-vin-table tbody tr')].filter(row=>row.cells[1].textContent!=='—'&&row.cells[8].querySelector('b').textContent!=='—');
+ assert.equal(linked.length,8);
+ assert.deepEqual(linked.map(row=>[row.cells[8].querySelector('b').textContent,row.cells[1].textContent]),rows.slice(0,8).map((row,i)=>[String(19000004031+i),row[1]]));
  await ui.click('.bom-vin-actions button','Baixar Excel (OP × VIN)');
  await ui.settle(()=>exported);
- assert.equal(exported.find(row=>row[8]==='19000004043')[1],'TESTE000000001220');
+ assert.equal(exported.find(row=>row[8]==='19000004043')[1],'—');
  assert.equal(exported.find(row=>row[8]==='19000004181')[1],'—');
  ui.assertHealthy();
 });
