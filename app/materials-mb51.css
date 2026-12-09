@@ -1,6 +1,6 @@
 .mb51-materials{min-width:0}
 .mb51-materials-note{font-size:12px;line-height:1.7;color:var(--w-text-2);margin:0 0 15px;padding:12px 14px;border:1px solid var(--w-border);border-radius:7px;background:var(--w-surface-2)}
-.mb51-materials-scroll table{width:100%;min-width:1480px;font-size:12px}
+.mb51-materials-scroll table{width:100%;min-width:1600px;font-size:12px}
 .mb51-materials-scroll th{white-space:nowrap;font-size:10px}
 .mb51-materials-scroll td{vertical-align:top}
 .mb51-materials-scroll .num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
@@ -18,8 +18,10 @@
 .mb51-migos summary small{margin:3px 0 0 14px}
 .mb51-migos p,.mb51-no-migo{font-size:10px;color:var(--w-text-2);line-height:1.6}
 .mb51-migo-list{max-height:300px;overflow:auto;margin-top:10px;border:1px solid var(--w-border);border-radius:5px}
-.mb51-migo-list table{min-width:460px;font-size:10px}
+.mb51-migo-list table{min-width:580px;font-size:10px}
 .mb51-migo-list th,.mb51-migo-list td{padding:8px!important;white-space:nowrap}
 .mb51-migo-list th{font-size:9px}
 .mb51-migo-list td small{margin:2px 0 0}
 @media(max-width:620px){.mb51-materials-note{padding:10px;font-size:11px}.mb51-documents{min-width:230px}.mb51-material-name{min-width:180px}}
+
+.mb51-user-cell{min-width:150px;max-width:240px}.mb51-users b{display:block;font-size:11px;overflow-wrap:anywhere}.mb51-users b+b{margin-top:4px}

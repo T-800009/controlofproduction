@@ -28,6 +28,7 @@ export function joinExcelMB51(bom:Row[],ops:string[],movements:Row[]){
  const itemValue=column(['Item doc.material','Item do documento material','Item material document','Material Doc.Item']);
  const dateValue=column(['Data do documento','Document Date']);
  const postingDateValue=column(['Data de lançamento','Posting Date']);
+ const userValue=column(['Nome do usuário','Nome de usuário','Nome usuário','Usuário','Usuario SAP','Nome do utilizador','Utilizador','User Name','Username','User','Created by','Criado por','Entered by','USNAM']);
  const formulaValue=column(['NEW COD','New Cod','Chave material OP','Chave material + OP','Material + Ordem','Material/Ordem']);
  const hasFormulaKey=headers.some(header=>['newcod','chavematerialop','materialordem'].includes(normalize(header)));
  const allowed=new Set(ops.map(orderKey));
@@ -78,7 +79,8 @@ export function joinExcelMB51(bom:Row[],ops:string[],movements:Row[]){
    seen.set(docKey,{signature,key});
   }
   ev.count++;if(depot&&!ev.depots.includes(depot))ev.depots.push(depot);if(unit&&!ev.units.includes(unit))ev.units.push(unit);
-  ev.documents.push({document,year,item,type,quantity:signed,unit,depot,date});
+  const user=text(userValue(row));
+  ev.documents.push({document,year,item,type,quantity:signed,unit,depot,date,...(user?{user}:{})});
   if(amount===null){invalid.add(key);ev.issue='Quantidade ausente ou inválida na MB51.';continue;}
   const expected=bomUnits.get(material);
   if((expected?.size||0)>1||new Set(ev.units.map(unitKey)).size>1){invalid.add(key);ev.issue='Há unidades básicas diferentes para o mesmo material. Confira a BOM e a MB51 antes de somar.';continue;}

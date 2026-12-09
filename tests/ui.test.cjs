@@ -2262,7 +2262,7 @@ test('Marcar tudo como OK aceita clique durante gravação sem duplicar o pedido
  ui.assertHealthy();
 });
 
-test('Limpar marcações pede confirmação e vai num pedido só; cota de gravação esgotada mostra um aviso único',async t=>{
+test('Limpar marcações da OP selecionada pede confirmação e preserva as outras OPs; cota de gravação esgotada mostra um aviso único',async t=>{
  const rows=[{id:'1',material:'M0001',description:'Peça',unit:'PCS',classification:'C',required:1,consumption:{'19000002315':0,'19000002316':0}}];
  const posts=[];let checks={'19000002315|M0001|PCS':true,'19000002316|M0001|PCS':true},revision=1,full=false;
  const ui=await mount(t,{url:'https://portal.test/?modulo=consumo',respond(url,init){
@@ -2273,8 +2273,7 @@ test('Limpar marcações pede confirmação e vai num pedido só; cota de grava�
    if(init?.method==='POST'){
     const body=JSON.parse(init.body);posts.push(body);
     if(full)return Response.json({error:'O banco atingiu a cota diária de gravação do Cloudflare D1: a consulta continua, mas importar, marcar e salvar voltam na renovação da cota, às 00:00 UTC (21h em Brasília). Código: D1_DAILY_WRITE_LIMIT · referência teste.',code:'D1_DAILY_WRITE_LIMIT'},{status:503,headers:{'Retry-After':'3600'}});
-    if(body.clear){checks={};revision++;return Response.json({revision,count:0,cleared:true});}
-    for(const key of body.keys)checks[key]=true;revision++;return Response.json({revision});
+    for(const key of body.keys){if(body.checked)checks[key]=true;else delete checks[key];}revision++;return Response.json({revision});
    }
    return Response.json({role:'admin',revision,checks});
   }
@@ -2283,12 +2282,15 @@ test('Limpar marcações pede confirmação e vai num pedido só; cota de grava�
  }});
  let asked='';window.confirm=message=>{asked=String(message);return true;};
  await ui.click('button[aria-label="Atualizar dados"]');
- await ui.settle(()=>/Remover todos os OKs manuais \(2 itens/.test(ui.container.querySelector('.manual-clear')?.textContent||'')&&!ui.container.querySelector('.manual-clear').disabled);
+ await ui.settle(()=>ui.container.querySelector('.op-rail .op-card'));
+ await ui.click('.op-rail .op-card','19000002315');
+ await ui.settle(()=>/Remover OKs desta OP \(1\)/.test(ui.container.querySelector('.op-clear-checks')?.textContent||'')&&!ui.container.querySelector('.op-clear-checks').disabled);
  assert.equal(ui.container.querySelector('.quota-bar'),null,'sem aviso enquanto o banco grava');
  await ui.click('.manual-clear');
- await ui.settle(()=>posts.length===1&&/\(0 itens/.test(ui.container.querySelector('.manual-clear')?.textContent||''));
- assert.deepEqual(posts,[{id:bom.id,clear:true}],'um pedido só, sem reenviar cada item');
- assert.match(asked,/Remover todos os OKs manuais desta BOM/);assert.match(asked,/2 marcações individuais/);
+ await ui.settle(()=>posts.length===1&&/\(0\)/.test(ui.container.querySelector('.op-clear-checks')?.textContent||''));
+ assert.deepEqual(posts,[{id:bom.id,keys:['19000002315|M0001|PCS'],checked:false}]);
+ assert.equal(checks['19000002316|M0001|PCS'],true);
+ assert.match(asked,/Remover todos os OKs manuais da OP 19000002315/);
  full=true;
  await ui.settle(()=>ui.container.querySelector('.manual-bulk')&&!ui.container.querySelector('.manual-bulk').disabled);
  await ui.click('.manual-bulk');

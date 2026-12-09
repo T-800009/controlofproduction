@@ -14,6 +14,7 @@ const fields=[
  {name:'Doc.material',aliases:['Documento material','Doc.material','Documento de material','Material Document'],required:false},
  {name:'Ano doc.material',aliases:['Ano doc.material','Ano do documento material','Ano do documento','Material Doc. Year'],required:false},
  {name:'Item doc.material',aliases:['Item doc.material','Item do documento material','Item material document','Material Doc.Item'],required:false},
+ {name:'Nome do usuário',aliases:['Nome do usuário','Nome de usuário','Nome usuário','Usuário','Usuario SAP','Nome do utilizador','Utilizador','User Name','Username','User','Created by','Criado por','Entered by','USNAM'],required:false},
  {name:'Chave material + OP',aliases:['NEW COD','New Cod','Chave material OP','Chave material + OP','Material + Ordem','Material/Ordem'],required:false},
 ];
 

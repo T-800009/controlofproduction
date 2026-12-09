@@ -18,7 +18,7 @@ export default function MovementProof({row,data}:{row:Row;data:Dataset}){
    {evidence.issue&&<p className="proof-warning">{evidence.issue}</p>}
    {!evidence.units.length&&<p>A MB51 não informou a unidade básica. A unidade exibida é a da BOM; nenhuma conversão foi feita.</p>}
    {evidence.count>0&&evidence.net===0&&!evidence.issue&&<p className="proof-warning">Os lançamentos desta extração se anulam. Confira se existe novo apontamento ou troca de código no SAP.</p>}
-   <ul>{evidence.documents.map((doc,index)=><li key={index}><b>{doc.type==='261'?'Consumo 261':'Estorno 262'} · {fmt(doc.quantity)} {row.unit}</b><span>Documento {doc.document||'não informado'} · item {doc.item||'—'} · {date(doc.date)} · depósito {doc.depot||'—'}</span></li>)}</ul>
+   <ul>{evidence.documents.map((doc,index)=><li key={index}><b>{doc.type==='261'?'Consumo 261':'Estorno 262'} · {fmt(doc.quantity)} {row.unit}</b><span>Documento {doc.document||'não informado'} · item {doc.item||'—'} · {date(doc.date)} · depósito {doc.depot||'—'} · Usuário SAP: {doc.user||'não informado'}</span></li>)}</ul>
    <p>{evidence.count} lançamento(s) único(s) para a chave; {evidence.duplicates} cópia(s) ignorada(s). {evidence.count>evidence.documents.length?`Amostra de ${evidence.documents.length} documentos; a soma inclui todos.`:''}</p>
   </>:<p className="proof-warning">Nenhum lançamento 261/262 deste material nesta OP foi localizado na MB51 consultada. Isso não comprova falta física: confira código, revisão da BOM e período da extração.</p>}
   <p>SCRAP: {row.scrapMessage} Ajuste aplicado: <b>{fmt(row.scrapAdjustment??row.scrapApplied??0)} {row.unit}</b>.</p>

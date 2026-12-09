@@ -51,3 +51,12 @@ test('materiais removidos não retornam como extras e unidades inválidas contin
  assert.equal(extra.consumed,null);assert.equal(extra.unit,'');
  assert.match(data.mb51Evidence[movementKey(extra.material,extra.op)].issue,/unidades/);
 });
+
+
+test('usuário SAP é preservado por documento e pode ser localizado na busca de materiais',()=>{
+ const data={...base,...joinExcelMB51(base.rows,ops,[{...posting('0001-A',ops[0],3,'490001'),'Nome do usuário':'OPERADOR_A'},{...posting('0001-A',ops[0],1,'490002',262),'Nome do usuário':'OPERADOR_B'}])};
+ const ev=data.mb51Evidence[movementKey('0001-A',ops[0])];
+ assert.deepEqual(ev.documents.map(doc=>doc.user),['OPERADOR_A','OPERADOR_B']);
+ const row=mb51MaterialRows(data,shortageReport(data,null,null).allRows).find(row=>row.material==='0001-A'&&row.op===ops[0])!;
+ assert.ok(row.mb51Search.includes('operador_a'));assert.ok(row.mb51Search.includes('operador_b'));assert.equal(ev.net,2);
+});

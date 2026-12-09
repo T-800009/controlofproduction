@@ -7,7 +7,7 @@ export function mb51MaterialRows(data:Dataset,bomRows:Row[],removedMaterials:str
  const present=new Set(bomRows.map(row=>movementKey(row.material,row.op)));
  const removed=new Set(removedMaterials.map(sapKey));
  const orders=new Map((data.ops||[]).map(op=>[orderKey(op),op]));
- const searchText=new Map(Object.entries(data.mb51Evidence||{}).map(([key,evidence])=>[key,evidence.documents.map(doc=>[doc.document,doc.year,doc.item,doc.type,doc.depot,doc.date].join(' ')).join(' ')]));
+ const searchText=new Map(Object.entries(data.mb51Evidence||{}).map(([key,evidence])=>[key,evidence.documents.map(doc=>[doc.document,doc.year,doc.item,doc.type,doc.depot,doc.date,doc.user].join(' ')).join(' ')]));
  const searchable=(row:Row)=>({...row,mb51Search:[row.material,row.description,row.op,searchText.get(movementKey(row.material,row.op))].join(' ').toLowerCase()});
  const rows=bomRows.map(row=>searchable({...row,mb51Only:false}));
  for(const [key,evidence] of Object.entries(data.mb51Evidence||{})){
