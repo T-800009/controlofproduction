@@ -1253,7 +1253,9 @@ test('SAP por OP: MB51 com unidade fecha o item quando a ZPP009 colada ainda mos
  const washer=ui.container.querySelector('.mb51-material-row[data-material="10000001-00"]');
  assert.match(washer.textContent,/Atendido no SAP/);assert.match(washer.textContent,/4MB51/);assert.match(washer.textContent,/ZPP009 colada antes da MB51/);
  assert.doesNotMatch(washer.textContent,/ZPP009 e MB51 divergem/);
- await ui.click('.shortage-view-tabs button','Atendidos no SAP');
+ const attendedTab=[...ui.container.querySelectorAll('.shortage-view-tabs button')].find(node=>node.textContent.startsWith('Atendidos no SAP'));
+ assert.ok(attendedTab,'Aba Atendidos no SAP disponível');
+ await act(async()=>attendedTab.click());
  await ui.settle(()=>ui.container.querySelector('.shortage-scroll .manual-toggle'));
  const automatic=ui.container.querySelector('.shortage-scroll .manual-toggle');
  assert.match(automatic.textContent,/OK · SAP automático/);
@@ -2283,7 +2285,9 @@ test('Limpar marcações da OP selecionada pede confirmação e preserva as outr
  let asked='';window.confirm=message=>{asked=String(message);return true;};
  await ui.click('button[aria-label="Atualizar dados"]');
  await ui.settle(()=>ui.container.querySelector('.op-rail .op-card'));
- await ui.click('.op-rail .op-select','19000002315');
+ const targetOp=[...ui.container.querySelectorAll('.op-rail .op-select')].find(node=>node.querySelector('span')?.textContent.trim()==='OP 19000002315');
+ assert.ok(targetOp,'OP 19000002315 disponível');
+ await act(async()=>targetOp.click());
  await ui.settle(()=>/Remover OKs desta OP \(1\)/.test(ui.container.querySelector('.op-clear-checks')?.textContent||'')&&!ui.container.querySelector('.op-clear-checks').disabled);
  assert.equal(ui.container.querySelector('.quota-bar'),null,'sem aviso enquanto o banco grava');
  await ui.click('.manual-clear');
