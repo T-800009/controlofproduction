@@ -11,7 +11,7 @@ import './stock-updater.css';
 
 const ENDPOINT='/api/stock-updater';
 const REPORTS=['MB51',...UPDATER_DEPOTS] as const;
-const DEPOT_NAMES={7000:'Produção BC12',7001:'Produção BC22',2000:'Warehouse',1500:'Conferência'};
+const DEPOT_NAMES={7000:'Produção BC12',7001:'Produção BC10 / BC22',2000:'Warehouse',1500:'Conferência'};
 const formatNumber=(value:number)=>value.toLocaleString('pt-BR');
 const formatDate=(value:string)=>new Date(value).toLocaleString('pt-BR');
 const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':`Depósito ${report} · MB52`;

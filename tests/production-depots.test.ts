@@ -15,6 +15,9 @@ test('factory comes from the selected BOM, including BC22S02, and never from a s
  assert.equal(productionDepot(bom('BC22S02')),'7001');
  assert.equal(productionDepot(bom('BOM BC22X')),'7001');
  assert.equal(productionDepot(bom('BC12S01')),'7000');
+ for(const name of ['BC10','BC10S01','BC10X','BOM BC10S01 1301','BC-10','BC 10'])assert.equal(productionDepot(bom(name)),'7001',name);
+ assert.equal(productionDepot({name:'BOM 1301',model:'BC10S01'}),'7001');
+ assert.equal(productionDepot({name:'BC100'}),'7000');
  assert.equal(productionDepot({name:'BC220'}),'7000');
  assert.equal(productionDepot({name:'Plano 1363',model:'BC22S02'}),'7001');
 });
@@ -76,4 +79,21 @@ test('BC22 draft email and KPIs identify the 7001 destination',()=>{
  const email=graficoEmail({bom:data,items,summary:[],statuses:{},consumption:true,materials:true,charts:[]});
  assert.match(email.text,/depósito 7001/);assert.match(email.text,/2000 para o 7001/);
  assert.match(email.text,/Cobertura integral no 7001/);
+});
+
+
+test('BC10 linha 2 usa exclusivamente 7001; saldo do 7000 não cobre a OP nem o pedido Warehouse',()=>{
+ const data=bom('BC10S01 1301');
+ const report=shortageReport(data,stock('7000',29),null,stock('2000',213),stock('7001',0));
+ const row=report.rows[0];assert.equal(row.stockDepot,'7001');assert.equal(row.sProduction,0);assert.equal(row.request,3);assert.match(row.action,/2000 para o 7001/);
+ const item=warehouseReport(report.allRows).items[0];assert.equal(item.request,6);assert.equal(item.stockDepot,'7001');
+ const noStock=shortageReport(data,stock('7000',29),null,stock('2000',213));assert.equal(noStock.rows[0].request,null);
+ const covered=shortageReport(data,stock('7000',0),null,stock('2000',213),stock('7001',3));assert.equal(covered.rows[0].request,0);
+ const email=graficoEmail({bom:data,items:[item],summary:[],statuses:{},consumption:true,materials:true,charts:[]});assert.match(email.text,/2000 para o 7001/);
+});
+
+test('projetos BC10 reservam saldo do 7001, não do 7000',()=>{
+ const projects=['BC12','BC22','BC10S01'].map((name,i)=>({id:name,name,revision:'',role:'active' as const,ops:['OP'+i],rows:[{material:'001-A',unit:'PCS',required:i+1,classification:'A'}]}));
+ assert.equal(stockProjectsReport(stock('7000',20),projects).items[0].demand,1);
+ assert.equal(stockProjectsReport(stock('7001',20),projects).items[0].demand,5);
 });

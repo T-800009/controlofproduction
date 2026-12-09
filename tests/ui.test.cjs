@@ -78,7 +78,7 @@ test('Navegação de produção: menu compacto abre, navega e fecha sem ocultar 
  assert.equal(menu.querySelectorAll('[role=tab]').length,11);
  const target=[...menu.querySelectorAll('[role=tab]')].find(node=>node.textContent==='7001');
  await act(async()=>{target.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));target.click();});
- await ui.settle(()=>ui.container.querySelector('h1')?.textContent==='DEPÓSITO 7001 · BC22');
+ await ui.settle(()=>ui.container.querySelector('h1')?.textContent==='DEPÓSITO 7001 · BC10 / BC22');
  assert.equal(document.querySelector('.production-mobile-nav'),null);
  assert.equal(new URL(location.href).searchParams.get('modulo'),'7001');
  assert.equal(ui.container.querySelector('.production-menu-toggle').getAttribute('aria-expanded'),'false');ui.assertHealthy();

@@ -534,7 +534,7 @@ export default function StockProjects({initialProject,initialOp}:{initialProject
         ['Solicitações',supplyAudit?.requestSource||'Não importadas'],
         ['Transferências',supplyAudit?.movementSource||'Não importadas'],
         ['Escopo gerencial','Resumo gerencial e entregas incluem todos os materiais. Devolução e uso por projeto respeitam os filtros abaixo.'],
-        ['Fábrica do saldo',`BC12: 7000; BC22: 7001. Esta análise usa somente o depósito ${depot}; projetos da outra fábrica não reservam saldo.`],
+        ['Fábrica do saldo',`Linha 1 (BC12): 7000; Linha 2 (BC10 / BC22): 7001. Esta análise usa somente o depósito ${depot}; projetos da outra fábrica não reservam saldo.`],
         [`${depot}`, loaded.stock.source, stamp(loaded.stock.updatedAt)],
         [
           "MB51",
