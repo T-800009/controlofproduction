@@ -24,6 +24,7 @@ export type ChassisRow = {
   /** Saída da linha (dia de produção): "AAAA-MM-DD". */
   exit: string;
   sapOp?: string;
+  manualLink?: {reason:string;confirmedAt:string};
   /** Data e hora da saída registradas separadamente no controle. */
   exitAt?: string;
 };

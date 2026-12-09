@@ -252,3 +252,11 @@ test("BC10: não desloca OPs quando faltam chassis em um dia; saída por turno p
  const single=bomVinReport({name:"BC10S01",revision:"1301",ops:[ops[0]]},rows,[coois[0]]);assert.equal(single.rows[0].chassis?.seq,1236);
  const noFinish=bomVinReport({name:"BC10S01",revision:"1301",ops:[ops[0]]},rows,[{...cooisOrder(ops[0],"BC10S01"),"Base do início":"2026-12-03"}]);assert.equal(noFinish.paired,0);
 });
+
+
+test("confirmação manual documentada permite reprogramação sem alterar datas nem duplicar VIN",()=>{
+ const ops=["19000004012","19000004015"];const bom={name:"BC10S01",revision:"1301",ops};
+ const rows=[{...at(1236,"2026-12-03","BC10LE","DWB1301"),line:"2",sapOp:ops[0],manualLink:{reason:"Conferido no SAP",confirmedAt:"2026-12-09T12:00:00Z"}}];
+ const report=bomVinReport(bom,rows,[datedOrder(ops[0],"2026-12-02","BC10S01"),datedOrder(ops[1],"2026-12-03","BC10S01")]);
+ assert.equal(report.paired,1);assert.equal(report.rows[0].opDate,"2026-12-02");assert.equal(report.rows[0].chassis?.exit,"2026-12-03");assert.match(vinLinkBasis(report.rows[0]),/Vínculo manual confirmado/);assert.equal(report.rows[1].chassis,null);
+});

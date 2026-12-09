@@ -29,6 +29,8 @@ const REVIEW_LABELS = {
   "chassis-unknown": "Modelo a confirmar no controle de chassi",
   "chassis-lot": "Chassi vinculado a outro lote",
   "vin-unconfirmed": "Vínculo OP × VIN a confirmar",
+  "no-exit-date": "Sem chassi com saída na data base da OP",
+  "ambiguous-date": "Chassis e OPs do dia não permitem vínculo seguro",
   "vin-conflict": "OP vinculada a mais de um VIN",
   "date-conflict": "Datas divergentes para a OP na COOIS",
 };
@@ -117,11 +119,14 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     // apaga um par encontrado por data entre modelos compatíveis da mesma família.
     else if (bomModel && !compatibleModel(orderModel, bomModel) && !(byDate && chassisFamily(orderModel) === chassisFamily(bomModel))) review = "bom-model";
     else if (candidate === null) review = "vin-conflict";
-    else if (!candidate) review = "vin-unconfirmed";
+    else if (!candidate) {
+      const date=dated.dates.get(key);
+      review=!date?"vin-unconfirmed":control.some(row=>productionDate(row.exit)===date&&compatibleModel(orderModel,chassisModelCode(row.model))&&(!versionKnown||row.lot===lot))?"ambiguous-date":"no-exit-date";
+    }
     else if ((!lot || candidate.lot !== lot) && !byDate) review = "chassis-lot";
     else if (!candidateModel) review = "chassis-unknown";
     else if (!compatibleModel(orderModel, candidateModel)) review = "chassis-model";
-    else if (explicit && dated.dates.get(key) && productionDate(explicit.exit) && dated.dates.get(key)!==productionDate(explicit.exit)) review = "date-conflict";
+    else if (explicit && !explicit.manualLink && dated.dates.get(key) && productionDate(explicit.exit) && dated.dates.get(key)!==productionDate(explicit.exit)) review = "date-conflict";
     const matched = review ? null : candidate ?? null;
     if (matched) linked.add(matched.vin);
     rows.push({ position: index + 1, op, chassis: matched, state: chassisState(matched), orderModel: orderModel || "", review,
@@ -181,6 +186,7 @@ export function vinControlRows(rows: VinRow[]) {
 export const vinPortalStatus = (row: VinRow, statuses: OpStatuses) => (row.op ? OP_STATUS_LABELS[statuses[row.op]?.status || "not_started"] : "Chassi sem OP nesta BOM");
 
 export function vinLinkBasis(row: VinRow) {
+  if(row.chassis?.manualLink)return `Vínculo manual confirmado · ${row.chassis.manualLink.reason}`;
   if (row.linkBasis === "explicit") return row.opDate && productionDate(row.chassis?.exit) === row.opDate ? "OP SAP do controle · mesma data" : "OP SAP do controle · data não validada";
   if (row.linkBasis === "lot-sequence") return "Sequência do lote";
   if (row.linkBasis === "sequence") return "Sequência após a última saída";

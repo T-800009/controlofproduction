@@ -4,7 +4,7 @@ import { CalendarDays, Copy, Download, Mail, Send, TriangleAlert, Upload } from 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Dataset, Row } from "@/lib/materials";
 import { lotForBom, pairOps, type OpChassis } from "@/lib/chassis";
-import { bomVinReport } from "@/lib/bom-vin";
+import { bomVinReport, vinSituation } from "@/lib/bom-vin";
 import { readChassisLabelOrders } from "@/lib/automatic-client";
 import { importChassisFile, loadChassisControl, type ControlState } from "./chassis-control";
 import type { OpStatuses } from "@/lib/op-status";
@@ -153,7 +153,7 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
   const can = { status: summary.length > 0, consumo: sourceReady && summary.length > 0, materials: sourceReady && ready, chassis: linked > 0 };
   const use = { status: want.status && can.status, consumo: want.consumo && can.consumo, materials: want.materials && can.materials, chassis: want.chassis && can.chassis, kpis: want.kpis && can.status };
   const excel = use.materials && want.excel;
-  const chassis = use.chassis && lot?.lot && control.data ? { lot: lot.lot, importedAt: control.data.importedAt, byOp, factoryLine: factoryReport?.factoryLine, dateBased: factoryReport?.dateBased } : undefined;
+  const chassis = use.chassis && lot?.lot && control.data ? { lot: lot.lot, importedAt: control.data.importedAt, byOp, factoryLine: factoryReport?.factoryLine, dateBased: factoryReport?.dateBased, reviewByOp: new Map((factoryReport?.rows||[]).filter(row=>row.op&&!row.chassis).map(row=>[row.op!,vinSituation(row)])) } : undefined;
   const charts = useMemo(() => {
     const list: ChartSvg[] = [];
     if (use.status) list.push(statusChart(summary, statuses, bomLabel, use.chassis ? chartDates(byOp) : undefined));

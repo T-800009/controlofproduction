@@ -255,7 +255,7 @@ export type GraficoEmailInput = {
   /** OPs não iniciadas que ficaram de fora (emailScope). */
   skipped?: number;
   /** Chassi (VI) e datas da linha de cada OP, do controle de produção. */
-  chassis?: { lot: string; importedAt: string; byOp: Map<string, OpChassis>; factoryLine?: string; dateBased?: boolean };
+  chassis?: { lot: string; importedAt: string; byOp: Map<string, OpChassis>; factoryLine?: string; dateBased?: boolean; reviewByOp?: Map<string,string> };
 };
 
 const plural = (value: number, one: string, many: string) => `${count(value)} ${value === 1 ? one : many}`;
@@ -322,7 +322,7 @@ export function graficoEmail(input: GraficoEmailInput): FormEmail & { toSend: Wa
       prefix: ["OP ", "chassi ", "saída: ", ""],
       rows: ops.map((op) => {
         const row = chassis.byOp.get(op);
-        return [op, row?.vin || "—", exitText(row), STATUS[stateOf(statuses, op)].label];
+        return [op, row?.vin || "—", row?exitText(row)+(row.manualLink?' · vínculo manual confirmado':''):(chassis.reviewByOp?.get(op)||exitText(row)), STATUS[stateOf(statuses, op)].label];
       }),
       more: chassisLinkNote(chassis),
     };
@@ -550,7 +550,7 @@ function reportBlocks(input: ReportInput): ReportBlock[] {
 }
 
 const chassisLinkNote = ({ lot, factoryLine, dateBased }: NonNullable<GraficoEmailInput["chassis"]>) => dateBased
-  ? `Vínculos OP × VIN por data de conclusão na COOIS e controle de produção do Riese; chassis ainda na linha seguem a sequência após a última saída vinculada. Lote selecionado: ${lot}.`
+  ? `Vínculos OP × VIN por coincidência entre data base da COOIS e saída por turno do Riese; exceções confirmadas manualmente são identificadas. Vínculos não confirmados não são estimados. Lote selecionado: ${lot}.`
   : factoryLine
   ? `Vínculos OP × VIN do lote ${lot} conforme o controle de produção e a sequência da Linha ${factoryLine}.`
   : `Vínculos OP × VIN registrados na coluna OP SAP do controle do lote ${lot}.`;
@@ -564,7 +564,7 @@ function chassisBlocks(ops: string[], chassis: NonNullable<GraficoEmailInput["ch
       rows: ops.map((op) => {
         const row = chassis.byOp.get(op),
           state = stateOf(statuses, op);
-        return [op, row?.vin || "—", exitText(row), { text: STATUS[state].label, tone: STATUS_TONE[state] }];
+        return [op, row?.vin || "—", row?exitText(row)+(row.manualLink?' · vínculo manual confirmado':''):(chassis.reviewByOp?.get(op)||exitText(row)), { text: STATUS[state].label, tone: STATUS_TONE[state] }];
       }),
     },
   ];

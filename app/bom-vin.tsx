@@ -7,6 +7,7 @@ import { readChassisLabelOrders } from "@/lib/automatic-client";
 import { bomVinReport, bomVinSheet, VIN_CONTROL_COLUMNS, VIN_LINK_HELP, vinControlModel, vinControlRows, vinDate, vinLinkBasis, vinPortalStatus, vinSituation, type VinRow } from "@/lib/bom-vin";
 import type { OpStatuses } from "@/lib/op-status";
 import { importChassisFile, loadChassisControl, type ControlState } from "./chassis-control";
+import { chassisModelCode, compatibleChassisModel } from "@/lib/chassis-dates";
 import ChassisLabels from "./chassis-labels";
 import { canLabelChassis } from "@/lib/chassis-labels";
 
@@ -45,6 +46,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
   const fileInput = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<"links" | "labels">("links");
   const [labelVin, setLabelVin] = useState("");
+  const [manualOp,setManualOp]=useState("");const [manualVin,setManualVin]=useState("");const [manualReason,setManualReason]=useState("");
   const selected = boms.find((item) => item.id === bom) || boms[0] || null;
   const selectedId = selected?.id;
   const hasOrders = !!selected?.ops?.length;
@@ -73,7 +75,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
     let alive = true;
     setStatuses({});
     setError("");
-    setLabelVin("");
+    setLabelVin("");setManualOp("");setManualVin("");setManualReason("");
     if (selected)
       requestJson("/api/op-status?id=" + encodeURIComponent(selected.id))
         .then((payload) => alive && setStatuses(payload?.statuses && typeof payload.statuses === "object" ? payload.statuses : {}))
@@ -106,6 +108,16 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
       setBusy("");
       if (fileInput.current) fileInput.current.value = "";
     }
+  }
+  const manualOrder=report?.rows.find(row=>row.op===manualOp);
+  const manualCandidates=manualOrder&&control.data&&report?control.data.rows.filter(row=>row.lot===report.lot&&(!row.sapOp||row.sapOp===manualOp)&&compatibleChassisModel(manualOrder.orderModel||'',chassisModelCode(row.model))).sort((a,b)=>a.seq-b.seq):[];
+  async function saveManual(unlink=false){
+    if(!control.canImport||!control.data||busy||!manualVin||(!unlink&&(!manualOrder||!manualCandidates.some(row=>row.vin===manualVin)||manualReason.trim().length<5)))return;
+    const existing=report?.rows.find(row=>row.chassis?.vin===manualVin&&row.op&&row.op!==manualOp);
+    const message=unlink?`Remover a confirmação manual do VIN ${manualVin}?`:`Confirmar OP ${manualOp} ↔ VIN ${manualVin}? ${existing?`O vínculo automático anterior com OP ${existing.op} será recalculado. `:''}As datas originais não serão alteradas. Confirme somente com evidência do SAP ou da produção.`;
+    if(!window.confirm(message))return;
+    setBusy('Salvando vínculo OP × VIN…');setError('');
+    try{await requestJson('/api/chassis',{action:unlink?'unlink':'link',vin:manualVin,op:manualOp,reason:manualReason,importedAt:control.data.importedAt});const updated=await loadChassisControl();if(updated.state!=='ready')throw Error(updated.error||'Não foi possível recarregar o controle.');setControl(updated);setManualOp('');setManualVin('');setManualReason('');toast.success(unlink?'Vínculo manual removido.':'Vínculo manual confirmado.');}catch(e){setError((e as Error).message);}finally{setBusy('');}
   }
   async function exportExcel() {
     if (!report || !selected || !control.data || cooisLoading) return;
@@ -252,6 +264,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
           {report.opsToReview > 0 && (
             <p className="notice" role="alert">{`${count(report.opsToReview)} OP(s) sem vínculo localizado. O portal usa apenas os VINs presentes no controle do Riese; as datas e o critério dos pares encontrados aparecem na tabela.`}</p>
           )}
+          {control.canImport&&currentCoois?.data&&<details className="bom-vin-criteria"><summary>Vincular OP × VIN manualmente (ADM)</summary><p>Confirme somente com evidência. O vínculo manual prevalece sobre a sugestão por data; a data base e a saída física continuam visíveis.</p><div className="actions" style={{flexWrap:'wrap'}}><label>OP SAP <select value={manualOp} onChange={e=>{setManualOp(e.target.value);setManualVin('');setManualReason('');}}><option value="">Selecione a OP</option>{report.rows.filter(row=>row.op&&row.orderModel).map(row=><option key={row.op!} value={row.op!}>{row.op} · {vinDate(row.opDate||'')||'sem data'}{row.chassis?.manualLink?' · confirmado':''}</option>)}</select></label><label>VIN <select value={manualVin} onChange={e=>setManualVin(e.target.value)}><option value="">Selecione o chassi</option>{manualCandidates.map(row=><option key={row.vin} value={row.vin}>{row.vin} · Linha {row.line} · {vinDate(row.exit)||'sem saída'}{row.manualLink?' · manual':''}</option>)}</select></label><label>Motivo / evidência <input value={manualReason} maxLength={300} onChange={e=>setManualReason(e.target.value)} placeholder="Ex.: conferido no SAP"/></label><button type="button" disabled={!!busy||!manualVin||manualReason.trim().length<5} onClick={()=>void saveManual()}>Confirmar vínculo</button><button type="button" disabled={!!busy||!manualCandidates.some(row=>row.vin===manualVin&&row.manualLink)} onClick={()=>void saveManual(true)}>Remover vínculo manual</button></div></details>}
           {report.rows.some(row => row.lotMismatch) && <p className="bom-vin-source">Há OPs desta BOM associadas por data a chassis de outro lote. Confira a coluna Ordem de produção.</p>}
           <div className="bom-vin-subtabs" role="group" aria-label="Visualização VIN × BOM">
             <button type="button" aria-pressed={view === "links"} onClick={() => setView("links")}>Vínculos OP × VIN</button>
