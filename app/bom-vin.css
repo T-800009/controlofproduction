@@ -167,3 +167,9 @@
   .production-shell .bom-vin .vin-compact tr > :nth-child(2) { position: sticky; left: 0; z-index: 1; background: var(--w-surface); max-width: 145px; white-space: normal; word-break: break-all; box-shadow: 1px 0 var(--w-border); }
   .production-shell .bom-vin .vin-compact thead tr > :nth-child(2) { z-index: 4; }
 }
+.production-shell .bom-vin .warehouse-heading > div { align-items: center; }
+.production-shell .bom-vin .vin-focus-toggle { margin-left: auto; order: 2; min-height: 34px; border: 1px solid var(--w-border); color: var(--w-brand-text); background: var(--w-surface-2); padding: 6px 12px; }
+.production-shell .bom-vin.vin-focus :is(.bom-vin-totals,.vin-review-tools,.bom-vin-subtabs,.vin-review,.bom-vin-actions,.bom-vin-source:not([role]),.bom-vin-criteria) { display: none; }
+.production-shell .bom-vin.vin-focus .bom-vin-choice { flex-direction: row; align-items: center; }
+.production-shell .bom-vin.vin-focus .bom-vin-choice select { flex: 1; min-width: 0; }
+.production-shell .bom-vin.vin-focus .bom-vin-table { max-height: calc(100dvh - 200px); min-height: min(250px,40dvh); }

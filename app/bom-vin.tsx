@@ -28,7 +28,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "review", label: "OPs para conferir" },
   { value: "no-op", label: "Chassis sem OP" },
   { value: "day", label: "Conferir por dia" },
-  { value: "no-date", label: "Sem saída no dia" },
+  { value: "no-date", label: "Sem VIN livre no dia" },
   { value: "versions", label: "Outras versões" },
 ];
 function matches(row: VinRow, filter: Filter) {
@@ -55,6 +55,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState<Filter>("all");
   const [page, setPage] = useState(0);
+  const [focusTable, setFocusTable] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [statusError, setStatusError] = useState(false);
   const [statusAttempt, retryStatus] = useState(0);
@@ -100,7 +101,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
     setStatusError(false);
     setError("");
     setLabelVin("");setManualOp("");setManualVin("");setManualReason("");
-    setQuery("");setFilter("all");setPage(0);
+    setQuery("");setFilter("all");setPage(0);setFocusTable(false);
   }, [selectedId]);
   useEffect(() => {
     let alive = true;
@@ -141,7 +142,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
     setQuery(""); setFilter(next); setPage(0);
   }
   function reviewOrder(op: string) {
-    setManualOp(op); setManualVin(""); setManualReason("");
+    setFocusTable(false); setManualOp(op); setManualVin(""); setManualReason("");
     if (manualRef.current) {
       manualRef.current.open = true;
       requestAnimationFrame(() => vinSelect.current?.focus());
@@ -215,10 +216,13 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
   );
 
   return (
-    <section className="shortages panel bom-vin" aria-label="BOM × VIN">
+    <section className={`shortages panel bom-vin${focusTable && report && view === "links" ? " vin-focus" : ""}`} aria-label="BOM × VIN">
       <div className="warehouse-heading">
         <div>
           <h3>OPs e chassis</h3>
+          {report && view === "links" && <button type="button" className="vin-focus-toggle" aria-pressed={focusTable} onClick={() => setFocusTable(v => !v)}>
+            {focusTable ? "Mostrar resumo" : "Focar na tabela"}
+          </button>}
           <details className="bom-vin-criteria"><summary>Critério de vínculo</summary><p>{VIN_LINK_HELP}</p></details>
         </div>
       </div>
@@ -315,7 +319,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
           <div className="vin-review-tools">
             <span className="sr-only">{`O lote ${report.lot} tem ${count(report.chassis)} chassis e a BOM tem ${count(activeOps)} OPs. ${count(pending)} OP(s) sem vínculo localizado.`}</span>
             {!!byDay && <button type="button" aria-pressed={filter === "day"} onClick={() => selectFilter("day")}>Conferir por dia <b>{byDay}</b></button>}
-            {!!withoutExit && <button type="button" aria-pressed={filter === "no-date"} onClick={() => selectFilter("no-date")}>Sem saída no dia <b>{withoutExit}</b></button>}
+            {!!withoutExit && <button type="button" aria-pressed={filter === "no-date"} onClick={() => selectFilter("no-date")}>Sem VIN livre no dia <b>{withoutExit}</b></button>}
             {!!report.otherVersions && <button type="button" aria-pressed={filter === "versions"} onClick={() => selectFilter("versions")}>Outras versões <b>{report.otherVersions}</b></button>}
             {!!report.chassisWithoutOp && <button type="button" aria-pressed={filter === "no-op"} onClick={() => selectFilter("no-op")}>Chassis sem OP <b>{report.chassisWithoutOp}</b></button>}
             <span>{`${report.lot} · ${count(report.chassis)} chassis`}</span>
@@ -363,7 +367,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
             </select>
             {(query || filter !== "all") && <button type="button" onClick={() => selectFilter("all")}>Limpar filtros</button>}
             {view === "links" && <button type="button" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>Todas as colunas</button>}
-            <span role="status">{`${count(visible.length)} linhas`}</span>
+            <span role="status">{visible.length === 1 ? "1 linha" : `${count(visible.length)} linhas`}</span>
             {pages > 1 && view === "links" && <div className="vin-pages">
               <button aria-label="Página anterior" disabled={currentPage === 0} onClick={() => {setPage(currentPage-1);if(tableRef.current)tableRef.current.scrollTop=0;}}>‹</button>
               <span aria-live="polite">{currentPage+1} / {pages}</span>
@@ -408,7 +412,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
                     </td>
                     <td className="vin-link-basis">
                       {row.review === "bom-version" ? `COOIS ${row.orderVersion} · BOM ${report.number}` :
-                       row.review && row.dayCounts ? `${row.dayCounts.orders} OPs · ${row.dayCounts.chassis} chassis livres` :
+                       row.review && row.dayCounts ? <>{row.dayCounts.orders === 1 ? "1 OP" : `${row.dayCounts.orders} OPs`} · {row.dayCounts.chassis === 1 ? "1 chassi livre" : `${row.dayCounts.chassis} chassis livres`}</> :
                        row.review === "bom-model" ? `${row.orderModel} / ${selected.name}` : vinLinkBasis(row) || "—"}
                       {control.canImport && row.op && row.review && ["ambiguous-date","no-exit-date"].includes(row.review) &&
                         <button type="button" className="vin-inspect" onClick={() => reviewOrder(row.op!)}>Conferir OP</button>}

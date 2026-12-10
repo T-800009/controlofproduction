@@ -4020,7 +4020,11 @@ test('BOM × VIN: o histórico sem versão não esconde o vínculo e outras vers
  assert.match(table(),/1588/);
  assert.ok(!table().includes(ops[0]));
  await ui.click('.vin-review-tools button','Conferir por dia 2');
- assert.match(table(),/2 OPs · 1 chassis livres/);
+ assert.match(table(),/2 OPs · 1 chassi livre/);
+ await ui.click('.vin-focus-toggle','Focar na tabela');
+ assert.ok(ui.container.querySelector('.bom-vin.vin-focus'));
+ await ui.click('.vin-focus-toggle','Mostrar resumo');
+ assert.ok(!ui.container.querySelector('.bom-vin.vin-focus'));
  assert.ok(!table().includes(ops[3]));
  assert.equal(ui.container.querySelector('.vin-inspect'),null);
  await ui.click('.bom-vin-filters button','Todas as colunas');

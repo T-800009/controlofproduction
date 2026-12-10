@@ -30,7 +30,7 @@ export const REVIEW_LABELS = {
   "chassis-unknown": "Modelo a confirmar no controle de chassi",
   "chassis-lot": "Chassi vinculado a outro lote",
   "vin-unconfirmed": "Vínculo OP × VIN a confirmar",
-  "no-exit-date": "Sem chassi com saída na data base da OP",
+  "no-exit-date": "Sem chassi livre com saída na data da OP",
   "ambiguous-date": "Chassis e OPs do dia não permitem vínculo seguro",
   "vin-conflict": "OP vinculada a mais de um VIN",
   "date-conflict": "Datas divergentes para a OP na COOIS",

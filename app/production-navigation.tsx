@@ -87,7 +87,7 @@ export default function ProductionNavigation({value,onNavigate,canUpdateSap,bran
     {tools}
    </div>
   </header>
-  {compact&&<Dialog open={menuOpen} onOpenChange={setMenuOpen}><DialogContent className="production-mobile-nav" showCloseButton={false} onCloseAutoFocus={event=>{event.preventDefault();menuTrigger.current?.focus();}}>
+  {compact&&<Dialog open={menuOpen} onOpenChange={setMenuOpen}><DialogContent className="production-mobile-nav translate-x-0 translate-y-0" showCloseButton={false} onCloseAutoFocus={event=>{event.preventDefault();menuTrigger.current?.focus();}}>
    <DialogTitle className="sr-only">Navegação do portal</DialogTitle><DialogDescription className="sr-only">Escolha um módulo da produção.</DialogDescription>{navigation}
   </DialogContent></Dialog>}
   <Dialog open={searchOpen} onOpenChange={setSearchOpen}><DialogContent className="production-command" showCloseButton={false} onCloseAutoFocus={event=>{event.preventDefault();searchTrigger.current?.focus();}}>
