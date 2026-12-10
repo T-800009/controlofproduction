@@ -79,6 +79,6 @@ export function AllOpsOkButton({ops,control,bomLabel}:{ops:string[];control:OpSt
   void control.saveMany(list,done?'not_started':'complete');
  }
  return <button type="button" className={`all-ok${done?' reopen':''}`} disabled={control.loading||!!control.saving} onClick={run} title={done?'Voltar todas as OPs desta BOM para Não iniciada':'Marcar todas as OPs desta BOM como Concluídas e todos os itens como OK'}>
-  {control.saving==='*'?'Salvando…':done?`Reabrir todas as OPs (${list.length})`:`✓ Tudo OK (${list.length} OPs)`}
+  {control.saving==='*'?'Salvando…':done?`Reabrir todas as OPs (${list.length})`:`Marcar tudo como OK (${list.length} OPs)`}
  </button>;
 }
