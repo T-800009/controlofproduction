@@ -1,6 +1,6 @@
 "use client";
 import {readAutomatic,clearAutomaticCache} from '@/lib/automatic-worker-client';
-import {localDataset,localMovements} from '@/lib/local-mb51';
+import {readLocalMb51} from '@/lib/local-mb51-file';
 import {readWorkbook} from '@/lib/xlsx-read';
 import {AUTO_REFRESH_LABEL} from '@/lib/refresh';
 import {PORTAL_VERSION} from '@/lib/version';
@@ -186,11 +186,8 @@ export default function Portal(){
   setBusy(true);
   try{
    if(file.size>50*1024*1024)throw Error('Use uma MB51 de até 50 MB.');
-   const x=await import('xlsx');
-   const book=await readWorkbook(await file.arrayBuffer(),{raw:true,cellDates:false,dateNF:'dd/mm/yyyy'});
+   const next=await readLocalMb51(await file.arrayBuffer(),currentData,file.name);
    if(!valid())return;
-   const moves=localMovements(book.SheetNames,name=>x.utils.sheet_to_json<unknown[]>(book.Sheets[name],{header:1,defval:null,raw:true,blankrows:false}));
-   const next=localDataset(currentData,moves,file.name);
    setData(next);setReadAt(next.updatedAt||'');setSyncError('');setSyncReady(true);setError('');
    changeShortageView('materials');
    toast.success('MB51 conferida com a BOM ativa.');

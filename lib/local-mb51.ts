@@ -1,6 +1,7 @@
 import {normalize,type Dataset,type Row} from './materials.ts';
 import {mb51Columns} from './mb51-columns.ts';
 import {joinExcelMB51} from './excel-mb51.ts';
+import {orderKey} from './mb51-evidence.ts';
 
 const aliases:Record<string,string>={
  aufnr:'Ordem',ordemprod:'Ordem',ordemproducao:'Ordem',productionorder:'Ordem',
@@ -10,10 +11,12 @@ const aliases:Record<string,string>={
  meins:'UM básica',werks:'Centro',lgort:'Depósito',mblnr:'Doc.material',
  mjahr:'Ano doc.material',zeile:'Item doc.material',usnam:'Nome do usuário'
 };
-export function localMovements(sheets:string[],read:(sheet:string)=>unknown[][]){
+export function localMovements(sheets:string[],read:(sheet:string)=>unknown[][],orders?:string[]){
+ const allowed=orders?.length?new Set(orders.map(orderKey)):null;
  const named=sheets.filter(s=>normalize(s)==='mb51');
  let found:Row[]|undefined;
  let reason='Use as colunas Ordem, Material, Quantidade e Tipo de movimento.';
+ let bestScore=0; const headerHints=['ordem','material','quantidade','tipodemovimento'];
  for(const name of named.length?named:sheets){
   const grid=read(name);
   for(let i=0;i<Math.min(grid.length,50);i++){
@@ -21,12 +24,15 @@ export function localMovements(sheets:string[],read:(sheet:string)=>unknown[][])
    let columns:ReturnType<typeof mb51Columns>;
    try{columns=mb51Columns(headers);}
    catch(e){
-    if((e as Error).message.includes('mais de uma coluna'))reason=(e as Error).message;
+    const score=headers.map(normalize).filter(h=>headerHints.includes(h)).length;
+    if(score>bestScore||(score===bestScore&&(e as Error).message.includes('mais de uma coluna'))){bestScore=score;reason=(e as Error).message;}
     continue;
    }
    if(found)throw Error('Mais de uma aba com movimentos. Renomeie a aba desejada para MB51.');
    found=[];
-   for(const cells of grid.slice(i+1)){
+   const orderIndex=columns.find(c=>c.name==='Ordem')!.index;
+   for(let j=i+1;j<grid.length;j++){
+    const cells=grid[j];if(!cells||allowed&&!allowed.has(orderKey(cells[orderIndex])))continue;
     const row:Row=Object.fromEntries(columns.map(c=>[c.name,cells[c.index]??null]));
     if(!String(row.Ordem??'').trim()||!String(row.Material??'').trim())continue;
     for(const field of ['Data do documento','Data de lançamento']){
@@ -46,6 +52,7 @@ export function localMovements(sheets:string[],read:(sheet:string)=>unknown[][])
 
 export function localDataset(base:Dataset,movements:Row[],filename:string):Dataset{
  const rows=base.registeredBomRows||base.rows;
+ if(!movements.length)throw Error('A MB51 foi aberta, mas não contém movimentos das OPs da BOM ativa. Confira o número completo da ordem e o período da exportação.');
  const result=joinExcelMB51(rows,base.ops||[],movements,true);
  const covered=Object.values(result.mb51OrderCoverage).filter(n=>n>0).length;
  if(!covered)throw Error('Nenhum movimento 261/262 de BR02 para as OPs desta BOM. Confira o arquivo e a BOM selecionada.');

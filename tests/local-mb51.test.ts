@@ -20,3 +20,11 @@ test('somente a aba MB51, campos técnicos e bloqueio de arquivo incorreto',()=>
  assert.throws(()=>localMovements(['s'],()=>[['Material','Qtd']]),/Ordem/);
  assert.throws(()=>localDataset(base,read([['19000001237','A',5,261]]),'z'),/Nenhum/);
 });
+
+test('exportação SAP Data: cabeçalho real e filtro por OP preservam movimentos 261/262',()=>{
+ const headers=['Empresa','Centro','Ordem','Centro custo','Elemento PEP','Material','Texto breve material','Depósito','Tipo de movimento','Estoque especial','UM pedido','Quantidade','Montante em MI','Moeda','Texto cab.documento','Nome 1','Doc.material','Item doc.material','Data de lançamento','Data de entrada','Hora do registro','Data do documento','Referência','Pedido','Fornecedor','Ordem do cliente','Item ord.cliente','Cliente','Nome do usuário','Linha original','Txt.tipo movimento'];
+ const row=(order:string,type:string,q:number,doc:string)=>['BR00','BR02',order,'','','A','Material A','7001',type,'','',q,0,'BRL','','BR - Bus',doc,'2',46366,46366,0.5,46366,'','','','','0','','MXPP003','0','SM para ordem'];
+ const moves=localMovements(['Data'],()=>[headers,row(op,'261',-5,'4901977155'),row(op,'262',2,'4901977156'),row('19000009999','261',-5,'4901977157')],[op]);
+ assert.equal(moves.length,2);
+ assert.equal(localDataset(base,moves,'SAP.xlsx').rows[0].consumption[op],3);
+});
