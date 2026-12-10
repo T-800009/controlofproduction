@@ -128,3 +128,23 @@ test('item marcado OK (ADM) ou de OP concluída: não pede ao 2000 e conta 100% 
  assert.equal(warehouseReport(marked.allRows,statuses,checks).items.length,0);
  assert.equal(markOkRows(base,{},{}),base,'sem marcação, o mesmo objeto (sem recalcular)');
 });
+
+test('BOM × OP isolada: MB51 261/262 é a única fonte de consumo; saldo e SCRAP não fecham a peça',()=>{
+ const op='19000002315', other='19000002316';
+ const source={...bom,ops:[op,other],rows:[{...material,required:5}]};
+ const movements=[
+  {Material:material.material,Ordem:op,Quantidade:5,'Tipo de movimento':261},
+  {Material:material.material,Ordem:op,Quantidade:2,'Tipo de movimento':262},
+  {Material:material.material,Ordem:other,Quantidade:5,'Tipo de movimento':261}
+ ];
+ const joined=joinExcelMB51(source.rows,source.ops,movements);
+ const data={...source,...joined,scrap:[{Material:material.material,OP:op,Quantidade:2}]};
+ const report=shortageReport(data,stock(99),null,stock(99),null,true);
+ assert.equal(report.rows.length,1);
+ assert.equal(report.rows[0].op,op);
+ assert.equal(report.rows[0].consumedWithScrap,3);
+ assert.equal(report.rows[0].pending,2);
+ assert.equal(report.rows[0].request,0);
+ assert.equal(report.completed[0].op,other);
+ assert.equal(report.completed[0].pending,0);
+});

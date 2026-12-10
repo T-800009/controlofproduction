@@ -100,9 +100,9 @@ function consumptionDataset(base:Dataset,part:ReturnType<typeof joinConsumption>
 export async function readAutomatic(base:Dataset):Promise<Dataset>{
  const kind=base.id.startsWith('consumo:')?'consumo':base.id;
  if(kind==='consumo'){
-  const [result]=await readConsumptionMany([base]);
-  if(!result.data)throw Error(result.error);
-  return result.data;
+  // BOM × OP is a standalone reconciliation: registered BOM + MB51 only.
+  // Keep readConsumptionMany unchanged for the independent projects workflow.
+  return readBomMb51(base);
  }
  const response=await fetchSource('/api/automatic?id='+encodeURIComponent(base.id));
  if(!response.ok)throw sourceError(response);
@@ -201,15 +201,18 @@ export async function readConsumptionMany(bases:Dataset[]):Promise<ConsumptionRe
 }
 
 /** Same BOM×OP source selection and 261−262 reconciliation, without adding SCRAP to the audit. */
-export async function readAnaBomConsumption(base:Dataset):Promise<Dataset>{
+export async function readBomMb51(base:Dataset):Promise<Dataset>{
  const url='/api/automatic?id='+encodeURIComponent(base.id);
  const primary=await consumptionSource(url);
- const registered={...base,rows:base.registeredBomRows||base.rows,sapPlanning:undefined};
+ const rows=(base.registeredBomRows||base.rows).map(({sapRequirements,sapPlanningRequired,sapPlanningIssue,sapUnitSource,requiredSource,...row})=>row);
+ const registered={...base,rows,registeredBomRows:rows,sapPlanning:undefined};
  const part=await joinOrderSources(registered,primary,()=>consumptionSource(url+'&source=google'));
  return consumptionDataset(registered,part,{scrap:undefined,scrapSource:''},part.readAt);
 }
 
 
+
+export async function readAnaBomConsumption(base:Dataset):Promise<Dataset>{return readBomMb51(base);}
 
 /** CHECK BOMS: uma leitura auxiliar independente, sem SCRAP nem alteração da conta KOB1 − ZPP009. */
 export async function readAnaMigos(pairs:AnaMigoPair[]):Promise<AnaMigos>{

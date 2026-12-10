@@ -5,7 +5,7 @@ import {applyBomQuantity} from '../lib/bom-quantity.ts';
 import {joinExcelMB51} from '../lib/excel-mb51.ts';
 import {shortageReport,markOkRows} from '../lib/shortages.ts';
 import {manualCheckKey} from '../lib/warehouse.ts';
-import {readConsumptionMany,clearAutomaticCache,readAnaBomConsumption} from '../lib/automatic-client.ts';
+import {readConsumptionMany,clearAutomaticCache,readAnaBomConsumption,readAutomatic} from '../lib/automatic-client.ts';
 import {projectDemand} from '../lib/stock-projects.ts';
 import type {Dataset,Row} from '../lib/materials.ts';
 
@@ -276,3 +276,24 @@ test('CHECK BOMS mantém o cadastro original na comparação auxiliar, inclusive
  }finally{globalThis.fetch=previous;clearAutomaticCache();}
 });
 
+
+test('BOM × OP automática não consulta ZPP009, KOB1 ou SCRAP, mesmo com projeção anterior',async()=>{
+ const previous=globalThis.fetch;clearAutomaticCache();
+ const calls:string[]=[];
+ try{
+  globalThis.fetch=async input=>{
+   const url=String(input);calls.push(url);
+   assert.ok(url.includes('/api/automatic?id=consumo'));
+   return Response.json({rows:[move(one,'11242550-00',15),move(two,'11242550-00',8)],orders:[one,two]},{headers:{'X-Source-Format':'portal-mb51'}});
+  };
+  const projected=plan([zpp(one,'11242550-00',8),zpp(one,'12048739-00',18,'M')]);
+  const data=await readAutomatic(projected);
+  assert.equal(calls.length,1);
+  assert.equal(data.sapPlanning,undefined);
+  assert.equal(data.scrap,undefined);
+  assert.deepEqual(data.rows.map(r=>r.material),base.rows.map(r=>r.material));
+  const report=shortageReport(data,null,null,null,null,true);
+  assert.equal(report.completed.find(r=>r.op===one&&r.material==='11242550-00')?.required,15);
+  assert.equal(report.rows.find(r=>r.op===two&&r.material==='11242550-00')?.pending,7);
+ }finally{globalThis.fetch=previous;clearAutomaticCache();}
+});
