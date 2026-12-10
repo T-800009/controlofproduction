@@ -1,3 +1,4 @@
+import {zeroOrders,kobTotals,reconcileKob} from './kob-consumption.ts';
 import {buildAnaMigos,type AnaMigoPair,type AnaMigos} from './ana-migos.ts';
 import {convert,validateRows,type Dataset,type Row} from './materials.ts';
 import {mb51Columns} from './mb51-columns.ts';
@@ -174,13 +175,27 @@ export async function readConsumptionMany(bases:Dataset[]):Promise<ConsumptionRe
  if(!boms.length)return [];
  const url='/api/automatic?id='+encodeURIComponent(boms[0].id);
  const [primary,planning]=await Promise.all([consumptionSource(url),readSapPlan()]);
+ const empty=zeroOrders(planning.plan,boms);
+ const ledger=empty.size?(async()=>{
+  try{
+   const r=await fetchSource('/api/ana-source?sheet=KOB1');
+   if(!r.ok)throw sourceError(r);
+   return {totals:kobTotals(decodeAnaSource(r.text,r.format,'KOB1'),empty),note:r.readAt};
+  }catch(e){return {totals:null,note:(e as Error).message};}
+ })():null;
  let fallback:Promise<ConsumptionSource>|undefined;
  return Promise.all(boms.map(async base=>{
   try{
    const planned=applySapPlan(base,planning.plan,planning.error);
    const part=await joinOrderSources(planned,primary,()=>fallback??=consumptionSource(url+'&source=google'));
    const scrap=await readScrap(part.movements).catch(error=>({scrap:undefined,scrapSource:'SCRAP não lido · '+(error as Error).message}));
-   return {id:base.id,data:consumptionDataset(planned,part,scrap,part.readAt)};
+   const data=consumptionDataset(planned,part,scrap,part.readAt);
+   if(ledger&&base.ops?.some(op=>empty.has(orderKey(op)))){
+    const {totals,note}=await ledger;
+    if(totals)data.source+=' · KOB1 · '+reconcileKob(data,totals)+' consumos complementares · '+note;
+    else if(data.sapPlanning)data.sapPlanning.error='KOB1 indisponível. Confira as OPs com consumo zerado antes de solicitar materiais. '+note;
+   }
+   return {id:base.id,data};
   }catch(error){return {id:base.id,error:(error as Error).message};}
  }));
 }
@@ -203,5 +218,6 @@ export async function readAnaMigos(pairs:AnaMigoPair[]):Promise<AnaMigos>{
  const rows=decodeSource(response.text,response.format,'consumo');
  return {...buildAnaMigos(rows,pairs),readAt:response.readAt};
 }
+
 
 

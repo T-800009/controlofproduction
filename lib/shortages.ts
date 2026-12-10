@@ -99,7 +99,8 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   // the component's unit blocks it (the join already flags those as issues).
   const mb51Confirmed=mb51Known&&!!evidence&&evidence.count>0&&!evidence.issue&&evidence.units.every(unit=>!unitKey(unit)||!rowUnit||unitKey(unit)===rowUnit)&&(consumed as number)>=0;
   const mb51AheadOfZpp=usesZppActual&&zppKnown&&zppConsumed>=0&&mb51Confirmed&&round((consumed as number)-zppConsumed)>0;
-  const selectedConsumed=usesZppActual?(mb51AheadOfZpp?consumed:zppConsumed):consumed;
+  const useKob=usesZppActual&&zppConsumed===0&&!evidence&&Number.isFinite(planned.kobNet)&&planned.kobNet>0;
+  const selectedConsumed=useKob?planned.kobNet:usesZppActual?(mb51AheadOfZpp?consumed:zppConsumed):consumed;
   const missingOrder=!usesZppActual&&data.mb51OrderCoverage?.[op]===0;
   const known=!missingOrder&&typeof selectedConsumed==='number'&&Number.isFinite(selectedConsumed);
   const valid=typeof row.required==='number'&&Number.isFinite(row.required)&&row.required>=0;
@@ -109,8 +110,8 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
    selectedConsumed!<0?'Estorno · conferir':linePending!>0?'Pendente de conferência':
    selectedConsumed!>row.required?'Consumo acima da BOM':'Previsto atendido';
   const sapSourceMismatch=usesZppActual&&zppKnown&&mb51Known&&round(consumed-zppConsumed)!==0;
-  const source=usesZppActual&&!mb51AheadOfZpp?'ZPP009':'MB51';
-  const reportRow={...row,op,consumed:mb51Known?consumed:null,sapConsumed:known?selectedConsumed:null,zppConsumed:usesZppActual?(zppKnown?zppConsumed:null):undefined,usesZppActual,mb51AheadOfZpp,mb51UnitMissing,sapSourceMismatch,pending:linePending,reportStatus,completionSource:source,stockDepot:depot,sProduction:balanceProduction(row),s7000:balance7000(row),s7001:balance7001(row)};
+  const source=useKob?'KOB1':usesZppActual&&!mb51AheadOfZpp?'ZPP009':'MB51';
+  const reportRow={...row,op,kobDocs:useKob?planned.kobDocs:undefined,consumed:mb51Known?consumed:null,sapConsumed:known?selectedConsumed:null,zppConsumed:usesZppActual?(zppKnown?zppConsumed:null):undefined,usesZppActual,mb51AheadOfZpp,mb51UnitMissing,sapSourceMismatch,pending:linePending,reportStatus,completionSource:source,stockDepot:depot,sProduction:balanceProduction(row),s7000:balance7000(row),s7001:balance7001(row)};
   // A SCRAP PROCESS is a consumed piece for this Material + OP.  Apply it
   // before classifying the line so a duplicated scrap movement can close the
   // BOM item instead of becoming a false "conferir" or Warehouse request.
@@ -119,7 +120,7 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   // MB51 without complete evidence cannot close that component; a complete
   // MB51 that is ahead of the pasted ZPP009 can (see mb51AheadOfZpp).
   // Without this field, retain the existing MB51 rule.
-  const rowWithScrap=strictSap?{...scrapRow,consumedWithScrap:known?selectedConsumed:null,pending:linePending,scrapAdjustment:0,consumptionSource:source==='ZPP009'?'ZPP009 · Actual input of raw material':mb51AheadOfZpp?'MB51 · 261 − 262 (à frente da ZPP009)':'MB51 · 261 − 262'}:scrapRow;
+  const rowWithScrap=strictSap?{...scrapRow,consumedWithScrap:known?selectedConsumed:null,pending:linePending,scrapAdjustment:0,consumptionSource:useKob?'KOB1 · consumo líquido':source==='ZPP009'?'ZPP009 · Actual input of raw material':mb51AheadOfZpp?'MB51 · 261 − 262 (à frente da ZPP009)':'MB51 · 261 − 262'}:scrapRow;
   // Consumption above the BOM is not a physical shortage. It is common when
   // SAP has a scrap/process posting or the BOM carries a smaller quantity.
   // Keep the excess visible as a warning, but classify the item as attended
@@ -193,6 +194,7 @@ export function markOkRows<T extends {rows:Row[];reviewRows:Row[];allRows:Row[]}
  };
  return {...report,rows:report.rows.map(mark),reviewRows:report.reviewRows.map(mark),allRows:report.allRows.map(mark)};
 }
+
 
 
 

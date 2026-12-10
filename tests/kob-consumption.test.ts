@@ -1,0 +1,20 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {kobTotals,reconcileKob,zeroOrders} from '../lib/kob-consumption.ts';
+import {parseSapPlan,applySapPlan} from '../lib/sap-planning.ts';
+import {joinExcelMB51} from '../lib/excel-mb51.ts';
+import {shortageReport} from '../lib/shortages.ts';
+const op='19000000001',materials=['A','B','C','D','E'];
+const bom={id:'consumo:demo',name:'BC10',revision:'1',source:'',ops:[op],rows:materials.map(material=>({material,required:2,unit:'PC',classification:'A'}))};
+const z=materials.map(Material=>({Ordem:op,Material,'BOM QTY':2,'Actual input of raw material':0}));
+const k=(Material:string,qty:number)=>({Material,Ordem:op,'Classe de custo':411101,Centro:'BR02','Qtd.total entrada':qty,'Tipo de documento':'WA','Documento de referência':'123'});
+test('KOB1 complementa OP zerada sem somar MB51, repetir documento ou perder estorno',()=>{
+ const plan=parseSapPlan(z,''),data=applySapPlan(bom,plan);
+ Object.assign(data,joinExcelMB51(data.rows,[op],[{Material:'B',Ordem:op,Quantidade:1,TMv:261},{Material:'C',Ordem:op,Quantidade:2,TMv:261},{Material:'C',Ordem:op,Quantidade:2,TMv:262}]));
+ const ledger=kobTotals([k('A',2),k('A',2),k('B',2),k('C',2),k('D',2),k('D',-1),{...k('E',2),Centro:'BR05'}],zeroOrders(plan,[bom]));
+ assert.equal(reconcileKob(data,ledger),2);
+ const rows=shortageReport(data,null,null).allRows;
+ assert.deepEqual(rows.map(r=>r.sapConsumed),[2,1,0,1,0]);
+ assert.equal(rows[0].completionSource,'KOB1');
+ assert.equal(zeroOrders(parseSapPlan([{...z[0],'Actual input of raw material':-1},z[1]],''),[bom]).size,0);
+});
