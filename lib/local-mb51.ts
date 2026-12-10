@@ -46,7 +46,7 @@ export function localMovements(sheets:string[],read:(sheet:string)=>unknown[][])
 
 export function localDataset(base:Dataset,movements:Row[],filename:string):Dataset{
  const rows=base.registeredBomRows||base.rows;
- const result=joinExcelMB51(rows,base.ops||[],movements);
+ const result=joinExcelMB51(rows,base.ops||[],movements,true);
  const covered=Object.values(result.mb51OrderCoverage).filter(n=>n>0).length;
  if(!covered)throw Error('Nenhum movimento 261/262 de BR02 para as OPs desta BOM. Confira o arquivo e a BOM selecionada.');
  const source='MB51 local · '+filename+' · '+covered+'/'+result.ops.length+' OPs com movimentos · '+result.matched+' lançamentos válidos · '+result.duplicates+' duplicatas · '+result.ignored+' ignorados';

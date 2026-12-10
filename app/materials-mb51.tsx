@@ -28,10 +28,10 @@ function MigoDocuments({evidence}:{evidence:MovementEvidence|undefined}){
 
 export default function MaterialsMb51({rows,data,page,onPageChange}:{rows:Row[];data:Dataset;page:number;onPageChange:(page:number)=>void}){
  const pages=Math.max(1,Math.ceil(rows.length/25)),current=Math.min(page,pages-1);
- const hasZppActual=!!data.sapPlanning?.actualInputPairs;
+ const hasZppActual=false;
  return <section className="mb51-materials" aria-label="Todos os materiais, OPs e MIGOs">
   <p className="mb51-materials-note">Todos os materiais da BOM, independentemente da situação, e os materiais fora da BOM encontrados nas suas OPs. Os documentos MIGO vêm da MB51: consumo 261 menos estorno 262. O usuário SAP é o responsável pelo lançamento registrado na MB51. {hasZppActual&&'Confira a fonte do consumo usado em cada linha. A KOB1 complementa OPs zeradas na ZPP009 quando o material não aparece na MB51.'}</p>
-  <TableViewport className="mb51-materials-scroll" label="Materiais, OPs e MIGOs da MB51"><table><thead><tr><th>OP</th><th>Material / descrição</th><th>Classe</th><th>UMB</th><th className="num">{data.sapPlanning?'Previsto SAP · ZPP009':'Previsto BOM'}</th><th className="num">Saídas 261</th><th className="num">Estornos 262</th><th className="num">Líquido MB51</th>{hasZppActual&&<th className="num">Consumo usado · fonte</th>}<th className="num">Diferença BOM × SAP</th><th>Pagamento MB51</th><th>Usuário SAP</th><th>MIGOs da MB51</th></tr></thead><tbody>
+  <TableViewport className="mb51-materials-scroll" label="Materiais, OPs e MIGOs da MB51"><table><thead><tr><th>OP</th><th>Material / descrição</th><th>Classe</th><th>UMB</th><th className="num">{'Previsto BOM'}</th><th className="num">Saídas 261</th><th className="num">Estornos 262</th><th className="num">Líquido MB51</th>{hasZppActual&&<th className="num">Consumo usado · fonte</th>}<th className="num">Diferença BOM × SAP</th><th>Pagamento MB51</th><th>Usuário SAP</th><th>MIGOs da MB51</th></tr></thead><tbody>
    {rows.slice(current*25,current*25+25).map(row=>{
     const evidence=data.mb51Evidence?.[movementKey(row.material,row.op)];
     const state=row.mb51Only?'outside':row.completion==='complete'?'complete':row.completion==='review'?'review':'pending';

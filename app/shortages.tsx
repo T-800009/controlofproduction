@@ -37,7 +37,7 @@ const EMPTY_REPORT=shortageReport({id:'',name:'',revision:'',source:'',rows:[],o
 const fmt=(v:number|null|undefined)=>v===null||v===undefined?'—':v.toLocaleString('pt-BR',{maximumFractionDigits:3});
 const count=(v:number)=>v.toLocaleString('pt-BR');
 const pct=(value:number,total:number)=>total?Math.max(0,Math.min(100,value/total*100)):0;
-const stockLabelsFor=(depot:string):Record<string,string>=>({covered_7000:`Tem no ${depot} · falta apontar`,transfer_2000:'Transferir do 2000',short_both:'Sem saldo suficiente nos dois',check_stock:'Conferir saldos',kit:'KIT · fora do pedido ao 2000',ok_marked:'OK · não pede ao 2000'});
+const stockLabelsFor=(depot:string):Record<string,string>=>({covered_7000:`Tem no ${depot} · falta apontar`,transfer_2000:'Transferir do 2000',short_both:'Sem saldo suficiente nos dois',check_stock:'Conferir saldos'});
 async function checksRequest(url:string,method:'GET'|'POST',body?:unknown):Promise<any>{const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15_000)});const payload:any=await r.json().catch(()=>({}));if(!r.ok)throw responseError(r,payload,'Não foi possível salvar as marcações.');return payload;}
 
 function StockProof({row:r}:{row:Row}){
@@ -270,7 +270,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   const orphan=Object.keys(manualChecks).filter(key=>manualChecks[key]&&!seen.has(key)).length;
   return {automatic,confirmed,manualConfirmed,pending,review,orphan,discrepancies};
  },[baseReport,manualChecks,opStatus.states]);
- const auditReady=sourceReady&&!syncing&&!busy&&checksReady&&!checksSaving&&!checksError&&!opStatus.loading&&!opStatus.error&&!opStatus.saving;
+ const auditReady=sourceReady&&!syncing;
 
  const showMaterialsIndex=sourceReady&&view!=='chart'&&view!=='warehouse';
  const materialRows=useMemo(()=>showMaterialsIndex?mb51MaterialRows(data,report.allRows,report.removedParts.map(part=>part.material)):[],[showMaterialsIndex,data,report]);
@@ -298,7 +298,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
    scrap:report.scrapRows.filter(matches)
   };
  },[report,materialRows,op,cls,deferredSearch]);
- const stockCounts=useMemo(()=>Object.fromEntries(Object.keys(stockLabels).map(key=>[key,filteredSets.missing.filter(row=>row.stockSituation===key).length])),[filteredSets.missing]);
+ const stockCounts=useMemo(()=>Object.fromEntries(Object.keys(stockLabels).map(key=>[key,filteredSets.missing.filter(row=>row.stockSituation===key).length])),[filteredSets.missing,depot]);
  const visibleMissing=filteredSets.missing;
  const fromWarehouse=visibleMissing.filter(r=>!r.okMark&&!r.kit&&r.transferable2000>0);
  const noWarehouse=visibleMissing.filter(r=>!r.okMark&&!r.kit&&r.uncoveredBoth>0&&r.transferable2000===0);
@@ -387,8 +387,8 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
    [depot,stocks[0]?.source||'Não disponível',stocks[0]?.updatedAt||'Sem data'],
    ['2000',stocks[1]?.source||'Não disponível',stocks[1]?.updatedAt||'Sem data'],
    ['1500',stocks[2]?.source||'Não disponível',stocks[2]?.updatedAt||'Sem data'],
-   ['SCRAP',data.scrapSource||'Não configurada',data.scrap?.length||0],
-   ['Combinações para conferência',report.unknown],['Diagnósticos SCRAP/duplicidade',report.scrapRows.length],['Visão',view]
+   
+   ['Combinações para conferência',report.unknown],['Visão',view]
   ]);
   x.utils.book_append_sheet(book,info,'Criterios');
   const filename=view==='materials'?'Materiais-OPs-MIGOs.xlsx':view==='overview'?'Resumo-BOM-SAP.xlsx':view==='missing'?'Pendencias-OP.xlsx':view==='complete'?'Concluidos-OP.xlsx':view==='scrap'?'Scrap-Duplicidades.xlsx':'Conferir-MB51.xlsx';
@@ -398,7 +398,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
  if(view==='warehouse')return <section className="shortages panel warehouse-screen">
   <div className="panel-head"><div><h2>Resumo Warehouse</h2><p>{data.name} · {data.revision} · todas as ordens desta BOM</p></div><button disabled={busy||!sourceReady} onClick={refresh}>{busy?'Consultando…':'Atualizar depósitos'}</button></div>
   {(error||checksError)&&<div className="notice" role="alert">{[error,checksError].filter(Boolean).join(' ')}</div>}
-  {!sourceReady?<div className="empty source-wait" role="status"><h3>{syncing?'Conferindo a MB51 atual…':'Atualize as fontes para montar o resumo'}</h3><p>Clique em Atualizar dados no topo. O resumo usa MB51, SCRAP, os saldos e as marcações do administrador.</p></div>:<Warehouse key={data.id} rows={report.allRows} data={data} stocks={stocks} statuses={opStatus.states} checks={manualChecks} ready={!busy&&!opStatus.loading&&!opStatus.error&&checksReady&&!checksSaving&&!checksError} onSelect={selectChartOrder}/>}
+  {!sourceReady?<div className="empty source-wait" role="status"><h3>{syncing?'Conferindo a MB51 atual…':'Atualize as fontes para montar o resumo'}</h3><p>Clique em Atualizar dados no topo. O resumo usa a MB51, os saldos e as marcações do administrador.</p></div>:<Warehouse key={data.id} rows={report.allRows} data={data} stocks={stocks} statuses={opStatus.states} checks={manualChecks} ready={!busy&&!opStatus.loading&&!opStatus.error&&checksReady&&!checksSaving&&!checksError} onSelect={selectChartOrder}/>}
  </section>;
 
  const tabLabel=view==='materials'?'Todos os materiais / MIGOs':view==='chart'?'Gráfico por OP':view==='overview'?'Visão geral':view==='missing'?'Diferenças BOM × SAP':view==='complete'?'Atendidos no SAP':view==='scrap'?'SCRAP / duplicidades':'Conferir dados';

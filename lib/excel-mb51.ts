@@ -6,7 +6,7 @@ const round=(value:number)=>Math.round(value*1e9)/1e9;
 /** SAP Material + Ordem is authoritative; NEW COD is only a fallback.
  * Header accessors are compiled once instead of normalizing every cell name
  * for every movement. Consumption is 261 minus 262, independent of depot. */
-export function joinExcelMB51(bom:Row[],ops:string[],movements:Row[]){
+export function joinExcelMB51(bom:Row[],ops:string[],movements:Row[],exactOrder=false){
  if(!ops.length)throw Error('Cadastre as OPs deste modelo na BOM do site.');
  if(!movements.length)throw Error('MB51 vazia: não é possível confirmar o consumo.');
  const headers=Object.keys(movements[0]),normalized=headers.map(normalize);
@@ -34,7 +34,7 @@ export function joinExcelMB51(bom:Row[],ops:string[],movements:Row[]){
  const allowed=new Set(ops.map(orderKey));
  const resolveOrder=(value:unknown)=>{
   const exact=orderKey(value);if(allowed.has(exact))return exact;
-  if(/^\d{1,6}$/.test(exact)){const candidates=[...allowed].filter(op=>op.endsWith(exact));if(candidates.length===1)return candidates[0];}
+  if(!exactOrder&&/^\d{1,6}$/.test(exact)){const candidates=[...allowed].filter(op=>op.endsWith(exact));if(candidates.length===1)return candidates[0];}
   return null;
  };
  const bomUnits=new Map<string,Set<string>>();
@@ -56,7 +56,7 @@ export function joinExcelMB51(bom:Row[],ops:string[],movements:Row[]){
   if(rawOrder&&rawMaterial){
    op=resolveOrder(rawOrder);if(!op){ignored++;continue;}
    if(hasFormulaKey&&formula&&formula!==material+op&&formula!==op+material)formulaFallbacks++;
-  }else if(!rawOrder&&!rawMaterial&&formula){const pair=resolveFormula(formula);if(pair){material=pair.material;op=pair.op;}}
+  }else if(!exactOrder&&!rawOrder&&!rawMaterial&&formula){const pair=resolveFormula(formula);if(pair){material=pair.material;op=pair.op;}}
   if(!material||!op){ignored++;continue;}
   const center=text(centerValue(row));if(center&&sapKey(center)!=='br02'){ignored++;continue;}
   const type=text(typeValue(row)).replace(/\.0+$/,'');
