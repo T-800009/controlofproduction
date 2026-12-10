@@ -61,12 +61,14 @@ test("BOM 1587 não usa blocos fixos quando as datas não coincidem", () => {
   const rows = [at(1235, "2026-11-17", "BC12LE", "DWB1587"), at(1236, "2026-11-18", "BC12LE", "DWB1301"), at(1261, "2026-11-17", "BC12LE", "DWB1587"), at(1262, "2026-11-17", "BC12LE", "DWB1587")];
   const coois = ops.map(op => ({ ...datedOrder(op, "2026-11-18", "BC12S01"), "Versão de produção": "1587" }));
   const report = bomVinReport({ name: "BC12S01", revision: "1587", ops }, rows, coois);
-  assert.deepEqual(report.rows.map(row => row.chassis?.seq), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(report.rows.filter(row => row.op).map(row => row.chassis?.seq), [undefined, undefined, undefined, undefined]);
+  assert.equal(report.chassisWithoutOp, 3);
   const shifted = bomVinReport({ name: "BC12S01", revision: "1587", ops }, rows.filter(row => row.seq !== 1261), coois);
-  assert.deepEqual(shifted.rows.map(row => row.chassis?.seq), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(shifted.rows.filter(row => row.op).map(row => row.chassis?.seq), [undefined, undefined, undefined, undefined]);
+  assert.equal(shifted.chassisWithoutOp, 2);
 });
 
-test("BC12 cruza as seis OPs antigas no lote 1447 e as treze atuais no 1587", () => {
+test("BC12 mantém os seis vínculos históricos e os treze chassis avulsos em linhas separadas", () => {
   const oldOps=Array.from({length:6},(_,i)=>String(19000003601+i));
   const nextOps=Array.from({length:15},(_,i)=>String(19000004031+i));
   const ops=[...oldOps,...nextOps];
@@ -75,7 +77,8 @@ test("BC12 cruza as seis OPs antigas no lote 1447 e as treze atuais no 1587", ()
   const coois=[...oldOps.map((op,i)=>datedOrder(op,i<3?"2026-10-29":"2026-10-30","BC12S01")),...nextOps.map((op,i)=>datedOrder(op,i<3?"2026-11-09":i<6?"2026-11-11":i<9?"2026-11-12":i<12?"2026-11-13":"2026-11-16","BC12S01"))];
   const report=bomVinReport({name:"BC12S02",revision:"1587",ops},[...oldRows,...rows].reverse(),coois);
   assert.equal(report.paired,6); assert.equal(report.chassis,13); assert.equal(report.opsWithoutChassis,15); assert.equal(report.chassisWithoutOp,13);
-  assert.deepEqual(report.rows.filter(row=>row.chassis).map(row=>row.chassis?.seq),Array.from({length:6},(_,i)=>1202+i));
+  assert.deepEqual(report.rows.filter(row=>row.op && row.chassis).map(row=>row.chassis?.seq),Array.from({length:6},(_,i)=>1202+i));
+  assert.deepEqual(report.rows.filter(row=>!row.op).map(row=>row.chassis?.seq),rows.map(row=>row.seq));
   assert.equal(report.rows[0].lotMismatch,true); assert.equal(report.rows[6].lotMismatch,false);
   assert.equal(report.rows[18].linkBasis,undefined); assert.equal(report.rows[18].chassis,null);
   const sheet=bomVinSheet(report,{bomLabel:"BC12",control:"Riese.xlsx"});
@@ -259,4 +262,37 @@ test("confirmação manual documentada permite reprogramação sem alterar datas
  const rows=[{...at(1236,"2026-12-03","BC10LE","DWB1301"),line:"2",sapOp:ops[0],manualLink:{reason:"Conferido no SAP",confirmedAt:"2026-12-09T12:00:00Z"}}];
  const report=bomVinReport(bom,rows,[datedOrder(ops[0],"2026-12-02","BC10S01"),datedOrder(ops[1],"2026-12-03","BC10S01")]);
  assert.equal(report.paired,1);assert.equal(report.rows[0].opDate,"2026-12-02");assert.equal(report.rows[0].chassis?.exit,"2026-12-03");assert.match(vinLinkBasis(report.rows[0]),/Vínculo manual confirmado/);assert.equal(report.rows[1].chassis,null);
+});
+
+test("COOIS com histórico sem versão usa a data da versão completa sem depender da ordem", () => {
+  const op = "19000091234";
+  const bom = {name:"BC12S01",revision:"BOM 1587",ops:[op]};
+  const old = datedOrder(op,"2026-11-03","BC12S01");
+  const current = {...datedOrder(op,"2026-11-04","BC12S01"),"Versão de produção":1587};
+  const rows = [at(10,"2026-11-04","BC12LE","DWB1587")];
+  for (const source of [[old,current],[current,old]]) {
+    const report = bomVinReport(bom,rows,source);
+    assert.equal(report.paired,1);
+    assert.equal(report.rows[0].opDate,"2026-11-04");
+    assert.equal(report.rows[0].orderVersion,1587);
+  }
+  for (const extra of [
+    {...old,"Versão de produção":1587}, {...old,"Versão de produção":1588},
+    {...old,"Texto breve material":"BC10LE"}, {...old,"Quantidade da ordem":2},
+  ]) assert.equal(bomVinReport(bom,rows,[current,extra]).paired,0);
+});
+
+test("versão diferente não disputa VIN e o diagnóstico conta só OPs e chassis livres", () => {
+  const ops=["19000091001","19000091002","19000091003","19000091004"];
+  const date="2026-11-03";
+  const rows=[at(1,date),{...at(2,date),sapOp:ops[0]}];
+  const source=ops.map((op,i)=>({...datedOrder(op,date),"Versão de produção":i===3?1400:1363}));
+  const report=bomVinReport({name:"BC22S02",revision:"1363",ops},rows,source);
+  assert.equal(report.otherVersions,1);
+  assert.equal(report.paired,1);
+  assert.deepEqual(report.rows[1].dayCounts,{orders:2,chassis:1});
+  assert.equal(report.rows[2].review,"ambiguous-date");
+  assert.equal(report.rows[3].review,"bom-version");
+  assert.equal(report.rows[3].orderVersion,1400);
+  assert.equal(report.chassisWithoutOp,1);
 });

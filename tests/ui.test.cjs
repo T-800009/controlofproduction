@@ -4000,3 +4000,30 @@ test('Atualizar saldos: escolhe o depósito na central e volta ao saldo gravado'
 });
 
 
+
+test('BOM × VIN: o histórico sem versão não esconde o vínculo e outras versões ficam acessíveis', async t=>{
+ const ops=['19000096001','19000096002','19000096003','19000096004'];
+ const meta={...bom,id:'consumo:vin-review',name:'BC12S01',revision:'BOM 1587',ops};
+ const rows=[1,2].map(i=>[i,'TESTE000000000'+i,'BC12LE','DWB1587','1','2026-11-01','2026-11-0'+(i+1)]);
+ const source=ops.map((op,i)=>[op,'BC12S01',i===0?'2026-11-02':'2026-11-03',i===3?1588:1587]);
+ const ui=await mount(t,{url:'https://portal.test/?modulo=vin&bom=consumo%3Avin-review',respond(url){
+  if(url.pathname==='/api/data')return Response.json(url.searchParams.get('id')?meta:[meta]);
+  if(url.pathname==='/api/chassis')return Response.json({canImport:false,control:{fileName:'Teste.xlsx',importedAt:'2026-11-12T17:09:00Z',total:2,rows}});
+  if(url.pathname==='/api/coois')return gviz(['Ordem','Texto breve material','Data de conclusão base','Versão de produção'],[[ops[0],'BC12S01','2026-11-01',''],...source]);
+  return apiResponse(url);
+ }});
+ const table=()=>ui.container.querySelector('.bom-vin-table tbody')?.textContent;
+ await ui.settle(()=>table()?.includes(ops[0]));
+ assert.deepEqual([...ui.container.querySelectorAll('.bom-vin-totals strong')].map(el=>el.textContent),['3','1','1','0','2']);
+ assert.ok(!table().includes(ops[3]));
+ await ui.click('.vin-review-tools button','Outras versões 1');
+ assert.match(table(),/1588/);
+ assert.ok(!table().includes(ops[0]));
+ await ui.click('.vin-review-tools button','Conferir por dia 2');
+ assert.match(table(),/2 OPs · 1 chassis livres/);
+ assert.ok(!table().includes(ops[3]));
+ assert.equal(ui.container.querySelector('.vin-inspect'),null);
+ await ui.click('.bom-vin-filters button','Todas as colunas');
+ assert.equal(ui.container.querySelector('.vin-compact'),null);
+ ui.assertHealthy();
+});

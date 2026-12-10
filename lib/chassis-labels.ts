@@ -14,7 +14,7 @@ export const LABEL_FORMATS: { value: LabelFormat; label: string }[] = [
   { value: "label-150x100", label: "Etiqueta 150 × 100 mm" },
 ];
 export const validLabelVin = validBarcodeVin;
-export const canLabelChassis = (row: VinRow) => !row.review && validLabelVin(row.chassis?.vin || "");
+export { canLabelChassis } from "./vin-validation.ts";
 export const CHASSIS_LABEL_HEIGHT=505;
 export const validChassisPartNumber = (value: string) => /^\d{8}-\d{2}$/.test(value);
 

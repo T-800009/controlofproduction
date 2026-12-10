@@ -32,7 +32,8 @@ export function productionDate(value: unknown): string {
 }
 type Order = { op: string; model: string; date: string; start: string; family: string };
 export type ChassisDateLink = { chassis: ChassisRow; opDate: string; basis: "date" | "sequence"; daysApart: number | null };
-export type ChassisDateResult = { links: Map<string, ChassisDateLink>; dates: Map<string, string>; conflicts: Set<string> };
+export type DayCounts = { orders: number; chassis: number };
+export type ChassisDateResult = { dayCounts: Map<string, DayCounts>; links: Map<string, ChassisDateLink>; dates: Map<string, string>; conflicts: Set<string> };
 
 /** Uma linha por OP completa; datas/modelos conflitantes nunca escolhem uma cópia. */
 function datedOrders(rows: Row[]) {
@@ -62,6 +63,18 @@ export function pairChassisByDate(control: ChassisRow[], coois: Row[], scope: { 
   const links = new Map<string, ChassisDateLink>(), dates = new Map(orders.map(row => [row.op, row.date]));
   const duplicatedVins = new Set<string>(), seen = new Set<string>();
   for (const row of control) { if (seen.has(row.vin)) duplicatedVins.add(row.vin); seen.add(row.vin); }
+  // Indexar a saída uma vez, mesmo quando a BOM contém centenas de ordens.
+  const dayCounts = new Map<string, DayCounts>();
+  const exits = new Map<string, ChassisRow[]>();
+  for (const row of control) {
+    if (row.sapOp || duplicatedVins.has(row.vin) || (scope.sameLot && row.lot !== scope.lot)) continue;
+    const date = productionDate(row.exit);
+    if (!date) continue;
+    const key = JSON.stringify([chassisFamily(row.model), date]);
+    const bucket = exits.get(key) ?? [];
+    bucket.push(row);
+    exits.set(key, bucket);
+  }
   // Cada dia é independente: não preencher buracos com VINs de outro dia.
   // Se sobram OPs ou chassis, não é possível saber qual posição faltou.
   const buckets = new Map<string, Order[]>();
@@ -70,12 +83,11 @@ export function pairChassisByDate(control: ChassisRow[], coois: Row[], scope: { 
     const key = JSON.stringify([op.family, op.date]);
     (buckets.get(key) || buckets.set(key, []).get(key)!).push(op);
   }
-  for (const group of buckets.values()) {
-    const { family, date } = group[0];
-    const chassis = control.filter(row => !row.sapOp && !duplicatedVins.has(row.vin) &&
-      chassisFamily(row.model) === family && productionDate(row.exit) === date &&
-      (!scope.sameLot || !scope.lot || row.lot === scope.lot))
-      .sort((a,b)=>a.seq-b.seq || a.vin.localeCompare(b.vin));
+  for (const [key, group] of buckets) {
+    const { date } = group[0];
+    const chassis = (exits.get(key) ?? []).sort((a,b)=>a.seq-b.seq || a.vin.localeCompare(b.vin));
+    const counts = { orders: group.length, chassis: chassis.length };
+    for (const op of group) dayCounts.set(op.op, counts);
     // Uma fila só; múltiplas linhas ou lotes no mesmo dia são ambíguos.
     if (chassis.length !== group.length ||
         new Set(chassis.map(row=>row.line)).size !== 1 ||
@@ -84,5 +96,5 @@ export function pairChassisByDate(control: ChassisRow[], coois: Row[], scope: { 
     if (!group.every((op,i)=>compatibleChassisModel(op.model,chassis[i].model ? chassisModelCode(chassis[i].model) : ""))) continue;
     for (const [i,op] of group.entries()) links.set(op.op,{chassis:chassis[i],opDate:date,basis:"date",daysApart:0});
   }
-  return { links, dates, conflicts };
+  return { links, dates, conflicts, dayCounts };
 }

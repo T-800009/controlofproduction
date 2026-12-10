@@ -62,7 +62,7 @@ export const text: Record<string, string> = {
   "Entregas:": "Deliveries:",
   "Sem período confirmado": "No confirmed period",
   "Saldo 7000:": "7000 stock:",
-  "Aguardando atualização": "Awaiting refresh",
+  "Aguardando atualização": "Waiting for an update",
   "Projetos:": "Projects:",
   "lançamentos têm comprovação incompleta. Os materiais envolvidos não recebem conclusão de excesso de entrega.": "postings have incomplete evidence. No excess delivery conclusion is made for the affected materials.",
   "lançamentos de outros centros ficaram fora da conferência BR02.": "postings from other plants were excluded from the BR02 check.",

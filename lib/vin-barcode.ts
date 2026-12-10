@@ -1,7 +1,8 @@
 import JsBarcode from 'jsbarcode';
 
 export const VIN_BARCODE_BOX={x:51,y:254,width:676,height:76,paddingY:8};
-export const validBarcodeVin=(value:string)=>/^[A-HJ-NPR-Z0-9]{17}$/.test(value);
+import { validBarcodeVin } from "./vin-validation.ts";
+export { validBarcodeVin };
 
 /** Code 128 contains only the 17 VIN characters. One module map serves SVG and
  * PDF, with ten white modules on each side for the scanner's quiet zones. */

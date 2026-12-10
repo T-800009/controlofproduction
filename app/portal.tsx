@@ -83,6 +83,13 @@ export default function Portal(){
  const isAdmin=role==='admin';
  const canUpdateSap=isAdmin&&session?.via==='password';
  const currentScreen=module==='saldos'?depot:module==='consumo'?(view==='chart'?'grafico':view==='warehouse'?'warehouse':'consumo'):module;
+ const previousScreen=useRef(currentScreen);
+ useEffect(()=>{
+  if(previousScreen.current===currentScreen)return;
+  previousScreen.current=currentScreen;
+  const main=document.getElementById("production-main");
+  if(main && main.getBoundingClientRect().top<0)main.scrollIntoView?.({block:"start"});
+ },[currentScreen]);
  const [anaOrder,setAnaOrder]=useState(''),[reportOrder,setReportOrder]=useState('');
  const assistantOrder=module==='ana'?anaOrder:module==='consumo'?(view==='overview'?op:reportOrder):'';
  const [sapDepot,setSapDepot]=useState('');
@@ -291,10 +298,11 @@ export default function Portal(){
  const flattened=rows.map(r=>module==='consumo'?{Material:r.material,'Texto breve material':r.description,CLASSIFICAÇÃO:r.classification,'Qtd.necessária':r.required,UMB:r.unit,...r.consumption}:{Material:r.material,'Texto breve material':r.description,Centro:r.center,Depósito:r.depot,UMB:r.unit,'Utilização livre':r.quantity,'Val.utiliz.livre':r.value});const csv=x.utils.sheet_to_csv(x.utils.json_to_sheet(flattened),{FS:';'});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download=`${kind}-${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
  useEffect(()=>{const ctx=(document as any).modelContext;if(!ctx?.registerTool)return;const controller=new AbortController();Promise.resolve(ctx.registerTool({name:'navigate_production_module',description:'Abre o gráfico por OP, BOM × OP, Warehouse, saldo 7000 × projetos (devolução ao 2000), conferência da Ana, depósitos 7000 (BC12), 7001 (BC10 / BC22), 2000, 1500, Scrap Forms (baixa de centro de custo) e o dossiê de transferências cobradas do Warehouse.',inputSchema:{type:'object',properties:{module:{type:'string',enum:['grafico','consumo','warehouse','projetos','ana',...STOCK_MODULES.map(stock=>stock.id),'baixas','dossie','vin']}},required:['module'],additionalProperties:false},annotations:{readOnlyHint:true},execute:async(input:any)=>{if(!['grafico','consumo','warehouse','projetos','ana',...STOCK_MODULES.map(stock=>stock.id),'baixas','dossie','vin'].includes(input.module))throw Error('Módulo inválido');navigate(input.module);return {module:input.module};}},{signal:controller.signal})).catch(()=>{});return()=>controller.abort();},[]);
  const title=module==='atualizar-saldos'?'Atualizar saldos':module==='consumo'?(view==='chart'?'GRÁFICO POR OP':view==='warehouse'?'RESUMO WAREHOUSE':'BOM × OP'):module==='ana'?'CHECK BOMS':module==='projetos'?'SALDO 7000 / 7001 × PROJETOS':module==='baixas'?'SCRAP FORM':module==='dossie'?'DOSSIÊ WAREHOUSE':module==='vin'?'BOM × VIN':stock?.name.toUpperCase()||'ESTOQUE';
- return <div className={`shell${module==='ana'?' ana-mode':''}${module==='projetos'?' projects-mode':''}${module==='dossie'?' dossie-mode':''}${module==='vin'?' vin-mode':''}${module==='consumo'&&view==='chart'?' graph-mode':''}`}>
+ return <div data-module={currentScreen} className={`shell production-shell${module==='ana'?' ana-mode':''}${module==='projetos'?' projects-mode':''}${module==='dossie'?' dossie-mode':''}${module==='vin'?' vin-mode':''}${module==='consumo'&&view==='chart'?' graph-mode':''}`}>
   <Toaster/>
   <UpdateBanner/>
   <ProductionNavigation value={currentScreen} onNavigate={navigate} canUpdateSap={canUpdateSap} brand={<div className="brand"><WbydMark/><strong>WBYD<span>CONTROLE DE PRODUÇÃO</span></strong></div>} tools={<div className="header-right">
+   <PcpAssistant screen={isPcpScreen(currentScreen)?currentScreen:'consumo'} selectedOp={assistantOrder} canOpenSap={canUpdateSap} onNavigate={navigate}/>
    <span className="plant">BR02</span><LanguageToggle/><ThemeToggle/>
    <span className={`role-badge role-${role||'viewer'}`} title={role==='viewer'||!role?'Consulta: pode ver tudo, sem alterar':role==='analyst'?'Analista: esclarecimentos e formulários':'Administrador: pode alterar'}>{role==='admin'?'ADM':role==='analyst'?'ANALISTA':'CONSULTA'}</span>
    {isAdmin&&session?.via==='password'&&<button type="button" className="header-button" onClick={()=>setModal('access')}><ShieldCheck size={14}/>Acesso</button>}
@@ -307,13 +315,12 @@ export default function Portal(){
    <Eye size={15} aria-hidden="true"/><span><b>Modo consulta.</b> Você vê tudo, mas não altera nada.</span>
    {!session.adminConfigured&&<span className="readonly-muted">A senha de ADM ainda não foi cadastrada no Cloudflare (Secret PORTAL_PASSWORD, mínimo de 12 caracteres).</span>}
   </div>}
-  <main id="production-main" tabIndex={-1}>
+  <main id="production-main" aria-label={title} tabIndex={-1}>
   <div className="heading"><div><p className="eyebrow">{module==='atualizar-saldos'?'SAP / CENTRAL DE CONSULTAS':module==='consumo'?'01 / CONTROLE DE CONSUMO':module==='ana'?'05 / CONFERÊNCIA SAP':module==='projetos'?'07 / DEVOLUÇÃO AO 2000':module==='baixas'?'06 / SCRAP E BAIXA DE CENTRO DE CUSTO':module==='dossie'?'08 / COBRANÇA AO WAREHOUSE':module==='vin'?'08 / OP × CHASSI':stock?.section||'ESTOQUE'}</p><h1>{title}</h1><p className="subtitle">{module==='atualizar-saldos'?'Consulte o SAP e acompanhe a atualização dos relatórios de produção.':module==='consumo'?'Acompanhe o consumo e confira as pendências por ordem de produção.':module==='ana'?'Compare o previsto na ZPP009 com o consumo da KOB1, uma OP de cada vez.':module==='projetos'?'Controle as devoluções ao Warehouse por projeto e OP, com conferência física, regularização sistêmica e divergências em apuração.':module==='baixas'?'Preencha o Formulário de SCRAP A-B e o FO.FI.C.007 (baixa em centro de custo), gere o PDF para assinatura digital e guarde o PDF final quando todos assinarem.':module==='dossie'?'Monte o dossiê das transferências feitas sem justificativa, com a prova da MB51, cobre o Warehouse com prazo e acompanhe até a devolução.':module==='vin'?'Cada OP da BOM com o chassi (VIN) do controle de produção e as datas de entrada e saída da linha.':'Disponibilidade de materiais e valor do estoque.'}</p></div>{module==='saldos'&&isAdmin&&<div className="actions">{canUpdateSap&&<button type="button" className="primary stock-updater-open" onClick={()=>{setSapDepot(depot);navigate('atualizar-saldos');}}><RefreshCw size={17}/>Atualizar saldos</button>}<button className="primary" disabled={busy||loading} onClick={()=>startImport()}><Upload size={16}/>Importar Excel</button></div>}</div>
   {modelsError&&(module==='ana'||module==='vin'||module==='consumo'&&!error)&&<div className="notice danger production-bom-error" role="alert">
    <div><strong>Não foi possível carregar as BOMs.</strong> <span>{modelsError}</span></div>
    <button type="button" onClick={retryModels}>Tentar novamente</button>
   </div>}
- <PcpAssistant screen={isPcpScreen(currentScreen)?currentScreen:'consumo'} selectedOp={assistantOrder} canOpenSap={canUpdateSap} onNavigate={navigate}/>
  {error&&module!=='ana'&&module!=='projetos'&&module!=='baixas'&&module!=='dossie'&&module!=='vin'&&module!=='atualizar-saldos'&&<div role="alert" className="notice danger">{error}<button onClick={()=>{if(!graph||panelData)void load();retryModels();}}>Tentar novamente</button><PcpHelpButton guide="atualizacao"/></div>}
  {module==='consumo'&&opStatus.error&&<div role="alert" className="notice danger">Status das OPs: {opStatus.error}<button onClick={opStatus.retry}>Tentar status novamente</button></div>}
  <input ref={fileInput} type="file" hidden accept=".xlsx,.xls,.csv" onChange={e=>e.target.files?.[0]&&openFile(e.target.files[0])}/>

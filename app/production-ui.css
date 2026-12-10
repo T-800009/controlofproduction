@@ -547,3 +547,115 @@ html:has(.production-shell) *::-webkit-scrollbar-button { display: none; width: 
   .classic-topbar .brand { margin-right: auto; }
   .classic-topbar-tools { margin-left: 0; width: 100%; flex-wrap: wrap; }
 }
+
+/* A navegação por área usa o topo. O menu vertical fica no diálogo de telas pequenas. */
+html:has(.production-shell) { --production-sidebar-width: 0px; scroll-padding-top: 116px; }
+.shell.production-shell { --topbar-height: 106px; --gutter: clamp(16px, 2.2vw, 38px); }
+.production-shell > main { margin: 0 auto; width: 100%; max-width: 2048px; padding: 20px var(--gutter) 0; min-width: 0; }
+.production-shell .topbar.classic-topbar {
+  display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 18px; align-items: center;
+  min-height: 0; margin: 0; padding: 10px var(--gutter) 7px; background: var(--w-surface) !important;
+  border-bottom: 1px solid var(--w-border); box-shadow: 0 2px 8px rgb(12 26 52 / .035);
+}
+.production-shell .classic-topbar .brand { grid-area: 1/1; gap: 10px; margin: 0; }
+.production-shell .brand-icon.wbyd-mark, .production-mobile-nav .brand-icon.wbyd-mark {
+  display: grid; place-items: center; background: #192f54; color: white; width: 35px; height: 35px; border-radius: 10px; padding: 5px;
+}
+.production-shell .brand strong span { font-size: .625rem; letter-spacing: 1.15px; }
+.production-shell .classic-topbar-tools { grid-area: 1/2; margin: 0; width: auto; justify-content: end; gap: 8px; flex-wrap: nowrap; }
+.production-shell .classic-topbar .header-right { gap: 8px; }
+.production-shell .classic-topbar .text-size-button { min-width: 38px; font-size: 15px; font-weight: 680; padding: 0 8px; }
+.production-shell .text-size-button[aria-pressed=true] { color: var(--w-brand-text); border-color: var(--w-brand); background: var(--w-pressed); }
+.production-shell .classic-topbar .pcp-assistant-launcher {
+  position: static; display: inline-flex; gap: 6px; height: 36px; min-height: 36px; padding: 0 10px;
+  font-size: .8125rem; font-weight: 600; border-radius: 7px; box-shadow: none; color: var(--w-brand-text);
+  border-color: transparent; background: var(--w-pressed); white-space: nowrap;
+}
+.production-shell .classic-topbar .pcp-assistant-launcher svg { width: 17px; height: 17px; }
+.production-shell .classic-topbar .plant { border: none; color: var(--w-text-2); background: none; font-size: 12px; }
+.production-shell .classic-topbar > [data-slot=tabs] { grid-area: 2/1/3/-1; width: 100%; min-width: 0; }
+.production-shell .classic-topbar .main-nav.production-main-nav {
+  display: flex !important; flex-direction: row !important; align-items: center !important; gap: 3px !important;
+  height: auto !important; padding: 2px 0 !important; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin;
+}
+.production-shell .classic-topbar .main-nav.production-main-nav button {
+  flex: 1 0 auto; min-width: max-content; width: auto; justify-content: center !important;
+  color: var(--w-text-2) !important; height: 39px !important; min-height: 39px; font-size: .78rem !important;
+  padding: 0 clamp(7px,.7vw,14px) !important; border-radius: 7px !important; letter-spacing: .01em !important; gap: 7px !important;
+}
+.production-shell .classic-topbar .production-main-nav button svg { height: 16px; width: 16px; color: currentColor; }
+.production-shell .classic-topbar .main-nav.production-main-nav button:hover { background: var(--w-surface-2) !important; color: var(--w-text) !important; }
+.production-shell .classic-topbar .main-nav.production-main-nav button[data-state=active] {
+  background: var(--w-pressed) !important; color: var(--w-brand-text) !important; box-shadow: inset 0 -3px var(--w-brand) !important;
+}
+.production-shell .classic-topbar .production-main-nav button[data-group="Depósitos"] { font-variant-numeric: tabular-nums; background: var(--w-surface-2) !important; }
+.production-shell .classic-topbar .production-main-nav button:focus-visible { outline-offset: -3px !important; }
+.production-shell .heading { padding: 0 0 16px; align-items: center; }
+.production-shell > main > .heading .eyebrow, .production-shell > main > .heading .subtitle { display: none; }
+.production-shell > main > .heading h1 { font-size: clamp(1.32rem,1.7vw,1.65rem) !important; line-height: 1.25; margin: 0; letter-spacing: -.035em !important; }
+.production-shell > main :is(.context-bar,.panel,.overview-panel,.stat,.ana-review-orders,.ana-review-materials,.warehouse-returns,.stock-projects,.op-rail) {
+  border-radius: 12px !important; box-shadow: 0 1px 2px rgb(15 34 61 / .04) !important; min-width: 0;
+}
+.production-shell > main :is(.context-bar,.bom-add,.actions,.filters,.op-progress-toolbar,.ana-source-actions,.warehouse-heading,.stock-project-head,.scrap-module-tabs,.scrap-form-tabs) { flex-wrap: wrap; row-gap: 8px; }
+.production-shell .context-bar { margin-bottom: 14px; padding: 14px 16px; }
+.production-shell .context-bar .bom-add small, .production-shell .refresh :is(b,span), .production-shell .field > span,
+.production-shell .op-progress-heading p, .production-shell .op-progress-totals article :is(span,small), .production-shell .table-footer,
+.production-shell .description, .production-shell .op-rail small, .production-shell .notice, .production-shell .bom-vin-criteria,
+.production-shell .bom-vin-criteria p, .production-shell .ana-review .ana-orders-heading p { font-size: .8125rem; line-height: 1.5; }
+.production-shell > main :is(.context-bar,.view-tabs,.shortage-view-tabs,.ana-source-actions,.panel-head,.bom-vin-actions,.bom-vin-subtabs,.scrap-form-tabs,.warehouse-heading,.stock-project-head,.op-progress-toolbar) button {
+  min-height: 38px; font-size: .8125rem; border-radius: 8px; line-height: 1.35;
+}
+.production-shell > main :is(input:not([type=checkbox],[type=radio],[type=file],[type=hidden]), select, [data-slot=select-trigger]) { max-width: 100%; min-width: 0; font-size: .875rem; }
+.production-shell > main :is(.search,.field,[data-slot=select-trigger],.op-progress-toolbar,.ana-check-grid,.panel-head,.table-scroll-body) { min-width: 0; max-width: 100%; }
+.production-shell > main .table-scroll-body { isolation: isolate; scrollbar-gutter: stable; scroll-padding-top: 48px; }
+.production-shell > main .table-scroll-body thead th { position: sticky; top: 0; z-index: 3; background: var(--w-head) !important; }
+.production-shell > main .table-scroll-body tbody tr:is(:hover,:focus-within) { background: rgb(var(--w-brand-rgb) / .065); }
+.production-shell > main .table-scroll-body :is(td,th) { font-variant-numeric: tabular-nums; }
+.production-shell :is(button,summary,a,select,input,textarea,[role=button],[tabindex="0"]):focus-visible,
+:is(.production-command,.production-mobile-nav,[role=dialog]) :is(input,select,button,summary,a):focus-visible {
+  outline: 3px solid var(--w-ring) !important; outline-offset: 2px;
+}
+.production-shell summary { cursor: pointer; }
+.production-shell .search:focus-within { box-shadow: 0 0 0 2px var(--w-ring); }
+.production-shell .search input:focus-visible { outline: 0 !important; }
+html:has(.production-shell) *::-webkit-scrollbar-thumb { background-color: var(--w-border-strong); }
+html:has(.production-shell) *::-webkit-scrollbar-thumb:hover { background-color: var(--w-text-3); }
+html.production-large { font-size: 118.75%; }
+.production-large .production-shell main :is(button,label,input:not([type=checkbox],[type=radio]),textarea,select,summary,small,.description,.code,.vin-pill,.vin-evidence) { font-size: .875rem !important; }
+.production-large .production-shell main .table-scroll-body :is(th,td) { font-size: .92rem !important; }
+.production-large .production-shell .classic-topbar .production-main-nav button { font-size: .8rem !important; }
+@media (max-width: 1440px) {
+  .production-shell .classic-topbar .production-main-nav button svg { display: none; }
+}
+@media (max-width: 1100px) {
+  .production-shell .topbar.classic-topbar { grid-template-columns: auto 1fr auto; gap: 8px; padding-block: 10px; }
+  .production-shell .classic-topbar .brand { grid-area: 1/2; }
+  .production-shell .classic-topbar-tools { grid-area: 1/3; }
+  .production-shell .classic-topbar .production-menu-toggle { border-color: var(--w-border); background: var(--w-surface-2); }
+  .production-shell .classic-topbar .pcp-assistant-launcher { width: 38px; padding: 0; justify-content: center; }
+  .production-shell .classic-topbar .pcp-assistant-launcher span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .production-shell .classic-topbar :is(.plant,.role-badge) { display: none; }
+  .production-shell .classic-topbar .production-search-trigger { min-width: 38px; justify-content: center; }
+  .production-shell .classic-topbar .production-search-trigger span { display: none; }
+  .production-shell > main { padding-top: 16px; }
+}
+@media (max-width: 800px) {
+  .shell.production-shell { --gutter: 12px; }
+  .production-shell .classic-topbar-tools { display: contents; }
+  .production-shell .topbar.classic-topbar { grid-template-columns: auto minmax(0,1fr) auto auto; }
+  .production-shell .classic-topbar .production-search-trigger { grid-area: 1/3; }
+  .production-shell .classic-topbar .text-size-button { grid-area: 1/4; min-height: 40px; }
+  .production-shell .classic-topbar .header-right { display: flex; grid-area: 2/1/3/-1; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+  .production-shell .classic-topbar .brand strong span { display: none; }
+  .production-shell .classic-topbar .header-right :is(.header-button,.theme-toggle,.lang-toggle) { min-height: 38px; }
+  .production-shell .classic-topbar .header-right .header-button { padding-inline: 7px; }
+  .production-shell .classic-topbar .header-right .header-login { width: auto; font-size: .78rem; }
+  .production-shell .context-bar > .field:first-child { flex: 1 1 100%; min-width: 0; }
+  .production-shell main :is(.actions,.view-tabs,.filters,.bom-vin-actions,.context-bar) button { min-height: 42px; }
+  .production-shell main :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea) { font-size: 16px; }
+  .production-shell main :is(.view-tabs,.shortage-view-tabs) { display: flex; max-width: 100%; overflow-x: auto; }
+}
+@media (max-height: 540px), (max-width: 380px) {
+  .production-shell .topbar.classic-topbar { position: static; }
+}
+@media print { .production-shell .classic-topbar { display: none !important; } }

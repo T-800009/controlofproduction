@@ -2,12 +2,12 @@
  * BOM × VIN: cada OP da BOM com o chassi (VIN) do controle de produção do Rogério.
  * Usa a OP SAP do controle ou o cruzamento das datas da COOIS com o Riese.
  */
-import { bomLotNumber, chassisByOp, lineOrder, lotForBom, sortOps, type ChassisRow } from "./chassis.ts";
+import { chassisByOp, lineOrder, lotForBom, sortOps, type ChassisRow } from "./chassis.ts";
 import { cooisAliases } from "./coois.ts";
 import { number as numericValue, pick, type Row } from "./materials.ts";
 import { orderKey } from "./mb51-evidence.ts";
 import { OP_STATUS_LABELS, type OpStatuses } from "./op-status.ts";
-import { chassisModelCode, chassisFamily, compatibleChassisModel as compatibleModel, modelCodes, pairChassisByDate, productionDate } from "./chassis-dates.ts";
+import { chassisModelCode, chassisFamily, compatibleChassisModel as compatibleModel, modelCodes, pairChassisByDate, productionDate, type DayCounts } from "./chassis-dates.ts";
 export { chassisModelCode } from "./chassis-dates.ts";
 
 export const VIN_LINK_HELP = "O portal confere a OP e a versão de produção na COOIS. O vínculo automático exige a mesma data de conclusão da OP e de saída por turno do Riese, com quantidade de OPs e VINs compatível no dia. A OP SAP registrada no controle é identificada separadamente; datas divergentes bloqueiam o vínculo.";
@@ -19,11 +19,12 @@ export const VIN_STATE_LABELS: Record<VinState, string> = {
   waiting: "Ainda não entrou na linha",
   missing: "Sem chassi no controle",
 };
-const REVIEW_LABELS = {
+export const REVIEW_LABELS = {
   coois: "Modelo a confirmar na COOIS",
   "coois-conflict": "Modelos divergentes na COOIS",
   "version-conflict": "Versões divergentes na COOIS",
   "bom-version": "Versão de produção diferente da BOM",
+  "order-quantity": "Quantidade da ordem diferente de um chassi",
   "bom-model": "Modelo da OP incompatível com a BOM",
   "chassis-model": "Modelo do chassi incompatível",
   "chassis-unknown": "Modelo a confirmar no controle de chassi",
@@ -34,13 +35,14 @@ const REVIEW_LABELS = {
   "vin-conflict": "OP vinculada a mais de um VIN",
   "date-conflict": "Datas divergentes para a OP na COOIS",
 };
-type VinReview = keyof typeof REVIEW_LABELS;
-export type VinRow = { position: number; op: string | null; chassis: ChassisRow | null; state: VinState; orderModel?: string; review?: VinReview; opDate?: string; linkBasis?: "explicit" | "date" | "sequence" | "lot-sequence"; daysApart?: number | null; lotMismatch?: boolean };
+export type VinReview = keyof typeof REVIEW_LABELS;
+export type VinRow = { position: number; op: string | null; chassis: ChassisRow | null; state: VinState; orderModel?: string; orderVersion?: number; dayCounts?: DayCounts; review?: VinReview; opDate?: string; linkBasis?: "explicit" | "date" | "sequence" | "lot-sequence"; daysApart?: number | null; lotMismatch?: boolean };
 export type BomVinReport = {
   /** Lote do controle (ex.: DWB1363) e o número que veio da BOM (1363). */
   lot: string;
   number: number | null;
   ops: number;
+  otherVersions: number;
   chassis: number;
   paired: number;
   out: number;
@@ -57,7 +59,7 @@ type Bom = { name: string; revision: string; model?: string; ops?: string[] };
 
 const bomModelCode = (bom: Bom) => chassisModelCode(bom.model) || chassisModelCode(`${bom.name} ${bom.revision}`);
 
-type CooisIdentity = { model?: string | null; version?: number | null; singleChassis?: boolean };
+type CooisIdentity = { material?: string | null; model?: string | null; version?: number | null; singleChassis?: boolean };
 
 function cooisIdentities(rows: Row[]) {
   const aliases = cooisAliases();
@@ -74,6 +76,8 @@ function cooisIdentities(rows: Row[]) {
     if (version !== null && Number.isSafeInteger(version) && version > 0) {
       identity.version = identity.version === undefined || identity.version === version ? version : null;
     }
+    const material = String(pick(row, aliases.material) || "").replace(/[-\s]/g, "").toUpperCase();
+    if (material) identity.material = identity.material === undefined || identity.material === material ? material : null;
     const quantity = numericValue(pick(row, aliases.orderQuantity));
     if (quantity !== null) identity.singleChassis = quantity === 1 && identity.singleChassis !== false;
     identities.set(op, identity);
@@ -89,7 +93,9 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
   const sortedOps = sortOps((bom.ops || []).map((op) => String(op).trim()).filter(Boolean));
   const opsByKey = new Map(sortedOps.map((op) => [orderKey(op), op]));
   const ops = [...opsByKey.values()];
-  const identities = cooisIdentities(coois);
+  const aliases = cooisAliases();
+  const source = coois.filter(row => opsByKey.has(orderKey(pick(row, aliases.op))));
+  const identities = cooisIdentities(source);
   const assignments = chassisByOp(control);
   const bomModel = bomModelCode(bom);
   const versionKnown = number !== null && ops.some((op) => identities.get(orderKey(op))?.version === number);
@@ -97,7 +103,27 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     const version = identities.get(orderKey(op))?.version;
     return version !== null && (version === undefined || number === null || version === number);
   });
-  const dated = pairChassisByDate(control, coois, { ops: dateOps, lot, sameLot: versionKnown });
+  // A mesma OP pode estar no histórico sem versão e na extração da BOM.
+  // Prefira datas da versão expressa apenas para a mesma identidade. Nunca
+  // escolha a primeira/última linha entre duas versões ou duas datas válidas.
+  const complete = new Set<string>();
+  for (const row of source) {
+    const key = orderKey(pick(row, aliases.op));
+    const id = identities.get(key);
+    if (number !== null && id?.version === number && id.model && id.material !== null &&
+        id.singleChassis !== false && numericValue(pick(row, aliases.version)) === number &&
+        chassisModelCode(pick(row, aliases.description)) === id.model && productionDate(pick(row, aliases.finish))) {
+      complete.add(key);
+    }
+  }
+  const datedRows = source.filter(row => !complete.has(orderKey(pick(row, aliases.op))) ||
+    String(pick(row, aliases.version) ?? "").trim() !== "");
+  const dated = pairChassisByDate(control, datedRows, { ops: dateOps, lot, sameLot: versionKnown });
+  const duplicateVins = new Set<string>(), seenVins = new Set<string>();
+  for (const row of control) {
+    if (seenVins.has(row.vin)) duplicateVins.add(row.vin);
+    seenVins.add(row.vin);
+  }
   const rows: VinRow[] = [];
   const linked = new Set<string>();
   for (const [index, op] of ops.entries()) {
@@ -114,14 +140,15 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     else if (!orderModel) review = "coois";
     else if (orderVersion === null) review = "version-conflict";
     else if (orderVersion !== undefined && number !== null && orderVersion !== number) review = "bom-version";
+    else if (identity?.singleChassis === false) review = "order-quantity";
     else if (dated.conflicts.has(key)) review = "date-conflict";
     // A identidade vem da OP e do chassi. Um nome de revisão no cadastro não
     // apaga um par encontrado por data entre modelos compatíveis da mesma família.
     else if (bomModel && !compatibleModel(orderModel, bomModel) && !(byDate && chassisFamily(orderModel) === chassisFamily(bomModel))) review = "bom-model";
-    else if (candidate === null) review = "vin-conflict";
+    else if (candidate === null || (candidate && duplicateVins.has(candidate.vin))) review = "vin-conflict";
     else if (!candidate) {
-      const date=dated.dates.get(key);
-      review=!date?"vin-unconfirmed":control.some(row=>productionDate(row.exit)===date&&compatibleModel(orderModel,chassisModelCode(row.model))&&(!versionKnown||row.lot===lot))?"ambiguous-date":"no-exit-date";
+      review = !dated.dates.get(key) ? "vin-unconfirmed"
+        : dated.dayCounts.get(key)?.chassis ? "ambiguous-date" : "no-exit-date";
     }
     else if ((!lot || candidate.lot !== lot) && !byDate) review = "chassis-lot";
     else if (!candidateModel) review = "chassis-unknown";
@@ -130,6 +157,7 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     const matched = review ? null : candidate ?? null;
     if (matched) linked.add(matched.vin);
     rows.push({ position: index + 1, op, chassis: matched, state: chassisState(matched), orderModel: orderModel || "", review,
+      orderVersion: orderVersion ?? undefined, dayCounts: dated.dayCounts.get(key),
       opDate: dated.dates.get(key) || "", linkBasis: matched ? (byDate?.basis || "explicit") : undefined,
       daysApart: byDate?.daysApart, lotMismatch: !!matched && !!lot && matched.lot !== lot });
   }
@@ -137,7 +165,7 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     if (linked.has(row.vin)) continue;
     const model = chassisModelCode(row.model);
     const key = orderKey(row.sapOp);
-    const review = assignments.get(key) === null ? "vin-conflict"
+    const review = duplicateVins.has(row.vin) || assignments.get(key) === null ? "vin-conflict"
       : opsByKey.has(key) ? "vin-unconfirmed"
       : !model || !bomModel ? "chassis-unknown"
       : !compatibleModel(bomModel, model) ? "chassis-model" : undefined;
@@ -147,6 +175,7 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     lot,
     number,
     ops: ops.length,
+    otherVersions: rows.filter(row => row.review === "bom-version").length,
     chassis: ordered.length,
     paired: linked.size,
     out: rows.filter((row) => row.state === "out").length,
@@ -195,7 +224,7 @@ export function vinLinkBasis(row: VinRow) {
 }
 
 export const VIN_CONTROL_COLUMNS = ["Nº", "VIN (chassi)", "Modelo", "Ordem de produção", "Linha", "Entrada na linha", "Saída (data e hora)", "Saída por turno", "OP SAP"];
-export const VIN_COLUMNS = [...VIN_CONTROL_COLUMNS, "Situação", "Status no portal", "Data de conclusão da OP", "Critério do vínculo", "Modelo COOIS"];
+export const VIN_COLUMNS = [...VIN_CONTROL_COLUMNS, "Situação", "Status no portal", "Data de conclusão da OP", "Critério do vínculo", "Modelo COOIS", "Versão COOIS", "OPs livres no dia", "Chassis livres no dia"];
 
 /** Planilha OP × VIN: informações no topo e uma linha por OP (e por chassi que sobrou). */
 export function bomVinSheet(report: BomVinReport, { bomLabel, control, cooisReadAt = "", statuses = {}, generatedAt = new Date() }: { bomLabel: string; control: string; cooisReadAt?: string; statuses?: OpStatuses; generatedAt?: Date }) {
@@ -205,7 +234,7 @@ export function bomVinSheet(report: BomVinReport, { bomLabel, control, cooisRead
     ["Controle de produção", control],
     ["COOIS", cooisReadAt || "Leitura indisponível"],
     ["Ligação", VIN_LINK_HELP],
-    ["Resumo", `${report.ops} OPs · ${report.paired} VINs vinculados · ${report.chassis} chassis no lote · ${report.out} chassis com saída · ${report.line} chassis na linha`],
+    ["Resumo", `${report.ops} OPs · ${report.otherVersions} de outra versão · ${report.paired} VINs vinculados · ${report.chassis} chassis no lote · ${report.out} chassis com saída · ${report.line} chassis na linha`],
     ["Gerado em", generatedAt.toLocaleString("pt-BR")],
     [],
     VIN_COLUMNS,
@@ -225,6 +254,9 @@ export function bomVinSheet(report: BomVinReport, { bomLabel, control, cooisRead
     vinDate(row.opDate || ""),
     vinLinkBasis(row),
     row.orderModel || "",
+    row.orderVersion ?? "",
+    row.dayCounts?.orders ?? "",
+    row.dayCounts?.chassis ?? "",
   ]);
   return [...info, ...lines];
 }

@@ -95,3 +95,75 @@
 .chassis-label-editor>p{grid-column:1/-1;margin:0;font-size:11.5px;font-weight:400;line-height:1.7;color:var(--w-text-2)}
 @media(max-width:1050px){.chassis-label-editor{grid-template-columns:1fr}.chassis-label-editor-actions{justify-content:flex-start}.chassis-label-editor input{max-width:100%}}
 @media print{.chassis-label-editor{display:none}}
+
+/* Visão de conferência. As colunas de horário continuam em "Todas as colunas" e no Excel. */
+.production-shell .bom-vin.panel { padding: 16px 20px; }
+.production-shell .bom-vin .warehouse-heading { display: block; margin: 0; padding: 0 0 12px; border: 0; }
+.production-shell .bom-vin .warehouse-heading > div { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.production-shell .bom-vin .warehouse-heading h3 { font-size: 1rem; margin: 0; }
+.production-shell .bom-vin .bom-vin-criteria { margin: 0; max-width: 100%; }
+.production-shell .bom-vin .bom-vin-criteria summary { font-size: .8125rem; color: var(--w-brand-text); padding-block: 5px; font-weight: 600; }
+.production-shell .bom-vin .bom-vin-criteria p { font-size: .8125rem; line-height: 1.5; margin: 6px 0 12px; }
+.production-shell .bom-vin-toolbar { margin-top: 0; gap: 12px; }
+.production-shell .bom-vin-choice { flex: 1 1 335px; min-width: 0; max-width: 525px; }
+.production-shell .bom-vin-choice > span { font-size: .78rem; font-weight: 650; }
+.production-shell .bom-vin-source { display: inline-block; margin: 0 18px 6px 0; color: var(--w-text-3); font-size: .7875rem; overflow-wrap: anywhere; }
+.production-shell .bom-vin .bom-vin-totals { gap: 10px; margin: 10px 0; }
+.production-shell .bom-vin .bom-vin-totals article { padding: 0; border: 0; min-width: 0; }
+.production-shell .bom-vin .bom-vin-totals article button {
+  display: block; background: var(--w-surface-2); border: 1px solid var(--w-border); border-radius: 10px;
+  height: 100%; width: 100%; padding: 12px 14px; text-align: left; white-space: normal; box-shadow: none;
+}
+.production-shell .bom-vin .bom-vin-totals article button:hover { border-color: var(--w-brand); }
+.production-shell .bom-vin .bom-vin-totals article button[aria-pressed=true] { background: var(--w-pressed); border-color: var(--w-brand); }
+.bom-vin .bom-vin-totals article strong { color: var(--w-text); font-size: 1.65rem; line-height: 1.1; letter-spacing: -.03em; margin-block: 6px; }
+.bom-vin .bom-vin-totals article.vin-out strong { color: var(--w-success-text); }
+.bom-vin .bom-vin-totals article.vin-missing strong { color: var(--w-warning-text); }
+.bom-vin .bom-vin-totals article span { font-size: .8125rem; font-weight: 620; }
+.bom-vin .bom-vin-totals article small { font-size: .75rem; font-weight: 450; color: var(--w-text-3); }
+.vin-review-tools,.vin-pages,.vin-manual-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vin-review-tools { padding-block: 3px 8px; font-size: .8125rem; color: var(--w-text-2); }
+.vin-review-tools > span:last-child { margin-left: auto; }
+.vin-review-tools button b { background: var(--w-surface-3); color: var(--w-text); border-radius: 5px; padding: 2px 6px; margin-left: 5px; }
+.production-shell .bom-vin :is(.vin-review-tools,.bom-vin-filters) button,.production-shell .bom-vin .vin-inspect {
+  border: 1px solid var(--w-border); background: var(--w-surface); color: var(--w-text-2); border-radius: 7px; font-size: .8125rem; padding: 6px 10px; min-height: 36px;
+}
+.production-shell .bom-vin :is(.vin-review-tools,.bom-vin-filters) button:is(:hover,[aria-pressed=true]),.production-shell .bom-vin .vin-inspect:hover {
+  background: var(--w-pressed); color: var(--w-brand-text); border-color: var(--w-brand);
+}
+.production-shell .bom-vin .vin-review[open] { border: 1px solid var(--w-border); padding: 14px; background: var(--w-surface-2); border-radius: 10px; }
+.vin-manual-fields { align-items: end; gap: 12px; }
+.vin-manual-fields label { flex: 1 1 205px; min-width: 0; display: grid; gap: 6px; font-size: .8125rem; }
+.vin-manual-fields label:nth-child(2) { flex-basis: 315px; }
+.vin-manual-fields :is(select,input,button) { min-height: 40px; padding: 7px 9px; color: var(--w-text); background: var(--w-field); border: 1px solid var(--w-field-edge); border-radius: 7px; }
+.production-shell .bom-vin-subtabs { margin: 10px 0; padding-block: 8px; border-top: 1px solid var(--w-border); }
+.production-shell .bom-vin-subtabs button[aria-pressed=true] { background: var(--w-pressed); color: var(--w-brand-text); border-color: var(--w-pressed-edge); }
+.production-shell .bom-vin-filters { gap: 8px; }
+.production-shell .bom-vin .vin-pages { font-size: .8125rem; flex-wrap: nowrap; font-variant-numeric: tabular-nums; }
+.production-shell .bom-vin .vin-pages button { min-width: 36px; font-size: 20px; line-height: 1; }
+.production-shell .bom-vin .bom-vin-table { max-height: min(72dvh,840px); overflow: auto; }
+.production-shell .bom-vin .bom-vin-table table { table-layout: auto; border-collapse: separate; border-spacing: 0; }
+.production-shell .bom-vin .bom-vin-table :is(td,th) { font-size: .8125rem !important; padding: 9px 10px !important; }
+.production-shell .bom-vin .vin-compact tr > :is(:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7)) { display: none; }
+.production-shell .bom-vin .bom-vin-table .vin-link-basis { white-space: normal; min-width: 148px; max-width: 245px; overflow-wrap: anywhere; }
+.production-shell .bom-vin .vin-inspect { display: block; margin-top: 5px; color: var(--w-brand-text); }
+.production-shell .bom-vin .vin-evidence { font-size: .75rem; margin-top: 2px; }
+.production-shell .bom-vin .vin-pill { font-size: .77rem; line-height: 1.4; max-width: 235px; white-space: normal; border-radius: 7px; }
+.production-shell .bom-vin .vin-pill.is-missing { color: var(--w-warning-text); background: rgb(var(--w-warning-rgb) / .09); border-color: rgb(var(--w-warning-rgb) / .25); }
+.production-shell .bom-vin .vin-missing td:first-child { box-shadow: inset 3px 0 var(--w-warning); }
+.production-shell .bom-vin .bom-vin-label-button { min-height: 32px; font-size: .78rem; }
+.production-shell .bom-vin .bom-vin-label-button:disabled { visibility: hidden; }
+@media(max-width: 800px) {
+  .production-shell .bom-vin.panel { padding: 12px; }
+  .production-shell .bom-vin-choice { max-width: 100%; }
+  .production-shell .bom-vin .bom-vin-totals { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+  .production-shell .bom-vin .bom-vin-totals article button { padding: 10px; }
+  .production-shell .bom-vin .bom-vin-totals article:last-child { grid-column: 1/-1; }
+  .production-shell .bom-vin .bom-vin-totals article small { white-space: normal; }
+  .production-shell .bom-vin .bom-vin-actions button { flex: 1 1 auto; justify-content: center; min-height: 42px; }
+  .production-shell .bom-vin .bom-vin-search { max-width: none; flex-basis: 100%; }
+  .production-shell .bom-vin .bom-vin-filters select { flex: 1 1 auto; }
+  .production-shell .bom-vin .vin-compact tr > :is(:first-child,:nth-child(3),:nth-child(8)) { display: none; }
+  .production-shell .bom-vin .vin-compact tr > :nth-child(2) { position: sticky; left: 0; z-index: 1; background: var(--w-surface); max-width: 145px; white-space: normal; word-break: break-all; box-shadow: 1px 0 var(--w-border); }
+  .production-shell .bom-vin .vin-compact thead tr > :nth-child(2) { z-index: 4; }
+}
