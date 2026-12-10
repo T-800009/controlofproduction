@@ -57,7 +57,19 @@ function stockIndex(data:Dataset|null,depot:string){
  };
 }
 
-export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dataset|null,stock2000:Dataset|null=null,stock7001:Dataset|null=null){
+export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dataset|null,stock2000:Dataset|null=null,stock7001:Dataset|null=null,mb51Only=false){
+ // Ignore stale SAP planning projections and rebuild consumption from MB51
+ // evidence if a caller passes a previously projected dataset.
+ if(mb51Only){
+  const projected=!!data.sapPlanning;
+  const rows=(projected?(data.registeredBomRows||[]):data.rows).map(({sapRequirements,sapPlanningRequired,sapPlanningIssue,sapUnitSource,requiredSource,...row})=>({
+   ...row,...(projected?{consumption:Object.fromEntries((data.ops||[]).map(op=>{
+    const ev=data.mb51Evidence?.[movementKey(row.material,op)];
+    return [op,!data.mb51Evidence||ev?.issue?null:ev?.net??0];
+   }))}:{})
+  }));
+  data={...data,rows,sapPlanning:undefined,scrap:undefined};
+ }
  const depot=productionDepot(data);
  const balance7000=stockIndex(stock7000,'7000'),balance7001=stockIndex(stock7001,'7001'),balance2000=stockIndex(stock2000,'2000'),other=stockIndex(stock1500,'1500');
  const balanceProduction=depot==='7001'?balance7001:balance7000;
@@ -115,7 +127,7 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   // A SCRAP PROCESS is a consumed piece for this Material + OP.  Apply it
   // before classifying the line so a duplicated scrap movement can close the
   // BOM item instead of becoming a false "conferir" or Warehouse request.
-  const scrapRow=applyScrapConsumption(reportRow,scrapRecords,scrapIndex);
+  const scrapRow=mb51Only?{...reportRow,consumedWithScrap:known?selectedConsumed:null,scrapAdjustment:0,scrapQuantity:null,scrapStatus:'none',consumptionSource:'MB51 · 261 − 262'}:applyScrapConsumption(reportRow,scrapRecords,scrapIndex);
   // A native ZPP009 component reports its own signed actual consumption.
   // MB51 without complete evidence cannot close that component; a complete
   // MB51 that is ahead of the pasted ZPP009 can (see mb51AheadOfZpp).
@@ -126,10 +138,10 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   // Keep the excess visible as a warning, but classify the item as attended
   // (green), not as a false "Conferir dados" row.
   const overage=typeof rowWithScrap.required==='number'&&typeof rowWithScrap.consumedWithScrap==='number'&&rowWithScrap.consumedWithScrap>rowWithScrap.required;
-  const dataIssue=missingPlan||missingUnit||!!row.sapPlanningIssue||missingOrder||!!rowWithScrap.consolidationIssue||rowWithScrap.pending===null||(!usesZppActual&&rowWithScrap.consumed<0)||rowWithScrap.consumedWithScrap<0;
+  const dataIssue=(mb51Only&&!!evidence?.issue)||missingPlan||missingUnit||!!row.sapPlanningIssue||missingOrder||!!rowWithScrap.consolidationIssue||rowWithScrap.pending===null||(!usesZppActual&&rowWithScrap.consumed<0)||rowWithScrap.consumedWithScrap<0;
   if(dataIssue){
    unknown++;unknownByOp[op]=(unknownByOp[op]||0)+1;
-   const action=(missingPlan?(data.sapPlanning?.error||'OP sem componentes na ZPP009 lida. A BOM cadastrada não confirma a previsão SAP desta ordem.'):missingUnit?'MB51 sem UM básica neste material/OP. O líquido está disponível para conferência, mas a unidade precisa ser confirmada.':row.sapPlanningIssue||'')||(missingOrder?'OP sem movimentos 261/262 na MB51 recebida. Confira o período e a extração completa; não é uma falta confirmada.':'')||rowWithScrap.consolidationIssue||
+   const action=(mb51Only&&evidence?.issue)|| (missingPlan?(data.sapPlanning?.error||'OP sem componentes na ZPP009 lida. A BOM cadastrada não confirma a previsão SAP desta ordem.'):missingUnit?'MB51 sem UM básica neste material/OP. O líquido está disponível para conferência, mas a unidade precisa ser confirmada.':row.sapPlanningIssue||'')||(missingOrder?'OP sem movimentos 261/262 na MB51 recebida. Confira o período e a extração completa; não é uma falta confirmada.':'')||rowWithScrap.consolidationIssue||
     (rowWithScrap.consumedWithScrap<0?`Consumo líquido negativo — confira os estornos ${usesZppActual?'na ZPP009':'262'}.`:
      'Sem cálculo confiável — confira BOM e movimentos da MB51.');
    const review={...rowWithScrap,pending:null,consumptionCoverage:missingOrder?'missing_order':'review',s7000:balance7000(row),s2000:balance2000(row),s1500:other(row),available:null,covered:null,transferable2000:null,uncoveredBoth:null,request:null,stockSituation:'check_stock',completion:'review',action};
@@ -142,7 +154,7 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   const classification=String(rowWithScrap.classification||'').trim().toUpperCase();
   // Confirm that the item belongs to the A/B/C scope before recommending a
   // transfer. All confirmed classes use the same 7000-first stock rule.
-  if(!['A','B','C'].includes(classification)&&row.requiredSource!=='ZPP009'){
+  if(!mb51Only&&!['A','B','C'].includes(classification)&&row.requiredSource!=='ZPP009'){
    unknown++;unknownByOp[op]=(unknownByOp[op]||0)+1;
    const review={...rowWithScrap,s7000:balance7000(row),s1500:other(row),s2000:balance2000(row),available:null,covered:null,transferable2000:null,uncoveredBoth:null,request:null,stockSituation:'check_stock',completion:'review',completionSource:'BOM',action:'Classe A, B ou C ausente na BOM — confira antes de solicitar ao Warehouse.'};
    reviewRows.push(review);allRows.push(review);continue;
