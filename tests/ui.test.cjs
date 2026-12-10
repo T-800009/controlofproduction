@@ -399,7 +399,7 @@ test('CHECK BOMS: BOM × OP e-mail respects the selected order, allows all order
 function stock(id){return {id,name:'Depósito '+id,revision:'',source:'Fixture local',version:'test',
  rows:[{id:'s1',material:'001-A',description:'Material de teste',unit:'PCS',center:'BR02',depot:id,quantity:9,value:18}]};}
 
-test('SAP por OP: usa 8 KG e 18 M da ZPP009, preserva o cadastro e conta o OK manual separadamente',async t=>{
+test('SAP por OP: ignora ZPP009 e OK manual e preserva a quantidade cadastrada',async t=>{
  const op='19000004034',current={...bom,ops:[op],rows:[
   {id:'tirreno',material:'11242550-00',description:'TIRRENO',unit:'KG',classification:'C',required:15,consumption:{[op]:null}},
   {id:'plate',material:'19996884-00',description:'PLACA',unit:'PCS',classification:'C',required:15,consumption:{[op]:null}}
@@ -416,34 +416,21 @@ test('SAP por OP: usa 8 KG e 18 M da ZPP009, preserva o cadastro e conta o OK ma
   ]},{headers:{'X-Source-Format':'portal-mb51','X-Source-Read-At':'2026-11-16T10:00:00Z'}});
   return apiResponse(url);
  }});
+
  await ui.settle(()=>ui.container.querySelector('button[aria-label="Atualizar dados"]:enabled'));
  await ui.click('button[aria-label="Atualizar dados"]');
- await ui.settle(()=>ui.container.querySelector('.sap-planning-note'));
  await ui.click('.view-tabs button','Pendências por OP');
  await ui.settle(()=>ui.container.querySelectorAll('.shortage-scroll tbody tr').length===2);
  const row=code=>[...ui.container.querySelectorAll('.shortage-scroll tbody tr')].find(node=>node.querySelector('.code')?.textContent===code);
- assert.equal(row('11242550-00').querySelectorAll('td')[2].firstChild.textContent,'8');
- assert.equal(row('12048739-00').querySelectorAll('td')[2].firstChild.textContent,'18');
- assert.match(ui.container.querySelector('.sap-planning-note').textContent,/2 pendências · 1 atendidos · 0 para conferir/);
- assert.match(row('11242550-00').querySelectorAll('td')[2].textContent,/cadastro: 15/);
- assert.match(row('11242550-00').textContent,/OK · administrador/);
- assert.match(row('12048739-00').textContent,/Componente ZPP009 desta OP/);
- assert.doesNotMatch(row('12048739-00').textContent,/Inclusão manual/);
- assert.equal(current.rows[0].required,15);
- missingUnit=true;
- await ui.click('button[aria-label="Atualizar dados"]');
- await ui.settle(()=>ui.container.querySelector('.sap-planning-note')?.textContent.includes('1 pendências · 1 atendidos · 1 para conferir'));
- const reviewTab=[...ui.container.querySelectorAll('.shortage-view-tabs button')].find(button=>button.textContent.startsWith('Conferir dados'));
- assert.ok(reviewTab);await act(async()=>reviewTab.click());
- await ui.settle(()=>ui.container.querySelector('.shortage-scroll tbody tr')?.textContent.includes('MB51 sem UM básica'));
- assert.match(ui.container.querySelector('.shortage-scroll tbody tr').textContent,/11242550-00/);
- await ui.click('.view-tabs button','Todos os materiais / MIGOs');
- await ui.settle(()=>ui.container.querySelector('.mb51-materials-scroll tbody tr'));
- const detail=[...ui.container.querySelectorAll('.mb51-materials-scroll tbody tr')].find(node=>node.dataset.material==='11242550-00');
- assert.match(detail.textContent,/Componente ZPP009 desta OP/);
- assert.doesNotMatch(detail.textContent,/Incluído manualmente/);
- assert.match(detail.textContent,/MB51 sem UM básica/);
- assert.match(ui.container.querySelector('.mb51-materials-scroll thead').textContent,/Previsto SAP · ZPP009/);ui.assertHealthy();
+ assert.equal(row('11242550-00').cells[2].firstChild.textContent,'15');
+ assert.equal(row('19996884-00').cells[2].firstChild.textContent,'15');
+ assert.equal(row('12048739-00'),undefined);
+ assert.match(row('11242550-00').cells[0].textContent,/Não consumido/);
+ assert.match(row('19996884-00').cells[0].textContent,/Parcial/);
+ assert.doesNotMatch(row('11242550-00').textContent,/OK · administrador/);
+ assert.ok(!ui.container.querySelector('.sap-planning-note'));
+ assert.ok(!ui.requests.some(url=>url.includes('/api/ana-source')||url.includes('id=scrap')));
+ ui.assertHealthy();
 });
 
 function gviz(headers,rows){
@@ -1188,7 +1175,7 @@ test('recolher as observações amplia a conferência sem perder o rascunho ou r
  ui.assertHealthy();
 });
 
-test('SAP por OP: MB51 sem coluna UM fecha o parafuso; adesivo e tubo sem MB51 seguem pela ZPP009',async t=>{
+test('SAP por OP: MB51 sem coluna UM fecha o parafuso e exclui componentes não cadastrados',async t=>{
  const op='19000004031';
  const parts=[['16125192-00','PARAFUSO HEXAGONAL',79,'PCS'],['18897312-00','ADESIVO EXTINTOR',1,'PCS'],['12048739-00','TUBO DE BORRACHA31,5×23,5',18,'M']];
  const source={...bom,name:'BC12S01',ops:[op],rows:parts.slice(0,2).map(([material,description,required,unit])=>({material,description,required,unit,classification:'C',consumption:{[op]:0}}))};
@@ -1200,30 +1187,28 @@ test('SAP por OP: MB51 sem coluna UM fecha o parafuso; adesivo e tubo sem MB51 s
   if(url.pathname==='/api/automatic'&&['7000','2000','1500'].includes(id))return gviz(['Material','Texto breve material','UM básica','Centro','Depósito','Utilização livre','Val.utiliz.livre'],parts.map(([material,description,,unit])=>[material,description,unit,'BR02',id,id==='2000'?2000:0,0]));
   return apiResponse(url);
  }});
+
  await ui.click('button[aria-label="Atualizar dados"]');
  await ui.click('.main-nav [role="tab"]','BOM × OP');
  await ui.click('.view-tabs button','Pendências por OP');
- await ui.settle(()=>ui.container.querySelectorAll('.shortage-scroll tbody tr').length===2);
+ await ui.settle(()=>ui.container.querySelectorAll('.shortage-scroll tbody tr').length===1);
  const find=code=>[...ui.container.querySelectorAll('.shortage-scroll tbody tr')].find(row=>row.querySelector('.code')?.textContent===code);
- const sticker=find('18897312-00'),tube=find('12048739-00');
- assert.equal(find('16125192-00'),undefined,'o parafuso lançado na MB51 (sem coluna UM) sai das pendências');
- assert.match(sticker.cells[3].textContent,/0 PCSZPP009 · consumo atual/);assert.match(sticker.cells[4].textContent,/1 PCS/);
- assert.match(tube.cells[4].textContent,/18 M/);assert.match(tube.textContent,/TUBO DE BORRACHA/);
- assert.equal(sticker.classList.contains('review-row'),false);assert.equal(tube.classList.contains('review-row'),false);
- let exported;
- excelDownloadHandler=book=>{exported=xlsx.utils.sheet_to_json(book.Sheets.Pendencias);};
- t.after(()=>{excelDownloadHandler=null;});
- await ui.click('.actions button','Exportar resumo');await ui.settle(()=>exported);
- assert.equal(exported.some(row=>row.SAP==='16125192-00'),false);
- assert.equal(exported.find(row=>row.SAP==='18897312-00')['Consumo ZPP009'],0);
+ const sticker=find('18897312-00');
+ assert.ok(sticker);
+ assert.equal(find('16125192-00'),undefined);
+ assert.equal(find('12048739-00'),undefined);
+ assert.match(sticker.cells[4].textContent,/1 PCS/);
+ assert.match(sticker.cells[0].textContent,/Não consumido/);
  await ui.click('.view-tabs button','Todos os materiais / MIGOs');
- await ui.settle(()=>ui.container.querySelectorAll('.mb51-material-row').length===3);
+ await ui.settle(()=>ui.container.querySelectorAll('.mb51-material-row').length===2);
  const audit=ui.container.querySelector('.mb51-material-row[data-material="16125192-00"]');
- assert.match(audit.querySelector('.mb51-net').textContent,/79/);assert.match(audit.textContent,/Atendido no SAP/);assert.match(audit.textContent,/ZPP009 colada antes da MB51/);
- assert.match(ui.container.querySelector('.mb51-materials-scroll thead').textContent,/Consumo usado · fonte/);ui.assertHealthy();
+ assert.match(audit.querySelector('.mb51-net').textContent,/79/);
+ assert.match(audit.textContent,/OK · MB51/);
+ assert.doesNotMatch(ui.container.querySelector('.mb51-materials-scroll thead').textContent,/ZPP009/);
+ ui.assertHealthy();
 });
 
-test('SAP por OP: MB51 com unidade fecha o item quando a ZPP009 colada ainda mostra consumo 0',async t=>{
+test('SAP por OP: MB51 fecha consumo integral e mantém parcial pendente',async t=>{
  const op='19000009101';
  const parts=[['10000001-00','ARRUELA TESTE',4,'PCS'],['10000002-00','PARAFUSO TESTE',6,'PCS']];
  const source={...bom,name:'BC12S01',ops:[op],rows:parts.map(([material,description,required,unit])=>({material,description,required,unit,classification:'C',consumption:{[op]:0}}))};
@@ -1235,31 +1220,20 @@ test('SAP por OP: MB51 com unidade fecha o item quando a ZPP009 colada ainda mos
   if(url.pathname==='/api/automatic'&&['7000','2000','1500'].includes(id))return gviz(['Material','Texto breve material','UM básica','Centro','Depósito','Utilização livre','Val.utiliz.livre'],parts.map(([material,description,,unit])=>[material,description,unit,'BR02',id,10,0]));
   return apiResponse(url);
  }});
+
  await ui.click('button[aria-label="Atualizar dados"]');
  await ui.click('.main-nav [role="tab"]','BOM × OP');
  await ui.click('.view-tabs button','Pendências por OP');
- await ui.settle(()=>ui.container.querySelectorAll('.shortage-scroll tbody tr').length>=1);
- const rows=()=>[...ui.container.querySelectorAll('.shortage-scroll tbody tr')];
- const find=code=>rows().find(row=>row.querySelector('.code')?.textContent===code);
- const screw=find('10000002-00');
- assert.ok(screw,'o parafuso com 2 de 6 lançados continua na lista');
- assert.match(screw.cells[3].textContent,/2 PCSMB51 · lançamento mais recenteZPP009 colada: 0/);
- assert.match(screw.cells[4].textContent,/4 PCS.*Previsto − consumo MB51/);
- assert.equal(find('10000001-00'),undefined,'a arruela com 4 de 4 na MB51 sai das pendências');
- await act(async()=>screw.querySelector('.movement-proof summary').click());
- assert.match(screw.querySelector('.movement-proof').textContent,/Consumo usado: 2 PCS · MB51 · 261 − 262\..*ZPP009 colada na planilha mostra 0/);
+ await ui.settle(()=>ui.container.querySelectorAll('.shortage-scroll tbody tr').length===1);
+ const screw=ui.container.querySelector('.shortage-scroll tbody tr');
+ assert.match(screw.cells[0].textContent,/Parcial/);
+ assert.match(screw.cells[3].textContent,/2 PCS/);
+ assert.match(screw.cells[4].textContent,/4 PCS/);
  await ui.click('.view-tabs button','Todos os materiais / MIGOs');
  await ui.settle(()=>ui.container.querySelectorAll('.mb51-material-row').length===2);
  const washer=ui.container.querySelector('.mb51-material-row[data-material="10000001-00"]');
- assert.match(washer.textContent,/Atendido no SAP/);assert.match(washer.textContent,/4MB51/);assert.match(washer.textContent,/ZPP009 colada antes da MB51/);
- assert.doesNotMatch(washer.textContent,/ZPP009 e MB51 divergem/);
- const attendedTab=[...ui.container.querySelectorAll('.shortage-view-tabs button')].find(node=>node.textContent.startsWith('Atendidos no SAP'));
- assert.ok(attendedTab,'Aba Atendidos no SAP disponível');
- await act(async()=>attendedTab.click());
- await ui.settle(()=>ui.container.querySelector('.shortage-scroll .manual-toggle'));
- const automatic=ui.container.querySelector('.shortage-scroll .manual-toggle');
- assert.match(automatic.textContent,/OK · SAP automático/);
- assert.equal(automatic.getAttribute('aria-pressed'),'true');assert.equal(automatic.disabled,true);
+ assert.match(washer.textContent,/OK · MB51/);
+ assert.doesNotMatch(washer.textContent,/ZPP009/);
  ui.assertHealthy();
 });
 

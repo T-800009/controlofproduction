@@ -35,7 +35,7 @@ export default function MaterialsMb51({rows,data,page,onPageChange}:{rows:Row[];
    {rows.slice(current*25,current*25+25).map(row=>{
     const evidence=data.mb51Evidence?.[movementKey(row.material,row.op)];
     const state=row.mb51Only?'outside':row.completion==='complete'?'complete':row.completion==='review'?'review':'pending';
-    const label=paymentLabel(row);
+    const label=row.completion==='complete'&&row.required>0?'OK · MB51':paymentLabel(row);
     return <tr key={JSON.stringify([row.op,row.id,row.material,row.unit])} className={`mb51-material-row mb51-state-${state}`} data-material={row.material} data-op={row.op}>
      <td className="code" translate="no">{row.op}</td><td className="mb51-material-name"><b className="code" translate="no">{row.material}</b><span translate="no">{row.description||'—'}</span>{row.requiredSource==='ZPP009'?<small>Componente ZPP009 desta OP</small>:Array.isArray(row.applicableOps)&&<small>Incluído manualmente nesta OP</small>}</td><td translate="no">{row.classification||'—'}</td><td translate="no">{row.unit||'—'}</td>
      <td className="num">{fmt(row.required)}</td><td className="num">{evidence?fmt(evidence.issued):'—'}</td><td className="num">{evidence?fmt(evidence.reversed):'—'}</td><td className="num mb51-net">{evidence?.issue?'—':fmt(evidence?.net??row.consumed)}</td>{hasZppActual&&<td className="num">{fmt(row.consumedWithScrap)}<small>{row.completionSource==='KOB1'?'KOB1 · '+row.kobDocs.join(', '):row.completionSource==='ZPP009'?'ZPP009':'MB51'}</small></td>}<td className="num">{fmt(row.pending)}{row.scrapAdjustment>0&&<small>Inclui SCRAP conciliado</small>}</td>

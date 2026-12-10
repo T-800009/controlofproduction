@@ -84,10 +84,10 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
  // Consolidate the BOM once for all OPs. The previous implementation called
  // orderReport (and therefore rebuilt every material/unit group) once per OP,
  // which multiplied the cost of a large BOM by the number of orders.
- const consolidated=consolidateBomRows(strictSap?withStockUnits(data.rows,[stock7000,stock7001,stock2000]):data.rows,ops);
+ const consolidated=mb51Only?[]:consolidateBomRows(strictSap?withStockUnits(data.rows,[stock7000,stock7001,stock2000]):data.rows,ops);
 
  // Compare the actual BOM and consumption independently of COOIS status.
- for(const op of ops)for(const base of consolidated){
+ for(const op of ops)for(const base of (mb51Only?consolidateBomRows(data.rows.filter(row=>rowAppliesToOp(row,op)).map(row=>({...row,applicableOps:undefined})),[op]):consolidated)){
   const row=applyBomQuantity(base,op);
   if(!rowAppliesToOp(row,op))continue;
   const missingPlan=strictSap&&(!data.sapPlanning?.available||missingPlans.has(op));
@@ -127,7 +127,7 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   // A SCRAP PROCESS is a consumed piece for this Material + OP.  Apply it
   // before classifying the line so a duplicated scrap movement can close the
   // BOM item instead of becoming a false "conferir" or Warehouse request.
-  const scrapRow=mb51Only?{...reportRow,consumedWithScrap:known?selectedConsumed:null,scrapAdjustment:0,scrapQuantity:null,scrapStatus:'none',consumptionSource:'MB51 · 261 − 262'}:applyScrapConsumption(reportRow,scrapRecords,scrapIndex);
+  const scrapRow:Row=mb51Only?{...reportRow,consumedWithScrap:known?selectedConsumed:null,scrapAdjustment:0,scrapQuantity:null,scrapStatus:'none',consumptionSource:'MB51 · 261 − 262'}:applyScrapConsumption(reportRow,scrapRecords,scrapIndex);
   // A native ZPP009 component reports its own signed actual consumption.
   // MB51 without complete evidence cannot close that component; a complete
   // MB51 that is ahead of the pasted ZPP009 can (see mb51AheadOfZpp).
