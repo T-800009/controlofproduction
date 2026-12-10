@@ -68,8 +68,8 @@ function sourceError(response:SourcePayload){
  return Error(message);
 }
 /** Joins one BOM with MB51 movements already decoded. Same rules for every BOM. */
-function joinConsumption(base:Dataset,movements:Row[],origin='Google Sheets',ops=base.ops||[]){
- const joined=joinExcelMB51(base.rows,ops,movements);
+function joinConsumption(base:Dataset,movements:Row[],origin='Google Sheets',ops=base.ops||[],exactOrder=false){
+ const joined=joinExcelMB51(base.rows,ops,movements,exactOrder);
  const source=joined.formulaKey
   ?`${origin} · MB51 · Material + Ordem do SAP · ${joined.matched} movimentos 261/262 · ${joined.ignored} ignorados · ${joined.formulaFallbacks} chaves auxiliares corrigidas pelas colunas SAP`
   :`${origin} · MB51 · ${joined.matched} movimentos 261/262 · ${joined.ignored} ignorados · ${joined.duplicates} duplicatas removidas · ${joined.duplicateConflicts} conflitos`;
@@ -138,7 +138,7 @@ export async function readPcpMigos(op:string):Promise<PcpMigos>{
 
 type ConsumptionSource=Awaited<ReturnType<typeof consumptionSource>>;
 /** A missing OP must not send all the other orders back to an older Sheets export. */
-async function joinOrderSources(base:Dataset,primary:ConsumptionSource,fallback:()=>Promise<ConsumptionSource>){
+async function joinOrderSources(base:Dataset,primary:ConsumptionSource,fallback:()=>Promise<ConsumptionSource>,exactOrder=false){
  if(!base.ops?.length)throw Error('Cadastre as OPs deste modelo na BOM do site.');
  const ops=base.ops||[],direct=ops.filter(op=>!primary.orders||primary.orders.has(orderKey(op))),remaining=ops.filter(op=>!direct.includes(op));
  const selections:{source:ConsumptionSource;ops:string[]}[]=[];
@@ -146,7 +146,7 @@ async function joinOrderSources(base:Dataset,primary:ConsumptionSource,fallback:
  let fallbackError='';
  if(remaining.length){try{selections.push({source:await fallback(),ops:remaining});}catch(error){fallbackError=(error as Error).message;}}
  if(!selections.length)throw Error(fallbackError||'Não foi possível ler os movimentos destas OPs.');
- const parts=selections.map(selection=>joinConsumption(base,selection.source.rows,selection.source.origin,selection.ops));
+ const parts=selections.map(selection=>joinConsumption(base,selection.source.rows,selection.source.origin,selection.ops,exactOrder));
  const sourceByOp:NonNullable<Dataset['mb51SourceByOp']>={};
  for(const selection of selections)for(const op of selection.ops)sourceByOp[op]={source:selection.source.origin,readAt:selection.source.readAt};
  for(const op of remaining)if(!sourceByOp[op])sourceByOp[op]={source:'Indisponível · '+fallbackError,readAt:''};
@@ -206,7 +206,7 @@ export async function readBomMb51(base:Dataset):Promise<Dataset>{
  const primary=await consumptionSource(url);
  const rows=(base.registeredBomRows||base.rows).map(({sapRequirements,sapPlanningRequired,sapPlanningIssue,sapUnitSource,requiredSource,...row})=>row);
  const registered={...base,rows,registeredBomRows:rows,sapPlanning:undefined};
- const part=await joinOrderSources(registered,primary,()=>consumptionSource(url+'&source=google'));
+ const part=await joinOrderSources(registered,primary,()=>consumptionSource(url+'&source=google'),true);
  return consumptionDataset(registered,part,{scrap:undefined,scrapSource:''},part.readAt);
 }
 

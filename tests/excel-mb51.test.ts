@@ -62,3 +62,16 @@ test('incompatible or mixed base units cannot be added to a BOM quantity',()=>{
  assert.equal(joinExcelMB51(bom,[op],[{...input,'UM básica':'PCS'},{...input}]).rows[0].consumption[op],null);
  assert.equal(joinExcelMB51([...bom,{...bom[0],unit:'KG'}],[op],[input]).rows[0].consumption[op],null);
 });
+
+test('modo isolado exige ordem completa e não usa NEW COD para inventar vínculo',()=>{
+ const op='19000004012';
+ const bom=[{material:'001-A',unit:'PCS',required:5}];
+ const result=joinExcelMB51(bom,[op],[
+  {Material:'001-A',Ordem:'4012',Quantidade:5,'Tipo de movimento':261,'NEW COD':'001-A'+op},
+  {Material:'',Ordem:'',Quantidade:5,'Tipo de movimento':261,'NEW COD':'001-A'+op},
+  {Material:'001-A',Ordem:op,Quantidade:2,'Tipo de movimento':261,'NEW COD':''}
+ ],true);
+ assert.equal(result.rows[0].consumption[op],2);
+ assert.equal(result.mb51OrderCoverage[op],1);
+ assert.equal(result.ignored,2);
+});
