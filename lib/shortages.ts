@@ -6,7 +6,7 @@ import {convertScrap,applyScrapConsumption,indexScrap} from './scrap.ts';
 import {manualCheckKey} from './warehouse.ts';
 import type {OpStatuses} from './op-status.ts';
 import {productionDepot} from './production-depots.ts';
-import {movementKey,unitKey} from './mb51-evidence.ts';
+import {movementKey,unitKey,orderKey} from './mb51-evidence.ts';
 import {planningMaterialKey} from './sap-planning.ts';
 
 const canonical=(value:unknown)=>normalize(String(value??'').trim().replace(/\.0+$/,''));
@@ -80,6 +80,24 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
  const strictSap=!!data.sapPlanning;
  const missingPlans=new Set(data.sapPlanning?.missingOps||[]);
  let unknown=0;const unknownByOp:Record<string,number>={};
+ // An order with one material in a large BOM is not proof that the entire
+ // movement history was exported. In particular, a Sheets extract filtered
+ // by material must not convert hundreds of unseen components into shortages.
+ // This is a conservative warning, not a claim that every sparse export is wrong.
+ const postedByOp=new Map<string,Set<string>>();
+ if(mb51Only)for(const evidence of Object.values(data.mb51Evidence||{})){
+  if(!evidence.count)continue;
+  const op=orderKey(evidence.op),materials=postedByOp.get(op)||new Set<string>();
+  materials.add(canonical(evidence.material));postedByOp.set(op,materials);
+ }
+ const sparseMb51Orders=mb51Only?ops.filter(op=>{
+  const fromSheet=data.mb51SourceByOp?.[op]?.source==='Google Sheets';
+  if(!fromSheet||data.mb51OrderCoverage?.[op]===0)return false;
+  const posted=postedByOp.get(orderKey(op))?.size||0;
+  const expected=new Set(data.rows.filter(row=>rowAppliesToOp(row,op)&&Number(row.required)>0).map(row=>canonical(row.material))).size;
+  return expected>=20&&posted<=1;
+ }):[];
+ const sparseOrders=new Set(sparseMb51Orders);
 
  // Consolidate the BOM once for all OPs. The previous implementation called
  // orderReport (and therefore rebuilt every material/unit group) once per OP,
@@ -138,13 +156,14 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   // Keep the excess visible as a warning, but classify the item as attended
   // (green), not as a false "Conferir dados" row.
   const overage=typeof rowWithScrap.required==='number'&&typeof rowWithScrap.consumedWithScrap==='number'&&rowWithScrap.consumedWithScrap>rowWithScrap.required;
-  const dataIssue=(mb51Only&&!!evidence?.issue)||missingPlan||missingUnit||!!row.sapPlanningIssue||missingOrder||!!rowWithScrap.consolidationIssue||rowWithScrap.pending===null||(!usesZppActual&&rowWithScrap.consumed<0)||rowWithScrap.consumedWithScrap<0;
+  const sparsePending=sparseOrders.has(op)&&linePending!==null&&linePending>0;
+  const dataIssue=sparsePending||(mb51Only&&!!evidence?.issue)||missingPlan||missingUnit||!!row.sapPlanningIssue||missingOrder||!!rowWithScrap.consolidationIssue||rowWithScrap.pending===null||(!usesZppActual&&rowWithScrap.consumed<0)||rowWithScrap.consumedWithScrap<0;
   if(dataIssue){
    unknown++;unknownByOp[op]=(unknownByOp[op]||0)+1;
-   const action=(mb51Only&&evidence?.issue)|| (missingPlan?(data.sapPlanning?.error||'OP sem componentes na ZPP009 lida. A BOM cadastrada não confirma a previsão SAP desta ordem.'):missingUnit?'MB51 sem UM básica neste material/OP. O líquido está disponível para conferência, mas a unidade precisa ser confirmada.':row.sapPlanningIssue||'')||(missingOrder?'OP sem movimentos 261/262 na MB51 recebida. Confira o período e a extração completa; não é uma falta confirmada.':'')||rowWithScrap.consolidationIssue||
+   const action=(sparsePending?'MB51 do Google Sheets possivelmente filtrada: somente um material (ou nenhum) foi localizado nesta OP. Importe a MB51 completa do SAP, sem filtro de material e com todo o período da OP. A pendência não está confirmada.':'')||(mb51Only&&evidence?.issue)|| (missingPlan?(data.sapPlanning?.error||'OP sem componentes na ZPP009 lida. A BOM cadastrada não confirma a previsão SAP desta ordem.'):missingUnit?'MB51 sem UM básica neste material/OP. O líquido está disponível para conferência, mas a unidade precisa ser confirmada.':row.sapPlanningIssue||'')||(missingOrder?'OP sem movimentos 261/262 na MB51 recebida. Confira o período e a extração completa; não é uma falta confirmada.':'')||rowWithScrap.consolidationIssue||
     (rowWithScrap.consumedWithScrap<0?`Consumo líquido negativo — confira os estornos ${usesZppActual?'na ZPP009':'262'}.`:
      'Sem cálculo confiável — confira BOM e movimentos da MB51.');
-   const review={...rowWithScrap,pending:null,consumptionCoverage:missingOrder?'missing_order':'review',s7000:balance7000(row),s2000:balance2000(row),s1500:other(row),available:null,covered:null,transferable2000:null,uncoveredBoth:null,request:null,stockSituation:'check_stock',completion:'review',action};
+   const review={...rowWithScrap,...(sparsePending&&!evidence?{consumed:null,sapConsumed:null,consumedWithScrap:null}:{}),pending:null,consumptionCoverage:sparsePending?'partial_extract':missingOrder?'missing_order':'review',s7000:balance7000(row),s2000:balance2000(row),s1500:other(row),available:null,covered:null,transferable2000:null,uncoveredBoth:null,request:null,stockSituation:'check_stock',completion:'review',action};
    reviewRows.push(review);allRows.push(review);continue;
   }
   if(rowWithScrap.pending<=0){
@@ -185,7 +204,7 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
  }
  const rows=result,completedRows=completed,sapPendingRows=sapPending,reviewRowsDecorated=reviewRows,allRowsDecorated=allRows;
  const scrapRows=allRowsDecorated.filter(row=>row.scrapStatus&&row.scrapStatus!=='none');
- return {rows,completed:completedRows,sapPending:sapPendingRows,reviewRows:reviewRowsDecorated,allRows:allRowsDecorated,scrapRows,scrapRecords,unknown,unknownByOp,orderStatus:{}};
+ return {rows,completed:completedRows,sapPending:sapPendingRows,reviewRows:reviewRowsDecorated,allRows:allRowsDecorated,scrapRows,scrapRecords,unknown,unknownByOp,sparseMb51Orders,orderStatus:{}};
 }
 
 /** Item OK: marcado pelo ADM ou de uma OP concluída pela equipe. Ele continua na lista

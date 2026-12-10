@@ -148,3 +148,19 @@ test('BOM × OP isolada: MB51 261/262 é a única fonte de consumo; saldo e SCRA
  assert.equal(report.completed[0].op,other);
  assert.equal(report.completed[0].pending,0);
 });
+
+test('MB51 isolada: uma extração Google de um único material não gera centenas de faltas falsas',()=>{
+ const op='19000004012';
+ const rows=Array.from({length:50},(_,i)=>({...material,id:String(i),material:'TEST-'+i,required:1}));
+ const joined=joinExcelMB51(rows,[op],[{Material:'TEST-0',Ordem:op,Quantidade:1,'Tipo de movimento':261}],true);
+ const data={...bom,...joined,mb51SourceByOp:{[op]:{source:'Google Sheets',readAt:'2026-12-10'}}};
+ const report=shortageReport(data,stock(100),null,stock(100),null,true);
+ assert.equal(report.completed.length,1);
+ assert.equal(report.rows.length,0);
+ assert.equal(report.reviewRows.length,49);
+ assert.deepEqual(report.sparseMb51Orders,[op]);
+ assert.equal(report.reviewRows[0].consumed,null);
+ assert.equal(report.reviewRows[0].request,null);
+ const full=shortageReport({...data,mb51SourceByOp:undefined},null,null,null,null,true);
+ assert.equal(full.rows.length,49);
+});
