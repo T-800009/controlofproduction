@@ -291,11 +291,11 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   if(row.mb51Only)return null;
   const marked=!!manualChecks[rowKey(row)];
   const automatic=row.completion==='complete';
-  return <div className="actions" style={{display:'flex',flexWrap:'wrap',gap:6,marginTop:8}}>
-   {!automatic&&<label style={{display:'grid',gap:3,fontSize:11}}>Conferência manual
-    {isAdmin?<select aria-label={`Conferência manual do material ${row.material} na OP ${row.op}`} value={marked?'ok':'no'} disabled={!checksReady||checksSaving||syncing} onChange={event=>void saveChecks([rowKey(row)],event.target.value==='ok')}><option value="no">Não · pendente</option><option value="ok">OK manual</option></select>:<span>{marked?'OK manual':'Não · pendente'}</span>}
-   </label>}
-   {isAdmin&&<button type="button" className="text-button" disabled={!!flagsBusy||syncing} aria-label={`Remover material ${row.material} de todas as OPs desta BOM`} onClick={()=>void setPartFlag(row.material,row.description,{removed:true})}>Remover das OPs</button>}
+  return <div className="part-actions">
+   {!automatic&&(isAdmin
+    ?<button type="button" className={`part-ok${marked?' is-on':''}`} aria-pressed={marked} disabled={!checksReady||checksSaving||syncing} aria-label={`${marked?'Desfazer OK manual':'Marcar OK manual'} do material ${row.material} na OP ${row.op}`} onClick={()=>void saveChecks([rowKey(row)],!marked)}>{marked?'✓ OK manual':'Marcar OK'}</button>
+    :<span className={`manual-state${marked?' is-on':''}`}>{marked?'✓ OK manual':'Pendente'}</span>)}
+   {isAdmin&&<button type="button" className="part-remove" disabled={!!flagsBusy||syncing} aria-label={`Remover material ${row.material} de todas as OPs desta BOM`} onClick={()=>void setPartFlag(row.material,row.description,{removed:true})}>Remover das OPs</button>}
   </div>;
  }
  const deferredSearch=useDeferredValue(search);

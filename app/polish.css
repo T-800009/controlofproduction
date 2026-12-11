@@ -209,3 +209,9 @@
 .scrap-migrate-list li.state-same small{color:var(--w-success-text)}
 .scrap-migrate .dialog-actions{flex-wrap:wrap}
 @media(max-width:560px){.scrap-migrate-list li{grid-template-columns:1fr auto}.scrap-migrate-list li small{grid-column:1/-1}}
+/* BOM × OP · coluna de situação: botões no lugar do seletor cortado */
+.shortage-scroll .manual-cell{width:152px!important;min-width:152px!important}
+.manual-cell .mb51-status{display:inline-block;white-space:nowrap}
+.manual-cell>small{display:block;margin-top:6px;font-size:10.5px;line-height:1.35;color:var(--w-text-3)}
+.manual-cell .part-actions .part-ok.is-on,.manual-cell .manual-state.is-on{color:var(--w-success-text);border-color:var(--w-success-text);background:rgb(var(--w-success-rgb,34 160 90) / .12)}
+.manual-cell .manual-state{display:block;padding:4px 6px;border-radius:6px;font-size:10.5px;font-weight:600;text-align:center;border:1px solid rgb(var(--w-ink) / .15);color:var(--w-text-2)}
