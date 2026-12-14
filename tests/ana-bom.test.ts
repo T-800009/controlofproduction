@@ -214,5 +214,5 @@ test('client refresh reads the current BOM, fresh Sheets and the same MB51 with 
  };
  t.after(()=>{globalThis.fetch=original;});
  const result=await readBomAnaCheck(data.id);assert.equal(find(result,'12892978-00').portal?.consumed,2);assert.equal(result.sourceReadAt.KOB1,'2026-11-11T11:00:00Z');
- assert.equal(requests.length,4);assert.ok(!requests.some(url=>/scrap|coois|status/i.test(url)));assert.ok(result.warnings.some(value=>value.includes('1 das 2')));
+ assert.equal(requests.length,5,'BOM, conector SAP, Google MB51, ZPP009 e KOB1');assert.ok(!requests.some(url=>/scrap|coois|status/i.test(url)));assert.ok(result.warnings.some(value=>value.includes('1 das 2')));
 });

@@ -1,3 +1,5 @@
+import {mergeMb51} from './mb51-merge.ts';
+import {loadLocalMb51} from './mb51-local-store.ts';
 import {zeroOrders,kobTotals,reconcileKob} from './kob-consumption.ts';
 import {buildAnaMigos,type AnaMigoPair,type AnaMigos} from './ana-migos.ts';
 import {convert,validateRows,type Dataset,type Row} from './materials.ts';
@@ -203,10 +205,29 @@ export async function readConsumptionMany(bases:Dataset[]):Promise<ConsumptionRe
 /** Same BOM×OP source selection and 261−262 reconciliation, without adding SCRAP to the audit. */
 export async function readBomMb51(base:Dataset):Promise<Dataset>{
  const url='/api/automatic?id='+encodeURIComponent(base.id);
- const primary=await consumptionSource(url);
  const rows=(base.registeredBomRows||base.rows).map(({sapRequirements,sapPlanningRequired,sapPlanningIssue,sapUnitSource,requiredSource,...row})=>row);
  const registered={...base,rows,registeredBomRows:rows,sapPlanning:undefined};
- const part=await joinOrderSources(registered,primary,()=>consumptionSource(url+'&source=google'),true);
+ // Every MB51 the site knows is joined: the file imported here, the SAP
+ // connector snapshot and the Google Sheets tab. A posting is immutable, so the
+ // union is the most complete view and an older copy can never hide a newer one.
+ const parts:{rows:Row[];label:string}[]=[],notes:string[]=[],times:string[]=[];
+ const local=await loadLocalMb51();
+ if(local?.rows.length){parts.push({rows:local.rows,label:'Arquivo MB51 importado'});times.push(local.savedAt);}
+ let primary:ConsumptionSource|null=null;
+ try{primary=await consumptionSource(url);parts.push({rows:primary.rows,label:primary.origin==='SAP'?'Conector SAP':'Google Sheets'});times.push(primary.readAt);}
+ catch(error){notes.push((error as Error).message);}
+ if(primary?.origin==='SAP'){
+  try{const google=await consumptionSource(url+'&source=google');parts.push({rows:google.rows,label:'Google Sheets'});times.push(google.readAt);}
+  catch(error){notes.push('Google Sheets: '+(error as Error).message);}
+ }
+ if(!parts.length)throw Error(notes[0]||'Não foi possível ler a MB51.');
+ const merged=mergeMb51(parts);
+ for(const part of merged.perSource)if(part.error)notes.push(part.label+': '+part.error);
+ if(!merged.rows.length)throw Error(notes[0]||'A MB51 lida não tem movimentos. Confira a aba MB51 ou importe a exportação do SAP.');
+ const readAt=times.filter(Boolean).sort().at(-1)||new Date().toISOString();
+ const origin=merged.perSource.filter(part=>part.rows).map(part=>`${part.label} (${part.added.toLocaleString('pt-BR')} de ${part.rows.toLocaleString('pt-BR')})`).join(' + ');
+ const source:ConsumptionSource={rows:merged.rows,orders:null,origin:'MB51 unificada: '+origin+(notes.length?' · '+notes.join(' · '):''),readAt};
+ const part=await joinOrderSources(registered,source,()=>Promise.reject(Error('MB51 indisponível.')),true);
  return consumptionDataset(registered,part,{scrap:undefined,scrapSource:''},part.readAt);
 }
 

@@ -660,3 +660,9 @@ html.production-large { font-size: 118.75%; }
   .production-shell .topbar.classic-topbar { position: static; }
 }
 @media print { .production-shell .classic-topbar { display: none !important; } }
+/* Cabeçalho clássico: abas numa linha só, sem ícones (como antes). */
+.shell:not(.production-shell) .classic-topbar .main-nav.production-main-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.shell:not(.production-shell) .classic-topbar .main-nav.production-main-nav::-webkit-scrollbar{display:none}
+.shell:not(.production-shell) .classic-topbar .main-nav.production-main-nav button svg{display:none}
+.shell:not(.production-shell) .classic-topbar .main-nav.production-main-nav button{flex:0 0 auto;white-space:nowrap}
+@media (max-width: 760px) { .shell .header-button.text-size-button { font-size: 13px !important; font-weight: 700; } }

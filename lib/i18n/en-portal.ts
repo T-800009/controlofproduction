@@ -572,6 +572,11 @@ export const text: Record<string, string> = {
   "Chassi sem OP nesta BOM": "Chassis without an order in this BOM",
   "Nº": "No.",
   "Linha": "Line",
+  "MB51 somada às leituras do site (planilha e SAP). Ela continua valendo ao recarregar a página.": "MB51 added to the site's readings (spreadsheet and SAP). It still counts after reloading the page.",
+  "MB51 conferida com a BOM ativa (somente nesta sessão).": "MB51 checked against the active BOM (this session only).",
+  "Marcar OK": "Mark OK",
+  "✓ OK manual": "✓ Manual OK",
+  "Pendente": "Pending",
 };
 
 export const templates: Record<string, string> = {

@@ -10,6 +10,15 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-181 — MB51 unificada, "Marcar tudo como OK" de volta e visual clássico
+
+- **MB51 unificada no BOM × OP.** O site junta todas as MB51 que conhece: o arquivo do botão **Adicionar MB51**, o retrato do conector SAP e a aba MB51 do Google Sheets. Lançamento do SAP não muda (estorno é outro documento), então a união é sempre a visão mais completa. O mesmo Doc.material + Item + ano conta uma vez só, mesmo vindo em formatos diferentes (ex.: 4901995370 e 4901995370.0).
+- **O arquivo importado não some mais.** "Adicionar MB51" guarda a exportação neste navegador e soma às anteriores. Ela continua valendo depois de recarregar a página ou clicar em Atualizar dados. Antes, ela valia só até a próxima atualização, e uma planilha mais antiga escondia os lançamentos novos (ex.: OP 19000004752, mangueira 18191108-00 lançada em 11/12).
+- **Marcar tudo como OK** voltou ao cabeçalho do BOM × OP (só ADM), marcando os itens pendentes da lista filtrada.
+- **Visual:** volta o cabeçalho clássico (abas numa linha, sem ícones) e o estilo de antes, sem perder a busca Ctrl K, o botão Aa e o Assistente PCP.
+
+---
+
 # MB51-167 — MB51 e saldos do conector antigos não escondem mais a planilha
 
 - Quando o banco tem um retrato da MB51 (ou de um depósito) enviado pelo conector SAP de "Atualizar saldos", o site usava esse retrato e ignorava a planilha Google. Depois da troca de conta, o banco novo veio com um retrato antigo, e o que o Robô SAP gravava na planilha não aparecia.

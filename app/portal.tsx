@@ -1,6 +1,7 @@
 "use client";
 import {readAutomatic,clearAutomaticCache} from '@/lib/automatic-worker-client';
 import {readLocalMb51} from '@/lib/local-mb51-file';
+import {addLocalMb51} from '@/lib/mb51-local-store';
 import {readWorkbook} from '@/lib/xlsx-read';
 import {AUTO_REFRESH_LABEL} from '@/lib/refresh';
 import {PORTAL_VERSION} from '@/lib/version';
@@ -186,11 +187,20 @@ export default function Portal(){
   setBusy(true);
   try{
    if(file.size>50*1024*1024)throw Error('Use uma MB51 de até 50 MB.');
-   const next=await readLocalMb51(await file.arrayBuffer(),currentData,file.name);
+   const {dataset:next,movements}=await readLocalMb51(await file.arrayBuffer(),currentData,file.name);
    if(!valid())return;
-   setData(next);setReadAt(next.updatedAt||'');setSyncError('');setSyncReady(true);setError('');
-   changeShortageView('materials');
-   toast.success('MB51 conferida com a BOM ativa.');
+   // Keep the file in this browser and join it with the connector and the
+   // Google Sheets MB51: it keeps counting after a reload or Atualizar dados.
+   let stored=false;
+   try{await addLocalMb51(movements,file.name);stored=true;}catch{/* browser storage unavailable: use the file for this session */}
+   if(stored){
+    const still=()=>epoch===requestNo.current&&active.current===currentData.id;
+    try{const d=await fullDataset();if(d&&still()){clearAutomaticCache();setSyncReady(false);await sync(d,false);}}
+    catch{if(still()){setData(next);setReadAt(next.updatedAt||'');setSyncError('');setSyncReady(true);setError('');}}
+    if(!still())return;
+   }else{setData(next);setReadAt(next.updatedAt||'');setSyncError('');setSyncReady(true);setError('');}
+   changeShortageView('missing');
+   toast.success(stored?'MB51 somada às leituras do site (planilha e SAP). Ela continua valendo ao recarregar a página.':'MB51 conferida com a BOM ativa (somente nesta sessão).',{duration:8000});
   }catch(e){if(valid())toast.error('Arquivo não aplicado. '+(e as Error).message,{duration:9000});}
   finally{setBusy(false);}
  }
@@ -316,7 +326,7 @@ export default function Portal(){
  const flattened=rows.map(r=>module==='consumo'?{Material:r.material,'Texto breve material':r.description,CLASSIFICAÇÃO:r.classification,'Qtd.necessária':r.required,UMB:r.unit,...r.consumption}:{Material:r.material,'Texto breve material':r.description,Centro:r.center,Depósito:r.depot,UMB:r.unit,'Utilização livre':r.quantity,'Val.utiliz.livre':r.value});const csv=x.utils.sheet_to_csv(x.utils.json_to_sheet(flattened),{FS:';'});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download=`${kind}-${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
  useEffect(()=>{const ctx=(document as any).modelContext;if(!ctx?.registerTool)return;const controller=new AbortController();Promise.resolve(ctx.registerTool({name:'navigate_production_module',description:'Abre o gráfico por OP, BOM × OP, Warehouse, saldo 7000 × projetos (devolução ao 2000), conferência da Ana, depósitos 7000 (BC12), 7001 (BC10 / BC22), 2000, 1500, Scrap Forms (baixa de centro de custo) e o dossiê de transferências cobradas do Warehouse.',inputSchema:{type:'object',properties:{module:{type:'string',enum:['grafico','consumo','warehouse','projetos','ana',...STOCK_MODULES.map(stock=>stock.id),'baixas','dossie','vin']}},required:['module'],additionalProperties:false},annotations:{readOnlyHint:true},execute:async(input:any)=>{if(!['grafico','consumo','warehouse','projetos','ana',...STOCK_MODULES.map(stock=>stock.id),'baixas','dossie','vin'].includes(input.module))throw Error('Módulo inválido');navigate(input.module);return {module:input.module};}},{signal:controller.signal})).catch(()=>{});return()=>controller.abort();},[]);
  const title=module==='atualizar-saldos'?'Atualizar saldos':module==='consumo'?(view==='chart'?'GRÁFICO POR OP':view==='warehouse'?'RESUMO WAREHOUSE':'BOM × OP'):module==='ana'?'CHECK BOMS':module==='projetos'?'SALDO 7000 / 7001 × PROJETOS':module==='baixas'?'SCRAP FORM':module==='dossie'?'DOSSIÊ WAREHOUSE':module==='vin'?'BOM × VIN':stock?.name.toUpperCase()||'ESTOQUE';
- return <div data-module={currentScreen} className={`shell production-shell${module==='ana'?' ana-mode':''}${module==='projetos'?' projects-mode':''}${module==='dossie'?' dossie-mode':''}${module==='vin'?' vin-mode':''}${module==='consumo'&&view==='chart'?' graph-mode':''}`}>
+ return <div data-module={currentScreen} className={`shell${module==='ana'?' ana-mode':''}${module==='projetos'?' projects-mode':''}${module==='dossie'?' dossie-mode':''}${module==='vin'?' vin-mode':''}${module==='consumo'&&view==='chart'?' graph-mode':''}`}>
   <Toaster/>
   <UpdateBanner/>
   <ProductionNavigation value={currentScreen} onNavigate={navigate} canUpdateSap={canUpdateSap} brand={<div className="brand"><WbydMark/><strong>WBYD<span>CONTROLE DE PRODUÇÃO</span></strong></div>} tools={<div className="header-right">
