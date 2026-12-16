@@ -184,3 +184,23 @@ export async function automaticAnaSource(requested:string,env:GoogleEnv):Promise
  const content=response.headers.get('content-type')||'';if(content.includes('text/html')){await response.body?.cancel();return Response.json({error:`A aba ${selected} exige autorização Google.`},{status:502,headers:{'Cache-Control':'no-store'}});}
  return new Response(response.body,{headers:{...responseHeaders('gviz'),'Content-Type':content||'text/javascript;charset=utf-8','X-Source-Sheet':selected}});
 }
+
+/** Aba "POSTO A POSTO" da planilha: tabela pequena, lida inteira (A:J). */
+export async function automaticPostoSheet(env:GoogleEnv):Promise<Response>{
+ const sheet='POSTO A POSTO',token=await googleToken(env);
+ const headers={'Cache-Control':'no-store'};
+ if(token){
+  const params=new URLSearchParams({majorDimension:'ROWS',valueRenderOption:'FORMATTED_VALUE'});
+  const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(`'${sheet}'!A1:J20000`)}?${params}`,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});
+  if(!response.ok){await response.body?.cancel();return Response.json({error:`Não foi possível ler a aba ${sheet} (HTTP ${response.status}). Confira o nome da aba e o acesso da conta de serviço.`},{status:502,headers});}
+  const body=await response.json() as any;
+  return Response.json({values:Array.isArray(body.values)?body.values:[]},{headers});
+ }
+ const response=await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?${new URLSearchParams({tqx:'out:json',sheet,headers:'0',tq:'select *'})}`,{signal:AbortSignal.timeout(20000)});
+ if(!response.ok){await response.body?.cancel();return Response.json({error:`Não foi possível ler a aba ${sheet} (HTTP ${response.status}).`},{status:502,headers});}
+ const raw=await response.text(),match=raw.match(/setResponse\(([\s\S]*)\);?\s*$/);
+ if(!match)return Response.json({error:`A aba ${sheet} exige autorização da planilha.`},{status:502,headers});
+ const table=JSON.parse(match[1]).table||{};
+ const values=(table.rows||[]).map((row:any)=>(row.c||[]).map((cell:any)=>cell?.f??cell?.v??''));
+ return Response.json({values},{headers});
+}

@@ -205,6 +205,7 @@ Nova aba **INVENTÁRIO** (grupo Materiais e estoque). Ela mostra os materiais de
 
 - Os filtros são: depósito (7000, 7001 ou os dois), posto (ou "Sem posto cadastrado"), Top 20/50/100/200/500 e uma busca por material, descrição ou posto.
 - Na coluna **Contado** você anota a quantidade contada. O site calcula a diferença em quantidade e em R$ contra o saldo do SAP.
+- Os postos também são lidos da aba **POSTO A POSTO** da planilha do site (colunas Posto, Uso no posto, SAP, Qtd BC10 / posto, Qtd BC22 / posto). Se o mesmo posto aparecer na planilha e numa BOM, ele aparece uma vez só (MB51-183).
 - As contagens ficam guardadas no navegador. **Exportar Excel** baixa a lista com contagem e diferença.
 
 ## Publicação

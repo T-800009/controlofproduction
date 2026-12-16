@@ -14,3 +14,19 @@ test('inventário ordena pelo valor e traz os postos',()=>{
  assert.equal(items[0].places.length,0);
  assert.deepEqual(countDifference(a,2),{quantity:-1,value:-500});
 });
+import {postoSheetRows} from '../lib/posto-sheet.ts';
+test('lê a aba POSTO A POSTO da planilha com título acima do cabeçalho',()=>{
+ const rows=postoSheetRows([
+  ['Posto a posto unificado'],
+  ['Posto','Uso no posto','SAP','Descrição','Qtd BC10 / posto','Qtd BC22 / posto','UM BC22'],
+  ['P0','SÓ BC10','20000001-00','PARAFUSO TESTE','4','','Não informada'],
+  ['P0,5','COMUM NO POSTO','20000002-00','ARRUELA TESTE','3','6','PCS'],
+  ['','','','','','',''],
+ ]);
+ assert.deepEqual(rows,[
+  {material:'20000001-00',posto:'P0',rack:'',location:'SÓ BC10 · Qtd BC10 4'},
+  {material:'20000002-00',posto:'P0,5',rack:'',location:'COMUM NO POSTO · Qtd BC10 3 / BC22 6'},
+ ]);
+ const items=inventoryItems([{depot:'7000',rows:[row('20000002-00',10,100,'7000')]}],[{project:'Planilha',rows},{project:'BOM X',rows:[rows[1]]}]);
+ assert.equal(items[0].places.length,1);assert.equal(items[0].places[0].project,'Planilha | BOM X');
+});

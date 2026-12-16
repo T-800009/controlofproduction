@@ -1,6 +1,6 @@
 import {stockUpdaterRoute,stockUpdaterAgentRoute} from './stock-updater';
 import {authRoute,accessRoute,loginPage,resolveAccess,requestLang,requestTheme,sameOrigin,type PortalRole,type PasswordEnv} from './auth';
-import {automaticSource,automaticCoois,automaticAnaSource} from './automatic';
+import {automaticSource,automaticCoois,automaticAnaSource,automaticPostoSheet} from './automatic';
 import {ensureSchema,ensureReadSchema,list,listPlans,updatePlanUnits,read,save,savePostoLayout,removeDataset,updateDatasetMeta,DatasetRemovalError,listManualChecks,manualChecksRevision,manualChecksStatus,updateManualChecks,clearManualChecks,opStatusRevision,listOpStatuses,updateOpStatus,updateOpStatuses,SAP_MB51_ID} from './storage';
 import {isOpStatus} from '../lib/op-status';
 import {anaNotesRoute} from './ana-notes';
@@ -60,7 +60,7 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     return Response.json({error:'Muitas consultas seguidas deste endereço. Aguarde um minuto e tente de novo.',code:'RATE_LIMITED',retryAfter:60},{status:429,headers:{'Cache-Control':'no-store','Retry-After':'60'}});
    }
    // Leituras do Google (MB51, saldos, fontes da Ana) custam cota da planilha: consulta sem senha tem freio próprio.
-   if(role==='viewer'&&(path==='/api/automatic'||path==='/api/coois'||path==='/api/ana-source')&&!allowRequest('source:'+(req.headers.get('CF-Connecting-IP')||'local'),VIEW_LIMITS.sources)){
+   if(role==='viewer'&&(path==='/api/automatic'||path==='/api/posto-sheet'||path==='/api/coois'||path==='/api/ana-source')&&!allowRequest('source:'+(req.headers.get('CF-Connecting-IP')||'local'),VIEW_LIMITS.sources)){
     return Response.json({error:'Muitas atualizações seguidas deste endereço. Aguarde um minuto e clique em Atualizar dados de novo.',code:'RATE_LIMITED',retryAfter:60},{status:429,headers:{'Cache-Control':'no-store','Retry-After':'60'}});
    }
    if(path==='/api/version')return json({version:PORTAL_VERSION,d1WriteQuotaSafe:true,signedSessionFallback:true,checkPages:true,chunkedEntries:true,readOnlyWithoutPassword:true,adminPasswordForChanges:true,accessModes:['open','closed'],viewLink:true,securityHeaders:true,loginOriginFix:true,viewerRateLimit:true,usagePanel:true,anaEmailTrilingual:true,checkBomsExplanations:true,checkBomsTextRevision:!!bindings.AI,languageToggle:true,chassisControl:true,chassisLabels:true,graficoEmailStartedOps:true,partFlags:true,manualOpItems:true,anyPdfImport:true,formalEmail:true,staleTabGuard:true,attachAnyPdf:true,ccApprovalOnLastPage:true,dossies:true,scrapForms:true,costCenterForms:true,costCenterFromSpreadsheet:true,costCenterMaxItems:300,legacyImport:true,scrapFormSignatureCheck:true,costCenterSheetRead:false,allOpsOk:true,stock7000Projects:true,planBoms:true,bomDelete:true,bomImportWithoutOpColumns:true,bomEditOps:true,stock7000SingleMb51Read:true,databaseProvider:databaseProvider(bindings),tursoSupported:true,databaseErrorCodes:true,revisionOnlyPolling:true,mb51Trace:true,scrapDocumentReconciliation:true,backgroundSourceProcessing:true,stockSources:STOCK_MODULES.map(stock=>({id:stock.id,sheet:stock.sheet})),warehouseClassFilter:true,spacedNavigation:true,operationalStatusChart:true,warehouseConsolidated:true,warehouseSharedBalance:true,opCardsWithoutSapCounts:true,responsiveLayout:true,anaNotesSingleColumn:true,anaOrderCards:true,production7000First:true,productionDepots:{BC12:"7000",BC22:"7001"},stock7001:true,stockUpdater:true,warehouse2000Comparison:true,mb51OrderCoverage:true,automaticSource:true,coois:true,cooisOptional:true,anaCheck:true,anaVisualOverview:true,anaPortugueseDescriptions:true,anaSharedNotes:true,anaAnalystRole:true,anaCooisPendingFlag:true,anaNativeSap:true,anaCostReferences:true,anaCurrencyTotals:true,anaCoverageAudit:true,opStatusAndConsumptionViews:true,anaOptionalMm60:true,anaSources:['KOB1','ZPP009','MM60','COOIS'],physicalFinalization:false,manualOpStatus:true,stockSingleRead:true,stock2000:true,stockHeaderMapping:true,opClassChart:true,mainChartNavigation:true,fullWidthLayout:true,topTableScroll:true,sapOnlyPending:false,neutralTheme:true,excelFormula:false,formulaKeyFallback:true,footerBomUpload:true,multipleBoms:true,autoBomRevision:true,scrap:true,scrapDiagnostics:true,scrapConsumption:true,scrapNetting:true,overageNotShortage:true,sharedAdminChecks:true,viewerReadOnly:true,bulkManualChecks:true,instantSharedChecks:true,refreshIntervalMinutes:0,manualRefreshOnly:true,fixedBomItems:true,performanceOptimized:true});
@@ -368,6 +368,10 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
      :stale?Response.json({rows:stale.snapshot.rows,orders:stale.snapshot.ops},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-mb51','X-Source-Read-At':stale.snapshot.updatedAt||''}}):null;
     try{const google=await automaticSource(id,env);if(google.ok||!stale)return google;await google.body?.cancel();return fallback()!;}
     catch{return fallback()||json({error:'Falha na leitura Google. Confira a conexão e tente novamente.'},502);}
+   }
+   if(path==='/api/posto-sheet'){
+    if(req.method!=='GET')return json({error:'Método não permitido.'},405);
+    return await automaticPostoSheet(env);
    }
    if(path==='/api/coois'){
     if(req.method!=='GET')return json({error:'Método não permitido.'},405);

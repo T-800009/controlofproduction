@@ -18,7 +18,9 @@ export function inventoryItems(stock:{depot:string;rows:Row[]}[],postos:PostoSou
   const material=partNumber(row.material);if(!material)continue;
   const list=places.get(material)||[];
   const label=postoLocationLabel(row);
-  if(!list.some(place=>place.label===label&&place.project===source.project))list.push({posto:row.posto,label,project:source.project});
+  const same=list.find(place=>place.label===label);
+  if(!same)list.push({posto:row.posto,label,project:source.project});
+  else if(!same.project.split(' | ').includes(source.project))same.project+=' | '+source.project;
   places.set(material,list);
  }
  const items=new Map<string,InventoryItem>();
