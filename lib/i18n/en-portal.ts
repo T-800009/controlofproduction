@@ -333,7 +333,7 @@ export const text: Record<string, string> = {
   "Apagar definitivamente": "Delete permanently",
   "O portal foi atualizado. Recarregue para usar a versão nova.": "The portal has been updated. Reload to use the new version.",
   "Atualizar agora": "Update now",
-  "CONTROLE DE PRODUÇÃO · MB51-39": "PRODUCTION CONTROL · MB51-39",
+  "Detalhe:": "Detail:",
   "Não foi possível exibir esta tela": "This screen could not be displayed",
   "Ocorreu um erro na interface. Recarregue para tentar novamente. Se continuar, envie um print desta mensagem.": "An error occurred in the interface. Reload to try again. If it keeps happening, send a screenshot of this message.",
   "Recarregar site": "Reload site",

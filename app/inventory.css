@@ -40,3 +40,4 @@
 .inventory th:first-child,.inventory td.rank{width:1%;white-space:nowrap}
 .inventory .places{min-width:300px}
 .inventory .places span{white-space:normal}
+.inventory td:nth-child(2),.inventory th:nth-child(2){width:26%}.inventory .places,.inventory th:nth-child(7){width:30%}

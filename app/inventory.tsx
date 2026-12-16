@@ -61,7 +61,7 @@ export default function Inventory(){
  }
  useEffect(()=>{void load();},[]);
 
- const postos=useMemo(()=>[...new Set(items.flatMap(item=>item.places.map(place=>place.posto)))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true})),[items]);
+ const postos=useMemo(()=>[...new Set(items.flatMap(item=>item.places.map(place=>String(place.posto))))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true})),[items]);
  const shown=useMemo(()=>{
   const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list=items.filter(item=>(depot==='todos'||item.depot===depot)
