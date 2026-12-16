@@ -1,0 +1,145 @@
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {ClipboardList,Download,MapPin,RefreshCw,Search} from 'lucide-react';
+import {requestJson} from '@/lib/api';
+import type {Dataset} from '@/lib/materials';
+import {readAutomatic,clearAutomaticCache} from '@/lib/automatic-worker-client';
+import {inventoryItems,countDifference,type InventoryItem,type PostoSource} from '@/lib/inventory';
+import type {PostoResponse} from '@/lib/posto-a-posto';
+import './inventory.css';
+
+const DEPOTS=['7000','7001'] as const;
+const COUNT_KEY='wbyd:inventario:contagem';
+type Counts=Record<string,{counted:number;at:string}>;
+const money=(value:number|null|undefined)=>value===null||value===undefined?'—':value.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const qty=(value:number|null|undefined)=>value===null||value===undefined?'—':value.toLocaleString('pt-BR',{maximumFractionDigits:3});
+function loadCounts():Counts{try{return JSON.parse(localStorage.getItem(COUNT_KEY)||'{}')||{};}catch{return {};}}
+function saveCounts(counts:Counts){try{localStorage.setItem(COUNT_KEY,JSON.stringify(counts));}catch{/* sem armazenamento: vale nesta sessão */}}
+
+export default function Inventory(){
+ const [items,setItems]=useState<InventoryItem[]>([]);
+ const [loading,setLoading]=useState(true),[step,setStep]=useState(''),[errors,setErrors]=useState<string[]>([]);
+ const [readAt,setReadAt]=useState(''),[postoCount,setPostoCount]=useState(0);
+ const [depot,setDepot]=useState<'todos'|'7000'|'7001'>('todos');
+ const [top,setTop]=useState(50),[query,setQuery]=useState(''),[posto,setPosto]=useState('');
+ const [counts,setCounts]=useState<Counts>(loadCounts);
+ const run=useRef(0);
+
+ async function load(fresh=false){
+  const n=++run.current;
+  setLoading(true);setErrors([]);
+  const problems:string[]=[];
+  try{
+   if(fresh)clearAutomaticCache();
+   setStep('Lendo o saldo dos depósitos 7000 e 7001…');
+   const stock=(await Promise.all(DEPOTS.map(async id=>{
+    try{const base:Dataset=await requestJson('/api/data?id='+id);const data=await readAutomatic(base);return {depot:id,rows:data.rows,readAt:data.updatedAt||''};}
+    catch(e){problems.push(`Depósito ${id}: ${(e as Error).message}`);return null;}
+   }))).filter(Boolean) as {depot:string;rows:any[];readAt:string}[];
+   if(n!==run.current)return;
+   setStep('Lendo o Posto a Posto das BOMs…');
+   const boms:{id:string;name:string;revision:string}[]=await requestJson('/api/data').then(list=>Array.isArray(list)?list:[],()=>[]);
+   const plans:{id:string;name:string;revision:string}[]=await requestJson('/api/plan-boms').then(body=>Array.isArray(body?.plans)?body.plans:[],()=>[]);
+   const sources=(await Promise.all([...boms.filter(bom=>bom.id?.startsWith('consumo:')),...plans].map(async project=>{
+    try{const body:PostoResponse=await requestJson('/api/posto-a-posto?id='+encodeURIComponent(project.id));return body.layout?.rows?.length?{project:[project.name,project.revision].filter(Boolean).join(' · '),rows:body.layout.rows}:null;}
+    catch{return null;}
+   }))).filter(Boolean) as PostoSource[];
+   if(n!==run.current)return;
+   if(!stock.length)throw Error(problems.join(' ')||'Nenhum depósito pôde ser lido.');
+   setItems(inventoryItems(stock,sources));
+   setPostoCount(sources.length);
+   setReadAt(stock.map(entry=>entry.readAt).filter(Boolean).sort().at(-1)||new Date().toISOString());
+   setErrors(problems);
+  }catch(e){if(n===run.current)setErrors([(e as Error).message,...problems.filter(p=>p!==(e as Error).message)]);}
+  finally{if(n===run.current){setLoading(false);setStep('');}}
+ }
+ useEffect(()=>{void load();},[]);
+
+ const postos=useMemo(()=>[...new Set(items.flatMap(item=>item.places.map(place=>place.posto)))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true})),[items]);
+ const shown=useMemo(()=>{
+  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list=items.filter(item=>(depot==='todos'||item.depot===depot)
+   &&(!posto||(posto==='sem'?!item.places.length:item.places.some(place=>place.posto===posto)))
+   &&words.every(word=>`${item.material} ${item.description} ${item.places.map(p=>p.label).join(' ')}`.toLowerCase().includes(word)));
+  return list.slice(0,top);
+ },[items,depot,top,query,posto]);
+ const totals=useMemo(()=>{
+  let value=0,counted=0,diff=0;
+  for(const item of shown){value+=item.value;const entry=counts[item.key];if(entry){counted++;diff+=countDifference(item,entry.counted)?.value||0;}}
+  return {value,counted,diff};
+ },[shown,counts]);
+
+ function setCount(item:InventoryItem,raw:string){
+  setCounts(current=>{
+   const next={...current};
+   const parsed=raw.trim()===''?null:Number(raw.replace(/\./g,'').replace(',','.'));
+   if(parsed===null||!Number.isFinite(parsed)||parsed<0)delete next[item.key];
+   else next[item.key]={counted:parsed,at:new Date().toISOString()};
+   saveCounts(next);return next;
+  });
+ }
+ function clearCounts(){if(!window.confirm('Apagar todas as contagens anotadas neste navegador?'))return;setCounts({});saveCounts({});}
+
+ async function exportExcel(){
+  const x=await import('xlsx');
+  const rows=shown.map((item,index)=>{
+   const entry=counts[item.key],diff=entry?countDifference(item,entry.counted):null;
+   return {'#':index+1,Depósito:item.depot,Material:item.material,Descrição:item.description,UM:item.unit,'Saldo SAP':item.quantity,'Valor unitário (R$)':item.unitValue===null?null:Math.round(item.unitValue*100)/100,'Valor total (R$)':Math.round(item.value*100)/100,
+    Postos:item.places.map(place=>`${place.label} (${place.project})`).join(' | ')||'Sem posto cadastrado',
+    'Contado':entry?.counted??null,'Diferença (qtd)':diff?.quantity??null,'Diferença (R$)':diff?.value??null,'Contado em':entry?new Date(entry.at).toLocaleString('pt-BR'):''};
+  });
+  const book=x.utils.book_new(),sheet=x.utils.json_to_sheet(rows);
+  sheet['!cols']=[{wch:4},{wch:9},{wch:14},{wch:40},{wch:6},{wch:11},{wch:14},{wch:14},{wch:60},{wch:9},{wch:13},{wch:13},{wch:18}];
+  x.utils.book_append_sheet(book,sheet,'Inventario');
+  x.writeFile(book,`Inventario_7000_7001_${new Date().toISOString().slice(0,10)}.xlsx`);
+ }
+
+ return <section className="inventory panel" aria-busy={loading}>
+  <div className="inventory-head">
+   <div>
+    <h2><ClipboardList size={20} aria-hidden="true"/>Inventário dos materiais de maior valor</h2>
+    <p>Saldo livre do SAP nos depósitos 7000 e 7001, do maior valor total para o menor, com os postos de cada material pelo Posto a Posto das BOMs.{readAt&&<> Saldo lido em {new Date(readAt).toLocaleString('pt-BR')}.</>} {postoCount?`${postoCount} Posto a Posto lido(s).`:''}</p>
+   </div>
+   <div className="inventory-actions">
+    <button type="button" className="primary" disabled={loading} onClick={()=>void load(true)}><RefreshCw size={16} className={loading?'spin':''}/>{loading?step||'Lendo…':'Atualizar saldos'}</button>
+    <button type="button" disabled={loading||!shown.length} onClick={()=>void exportExcel()}><Download size={16}/>Exportar Excel</button>
+   </div>
+  </div>
+  {errors.map(message=><p key={message} className="notice danger" role="alert">{message}</p>)}
+  <div className="inventory-filters">
+   <label className="search"><Search size={15} aria-hidden="true"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Material, descrição ou posto" aria-label="Buscar no inventário"/></label>
+   <select value={depot} onChange={e=>setDepot(e.target.value as any)} aria-label="Depósito"><option value="todos">7000 + 7001</option><option value="7000">Só 7000</option><option value="7001">Só 7001</option></select>
+   <select value={posto} onChange={e=>setPosto(e.target.value)} aria-label="Posto"><option value="">Todos os postos</option>{postos.map(p=><option key={p} value={p}>{p}</option>)}<option value="sem">Sem posto cadastrado</option></select>
+   <select value={top} onChange={e=>setTop(Number(e.target.value))} aria-label="Quantidade de materiais">{[20,50,100,200,500].map(n=><option key={n} value={n}>Top {n}</option>)}</select>
+  </div>
+  <div className="inventory-totals">
+   <span><b>{shown.length}</b> materiais</span>
+   <span>Valor na lista <b>{money(totals.value)}</b></span>
+   <span>Contados <b>{totals.counted}/{shown.length}</b></span>
+   <span className={totals.diff<0?'is-neg':totals.diff>0?'is-pos':''}>Diferença contada <b>{money(totals.diff)}</b></span>
+   {Object.keys(counts).length>0&&<button type="button" className="link" onClick={clearCounts}>Limpar contagens</button>}
+  </div>
+  <div className="inventory-scroll">
+   <table>
+    <thead><tr><th>#</th><th>Material</th><th>Dep.</th><th className="num">Saldo SAP</th><th className="num">Valor unit.</th><th className="num">Valor total</th><th>Postos</th><th className="num">Contado</th><th className="num">Diferença</th></tr></thead>
+    <tbody>
+     {shown.map((item,index)=>{
+      const entry=counts[item.key],diff=entry?countDifference(item,entry.counted):null;
+      return <tr key={item.key} className={diff?diff.quantity===0?'is-ok':'is-diff':''}>
+       <td className="rank">{index+1}</td>
+       <td><b className="code">{item.material}</b><small>{item.description}</small></td>
+       <td><span className="depot">{item.depot}</span></td>
+       <td className="num">{qty(item.quantity)} <small>{item.unit}</small></td>
+       <td className="num">{money(item.unitValue)}</td>
+       <td className="num"><b>{money(item.value)}</b></td>
+       <td className="places">{item.places.length?item.places.map(place=><span key={place.label+place.project} title={place.project}><MapPin size={12} aria-hidden="true"/>{place.label}</span>):<em>Sem posto cadastrado</em>}</td>
+       <td className="num"><input inputMode="decimal" aria-label={`Quantidade contada de ${item.material} no ${item.depot}`} defaultValue={entry?String(entry.counted).replace('.',','):''} onBlur={e=>setCount(item,e.target.value)} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur();}}/></td>
+       <td className="num">{diff?<><b>{diff.quantity>0?'+':''}{qty(diff.quantity)}</b><small>{money(diff.value)}</small></>:'—'}</td>
+      </tr>;
+     })}
+     {!loading&&!shown.length&&<tr><td colSpan={9} className="empty">Nenhum material com saldo e valor para esses filtros.</td></tr>}
+    </tbody>
+   </table>
+  </div>
+  <p className="inventory-note">As contagens ficam guardadas neste navegador. Para juntar a equipe, use <b>Exportar Excel</b> com as colunas de contagem e diferença.</p>
+ </section>;
+}

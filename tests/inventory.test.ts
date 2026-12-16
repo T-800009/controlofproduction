@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {inventoryItems,countDifference} from '../lib/inventory.ts';
+const row=(material:string,quantity:number,value:number,depot:string)=>({material,description:'TESTE '+material,unit:'PC',quantity,value,depot,center:'BR02'}) as any;
+test('inventário ordena pelo valor e traz os postos',()=>{
+ const items=inventoryItems([
+  {depot:'7000',rows:[row('20000001-00',2,1000,'7000'),row('20000001-00',1,500,'7000'),row('20000002-00',5,9000,'7000'),row('20000003-00',0,0,'7000')]},
+  {depot:'7001',rows:[row('20000001-00',4,3000,'7001')]},
+ ],[{project:'BC12 · teste',rows:[{material:'20000001-00',posto:'P5',rack:'R1',location:''},{material:'20000001-00',posto:'P2',rack:'',location:''}] as any}]);
+ assert.deepEqual(items.map(i=>i.key),['7000|20000002-00','7001|20000001-00','7000|20000001-00']);
+ const a=items[2];
+ assert.equal(a.quantity,3);assert.equal(a.value,1500);assert.equal(a.unitValue,500);
+ assert.deepEqual(a.places.map(p=>p.posto),['P2','P5']);
+ assert.equal(items[0].places.length,0);
+ assert.deepEqual(countDifference(a,2),{quantity:-1,value:-500});
+});

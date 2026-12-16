@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
-import {ArrowDownLeft,ArrowRight,Boxes,ClipboardCheck,Command,FileCheck2,LayoutGrid,Menu,Package,RefreshCw,Search,Truck,Warehouse,X,type LucideIcon} from 'lucide-react';
+import {ArrowDownLeft,ArrowRight,Boxes,ClipboardCheck,ClipboardList,Command,FileCheck2,LayoutGrid,Menu,Package,RefreshCw,Search,Truck,Warehouse,X,type LucideIcon} from 'lucide-react';
 import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 
@@ -11,6 +11,7 @@ const destinations:Destination[]=[
  {id:'vin',label:'BOM × VIN',title:'BOM × VIN',group:'Produção',description:'Consulte chassis, vínculos e etiquetas.',icon:Truck,keywords:["chassi","chassis","etiqueta","vin","riese"]},
  {id:'warehouse',label:'WAREHOUSE',title:'Warehouse',group:'Materiais e estoque',description:'Confira o atendimento dos materiais por OP.',icon:Warehouse,keywords:["almoxarifado","armazem","armazém","faltantes"]},
  {id:'projetos',label:'7000 / 7001 × PROJETOS',title:'Saldos por projeto',group:'Materiais e estoque',description:'Acompanhe saldos e devoluções ao Warehouse.',icon:ArrowDownLeft,keywords:["devolucao","devolução","físico","sistemico","sistêmico","posto","a","posto","carrinho"]},
+ {id:'inventario',label:'INVENTÁRIO',title:'Inventário',group:'Materiais e estoque',description:'Materiais de maior valor do 7000 e 7001, com os postos.',icon:ClipboardList,keywords:["inventario","inventário","contagem","valor","caro","posto","7000","7001"]},
  {id:'7000',label:'7000',title:'Depósito 7000',group:'Depósitos',description:'Materiais e saldos do depósito 7000.',icon:Package,keywords:["estoque","bc12","fabrica","fábrica","1","mb52","stock","inventory"]},
  {id:'7001',label:'7001',title:'Depósito 7001',group:'Depósitos',description:'Materiais e saldos do depósito 7001.',icon:Package,keywords:["estoque","bc22","fabrica","fábrica","2","mb52","stock","inventory"]},
  {id:'2000',label:'2000',title:'Depósito 2000',group:'Depósitos',description:'Disponibilidade de materiais no Warehouse.',icon:Package,keywords:["estoque","warehouse","mb52","stock","inventory"]},

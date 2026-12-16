@@ -198,6 +198,15 @@ O plano grátis do Cloudflare D1 grava até **100 mil linhas por dia**, somando 
   - O controle de chassis do Rogério também fica em blocos, e cada linha do banco cabe na cópia do banco (`scripts/copiar-banco-d1.mjs`).
 - **O que já está salvo continua valendo:** BOMs e marcações antigas aparecem normalmente. A BOM passa para o formato novo na próxima importação e as marcações, na primeira alteração (custa poucas dezenas de gravações).
 
+
+## Inventário (MB51-182)
+
+Nova aba **INVENTÁRIO** (grupo Materiais e estoque). Ela mostra os materiais de maior valor total nos depósitos **7000 e 7001**, a partir do saldo do SAP, e os **postos** de cada um, lidos do Posto a Posto de todas as BOMs.
+
+- Os filtros são: depósito (7000, 7001 ou os dois), posto (ou "Sem posto cadastrado"), Top 20/50/100/200/500 e uma busca por material, descrição ou posto.
+- Na coluna **Contado** você anota a quantidade contada. O site calcula a diferença em quantidade e em R$ contra o saldo do SAP.
+- As contagens ficam guardadas no navegador. **Exportar Excel** baixa a lista com contagem e diferença.
+
 ## Publicação
 
 1. Envie ao GitHub como sempre; o build publica sozinho. As tabelas novas (`manual_check_pages` e `chassis_parts`) são criadas sozinhas.

@@ -1,0 +1,39 @@
+.inventory{padding:20px;display:flex;flex-direction:column;gap:14px}
+.inventory-head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start}
+.inventory-head h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:1.1rem}
+.inventory-head p{margin:0;max-width:820px;color:var(--w-text-2);font-size:.8125rem;line-height:1.5}
+.inventory-actions{display:flex;gap:8px;flex-wrap:wrap}
+.inventory-actions button{display:inline-flex;align-items:center;gap:6px}
+.inventory-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.inventory-filters .search{flex:1 1 280px;display:flex;align-items:center;gap:8px;padding:0 12px;min-height:40px;border:1px solid var(--w-border);border-radius:8px;background:var(--w-surface)}
+.inventory-filters .search input{flex:1;border:0;background:transparent;color:var(--w-text);min-height:38px;outline:0}
+.inventory-filters select{min-height:40px;padding:0 10px;border-radius:8px;border:1px solid var(--w-border);background:var(--w-surface);color:var(--w-text)}
+.inventory-totals{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:.8125rem;color:var(--w-text-2)}
+.inventory-totals b{color:var(--w-text)}
+.inventory-totals .is-neg b{color:var(--w-danger-text)}
+.inventory-totals .is-pos b{color:var(--w-success-text)}
+.inventory-totals .link{background:none;border:0;padding:0;color:var(--w-brand-text);text-decoration:underline;cursor:pointer;font-size:.8125rem}
+.inventory-scroll{overflow:auto;max-height:70vh;border:1px solid var(--w-border);border-radius:10px}
+.inventory table{width:100%;border-collapse:collapse;font-size:.8125rem;font-variant-numeric:tabular-nums}
+.inventory thead th{position:sticky;top:0;z-index:1;background:var(--w-head,var(--w-surface-2));text-align:left;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--w-text-2);padding:10px 12px;border-bottom:1px solid var(--w-border)}
+.inventory td{padding:10px 12px;border-bottom:1px solid var(--w-border);vertical-align:top}
+.inventory tbody tr:hover{background:rgb(var(--w-brand-rgb) / .05)}
+.inventory .num{text-align:right;white-space:nowrap}
+.inventory td small{display:block;color:var(--w-text-3);font-size:.72rem;margin-top:2px}
+.inventory td.num small{display:inline;margin:0}
+.inventory td.num b+small{display:block}
+.inventory .rank{color:var(--w-text-3);width:34px}
+.inventory .code{font-weight:700}
+.inventory .depot{display:inline-block;padding:2px 7px;border-radius:6px;border:1px solid var(--w-border);font-weight:700;font-size:.72rem}
+.inventory .places{min-width:220px}
+.inventory .places span{display:inline-flex;align-items:center;gap:4px;margin:0 6px 4px 0;padding:2px 7px;border-radius:6px;background:var(--w-surface-2);font-size:.75rem;white-space:nowrap}
+.inventory .places em{color:var(--w-text-3);font-size:.75rem}
+.inventory td input{width:86px;min-height:32px;padding:0 8px;text-align:right;border:1px solid var(--w-border);border-radius:6px;background:var(--w-surface);color:var(--w-text);font:inherit}
+.inventory tr.is-ok td:last-child b{color:var(--w-success-text)}
+.inventory tr.is-diff td:last-child b{color:var(--w-danger-text)}
+.inventory .empty{text-align:center;color:var(--w-text-3);padding:28px}
+.inventory-note{margin:0;font-size:.75rem;color:var(--w-text-3)}
+@media(max-width:760px){.inventory{padding:14px}.inventory .places{min-width:160px}}
+.inventory th:first-child,.inventory td.rank{width:40px}
+.inventory td:nth-child(2){min-width:240px}
+.inventory td:nth-child(2) small{white-space:normal}
