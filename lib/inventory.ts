@@ -42,6 +42,14 @@ export function inventoryItems(stock:{depot:string;rows:Row[]}[],postos:PostoSou
 }
 
 /** Diferença da contagem: positivo = sobra física, negativo = falta física. */
+/** Part number de engenharia: o prefixo da descrição antes do "_" (ex.: "BC12S01-2105700AC_CONJ ..."). Vazio quando a descrição não traz um. */
+export function engineeringPartNumber(description:string):string{
+ const match=/^\s*([A-Za-z0-9][A-Za-z0-9.\-]*)\s*_/.exec(description||'');
+ if(!match)return '';
+ const pn=match[1];
+ return pn.length>=6&&/\d/.test(pn)&&/[A-Za-z]/.test(pn)?pn.toUpperCase():'';
+}
+
 export function countDifference(item:Pick<InventoryItem,'quantity'|'unitValue'>,counted:number|null){
  if(counted===null||!Number.isFinite(counted))return null;
  const quantity=Math.round((counted-item.quantity)*1000)/1000;

@@ -56,3 +56,14 @@ test('curva ABC por volume × valor: item barato com muito volume entra no A',()
  assert.equal(abc.get('7000|20000003-00'),'B');
  assert.equal(abc.get('7000|20000005-00'),'C');
 });
+
+import {engineeringPartNumber} from '../lib/inventory.ts';
+test('PN engenharia vem do prefixo da descrição antes do "_"',()=>{
+ assert.equal(engineeringPartNumber('BC12S01-2105700AC_CONJ TOMADA RECARGA'),'BC12S01-2105700AC');
+ assert.equal(engineeringPartNumber('BC10S01-8125230_GERENCIAMENTO BATERIA'),'BC10S01-8125230');
+ assert.equal(engineeringPartNumber('Q1841245TF61KHP1.75_PARAFUSO Q1841245TF6'),'Q1841245TF61KHP1.75');
+ assert.equal(engineeringPartNumber('RECIPIENTES PARA GASES COMPRIMIDOS SENDO'),'');
+ assert.equal(engineeringPartNumber('MANGUEIRA DE BORRACHA EPDM 7MM'),'');
+ assert.equal(engineeringPartNumber('PA66_ABRACADEIRA 8X400 _PA66 _PRE'),'');
+ assert.equal(engineeringPartNumber('Selante _ J2JJGYW _ Cor original _ 300ML'),'');
+});

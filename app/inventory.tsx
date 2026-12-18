@@ -3,7 +3,7 @@ import {ClipboardList,Download,MapPin,RefreshCw,Search} from 'lucide-react';
 import {requestJson} from '@/lib/api';
 import type {Dataset} from '@/lib/materials';
 import {readAutomatic,clearAutomaticCache} from '@/lib/automatic-worker-client';
-import {inventoryItems,countDifference,abcClasses,ABC_LIMITS,type AbcClass,type InventoryItem,type PostoSource} from '@/lib/inventory';
+import {inventoryItems,countDifference,abcClasses,engineeringPartNumber,ABC_LIMITS,type AbcClass,type InventoryItem,type PostoSource} from '@/lib/inventory';
 import type {PostoResponse} from '@/lib/posto-a-posto';
 import {postoSheetRows,etiquetasPostoSources} from '@/lib/posto-sheet';
 import './inventory.css';
@@ -80,7 +80,7 @@ export default function Inventory(){
   const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list=inDepot.filter(item=>(!abcFilter||abc.get(item.key)===abcFilter)
    &&(!posto||(posto==='sem'?!item.places.length:item.places.some(place=>place.posto===posto)))
-   &&words.every(word=>`${item.material} ${item.description} ${item.places.map(p=>p.label).join(' ')}`.toLowerCase().includes(word)));
+   &&words.every(word=>`${item.material} ${engineeringPartNumber(item.description)} ${item.description} ${item.places.map(p=>p.label).join(' ')}`.toLowerCase().includes(word)));
   return top?list.slice(0,top):list;
  },[inDepot,abc,abcFilter,top,query,posto]);
  const totals=useMemo(()=>{
@@ -104,7 +104,7 @@ export default function Inventory(){
   const x=await import('xlsx');
   const rows=shown.map((item,index)=>{
    const entry=counts[item.key],diff=entry?countDifference(item,entry.counted):null;
-   return {'#':index+1,Classe:abc.get(item.key)||'C',Depósito:item.depot,Material:item.material,Descrição:item.description,UM:item.unit,'Saldo SAP':item.quantity,'Valor unitário (R$)':item.unitValue===null?null:Math.round(item.unitValue*100)/100,'Valor total (R$)':Math.round(item.value*100)/100,
+   return {'#':index+1,Classe:abc.get(item.key)||'C',Depósito:item.depot,Material:item.material,'PN engenharia':engineeringPartNumber(item.description),Descrição:item.description,UM:item.unit,'Saldo SAP':item.quantity,'Valor unitário (R$)':item.unitValue===null?null:Math.round(item.unitValue*100)/100,'Valor total (R$)':Math.round(item.value*100)/100,
     Postos:item.places.map(place=>`${place.label} (${place.project})`).join(' | ')||'Sem posto cadastrado',
     'Contado':entry?.counted??null,'Diferença (qtd)':diff?.quantity??null,'Diferença (R$)':diff?.value??null,'Contado em':entry?new Date(entry.at).toLocaleString('pt-BR'):''};
   });
@@ -127,7 +127,7 @@ export default function Inventory(){
   </div>
   {errors.map(message=><p key={message} className="notice danger" role="alert">{message}</p>)}
   <div className="inventory-filters">
-   <label className="search"><Search size={15} aria-hidden="true"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Material, descrição ou posto" aria-label="Buscar no inventário"/></label>
+   <label className="search"><Search size={15} aria-hidden="true"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Material, PN engenharia, descrição ou posto" aria-label="Buscar no inventário"/></label>
    <select value={depot} onChange={e=>setDepot(e.target.value as any)} aria-label="Depósito"><option value="todos">7000 + 7001</option><option value="7000">Só 7000</option><option value="7001">Só 7001</option></select>
    <select value={posto} onChange={e=>setPosto(e.target.value)} aria-label="Posto"><option value="">Todos os postos</option>{postos.map(p=><option key={p} value={p}>{p}</option>)}<option value="sem">Sem posto cadastrado</option></select>
    <select value={abcFilter} onChange={e=>setAbcFilter(e.target.value as any)} aria-label="Classe ABC"><option value="">Classes A, B e C</option><option value="A">Só classe A</option><option value="B">Só classe B</option><option value="C">Só classe C</option></select>
@@ -156,7 +156,7 @@ export default function Inventory(){
       return <tr key={item.key} className={diff?diff.quantity===0?'is-ok':'is-diff':''}>
        <td className="rank">{index+1}</td>
        <td><span className={'abc-badge abc-'+(abc.get(item.key)||'C').toLowerCase()}>{abc.get(item.key)||'C'}</span></td>
-       <td><b className="code">{item.material}</b><small>{item.description}</small></td>
+       <td><b className="code">{item.material}</b>{engineeringPartNumber(item.description)&&<span className="eng-pn">PN eng. {engineeringPartNumber(item.description)}</span>}<small>{item.description}</small></td>
        <td><span className="depot">{item.depot}</span></td>
        <td className="num">{qty(item.quantity)} <small>{item.unit}</small></td>
        <td className="num">{money(item.unitValue)}</td>

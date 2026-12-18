@@ -24,6 +24,7 @@
 .inventory td.num b+small{display:block}
 .inventory .rank{color:var(--w-text-3);width:34px}
 .inventory .code{font-weight:700}
+.inventory .eng-pn{display:block;margin-top:3px;font-size:.78rem;font-weight:600;color:var(--w-text-2);letter-spacing:.2px;overflow-wrap:anywhere}
 .inventory .depot{display:inline-block;padding:2px 7px;border-radius:6px;border:1px solid var(--w-border);font-weight:700;font-size:.72rem}
 .inventory .places{min-width:220px}
 .inventory .places span{display:inline-flex;align-items:center;gap:4px;margin:0 6px 4px 0;padding:2px 7px;border-radius:6px;background:var(--w-surface-2);font-size:.75rem;white-space:nowrap}
