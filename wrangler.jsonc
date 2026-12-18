@@ -28,6 +28,13 @@
   },
   // A conta ribero731 já possui este D1. O deploy confere o UUID antes
   // de vinculá-lo. Nunca cria outro banco nem escreve na conta de origem.
+  // Site de etiquetas (mesma conta): o Inventário lê dele o Posto a Posto e os endereços.
+  "services": [
+    {
+      "binding": "ETIQUETAS",
+      "service": "etiquetas"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

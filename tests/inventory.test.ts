@@ -30,3 +30,14 @@ test('lê a aba POSTO A POSTO da planilha com título acima do cabeçalho',()=>{
  const items=inventoryItems([{depot:'7000',rows:[row('20000002-00',10,100,'7000')]}],[{project:'Planilha',rows},{project:'BOM X',rows:[rows[1]]}]);
  assert.equal(items[0].places.length,1);assert.equal(items[0].places[0].project,'Planilha | BOM X');
 });
+import {etiquetasPostoSources} from '../lib/posto-sheet.ts';
+test('lê o Posto a Posto do site de etiquetas com o endereço mapeado',()=>{
+ const sources=etiquetasPostoSources({listas:[
+  {projeto:'BC22',itens:[{posto:'P3',codigo:'20000001-00',partNumber:'PN-1',endereco:'Rack 4 nível B',qtde:'2',unidade:'PCS'},{posto:'P4',codigo:'',partNumber:'20000009-00',endereco:'',qtde:''},{posto:'',codigo:'x'}]},
+  {projeto:'VAZIO',itens:[]},
+ ]});
+ assert.deepEqual(sources,[{project:'Etiquetas · BC22',rows:[
+  {material:'20000001-00',posto:'P3',rack:'',location:'Rack 4 nível B · Qtd 2 PCS'},
+  {material:'20000009-00',posto:'P4',rack:'',location:''},
+ ]}]);
+});

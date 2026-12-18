@@ -27,7 +27,7 @@ import {ScrapError,docKind,listScrapForms,lookupMaterials,readScrapFile,listScra
 import {qaScrapFormRoute} from './qa-scrap-form';
 /** Connector snapshots (MB51, MB52) older than this give way to the Google sheet. */
 const SNAPSHOT_FRESH_MS=12*60*60*1000;
-interface Env extends Omit<PasswordEnv,'DB'>,DatabaseEnv,ReminderEnv {GOOGLE_SERVICE_ACCOUNT_JSON?:string;REQUIRE_PASSWORD?:string;ASSETS:Fetcher;AI?:ExplanationAI;BYD_QA_SCRAP_DRAFT_PUBLIC_KEY?:string;}
+interface Env extends Omit<PasswordEnv,'DB'>,DatabaseEnv,ReminderEnv {GOOGLE_SERVICE_ACCOUNT_JSON?:string;REQUIRE_PASSWORD?:string;ASSETS:Fetcher;ETIQUETAS?:Fetcher;AI?:ExplanationAI;BYD_QA_SCRAP_DRAFT_PUBLIC_KEY?:string;}
 function json(value:unknown,status=200){return Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}
 async function bodyLimited(req:Request){
  if(Number(req.headers.get('content-length')||0)>15000000)throw Error('Use até 15 MB por envio.');
@@ -60,7 +60,7 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     return Response.json({error:'Muitas consultas seguidas deste endereço. Aguarde um minuto e tente de novo.',code:'RATE_LIMITED',retryAfter:60},{status:429,headers:{'Cache-Control':'no-store','Retry-After':'60'}});
    }
    // Leituras do Google (MB51, saldos, fontes da Ana) custam cota da planilha: consulta sem senha tem freio próprio.
-   if(role==='viewer'&&(path==='/api/automatic'||path==='/api/posto-sheet'||path==='/api/coois'||path==='/api/ana-source')&&!allowRequest('source:'+(req.headers.get('CF-Connecting-IP')||'local'),VIEW_LIMITS.sources)){
+   if(role==='viewer'&&(path==='/api/automatic'||path==='/api/posto-sheet'||path==='/api/etiquetas-postos'||path==='/api/coois'||path==='/api/ana-source')&&!allowRequest('source:'+(req.headers.get('CF-Connecting-IP')||'local'),VIEW_LIMITS.sources)){
     return Response.json({error:'Muitas atualizações seguidas deste endereço. Aguarde um minuto e clique em Atualizar dados de novo.',code:'RATE_LIMITED',retryAfter:60},{status:429,headers:{'Cache-Control':'no-store','Retry-After':'60'}});
    }
    if(path==='/api/version')return json({version:PORTAL_VERSION,d1WriteQuotaSafe:true,signedSessionFallback:true,checkPages:true,chunkedEntries:true,readOnlyWithoutPassword:true,adminPasswordForChanges:true,accessModes:['open','closed'],viewLink:true,securityHeaders:true,loginOriginFix:true,viewerRateLimit:true,usagePanel:true,anaEmailTrilingual:true,checkBomsExplanations:true,checkBomsTextRevision:!!bindings.AI,languageToggle:true,chassisControl:true,chassisLabels:true,graficoEmailStartedOps:true,partFlags:true,manualOpItems:true,anyPdfImport:true,formalEmail:true,staleTabGuard:true,attachAnyPdf:true,ccApprovalOnLastPage:true,dossies:true,scrapForms:true,costCenterForms:true,costCenterFromSpreadsheet:true,costCenterMaxItems:300,legacyImport:true,scrapFormSignatureCheck:true,costCenterSheetRead:false,allOpsOk:true,stock7000Projects:true,planBoms:true,bomDelete:true,bomImportWithoutOpColumns:true,bomEditOps:true,stock7000SingleMb51Read:true,databaseProvider:databaseProvider(bindings),tursoSupported:true,databaseErrorCodes:true,revisionOnlyPolling:true,mb51Trace:true,scrapDocumentReconciliation:true,backgroundSourceProcessing:true,stockSources:STOCK_MODULES.map(stock=>({id:stock.id,sheet:stock.sheet})),warehouseClassFilter:true,spacedNavigation:true,operationalStatusChart:true,warehouseConsolidated:true,warehouseSharedBalance:true,opCardsWithoutSapCounts:true,responsiveLayout:true,anaNotesSingleColumn:true,anaOrderCards:true,production7000First:true,productionDepots:{BC12:"7000",BC22:"7001"},stock7001:true,stockUpdater:true,warehouse2000Comparison:true,mb51OrderCoverage:true,automaticSource:true,coois:true,cooisOptional:true,anaCheck:true,anaVisualOverview:true,anaPortugueseDescriptions:true,anaSharedNotes:true,anaAnalystRole:true,anaCooisPendingFlag:true,anaNativeSap:true,anaCostReferences:true,anaCurrencyTotals:true,anaCoverageAudit:true,opStatusAndConsumptionViews:true,anaOptionalMm60:true,anaSources:['KOB1','ZPP009','MM60','COOIS'],physicalFinalization:false,manualOpStatus:true,stockSingleRead:true,stock2000:true,stockHeaderMapping:true,opClassChart:true,mainChartNavigation:true,fullWidthLayout:true,topTableScroll:true,sapOnlyPending:false,neutralTheme:true,excelFormula:false,formulaKeyFallback:true,footerBomUpload:true,multipleBoms:true,autoBomRevision:true,scrap:true,scrapDiagnostics:true,scrapConsumption:true,scrapNetting:true,overageNotShortage:true,sharedAdminChecks:true,viewerReadOnly:true,bulkManualChecks:true,instantSharedChecks:true,refreshIntervalMinutes:0,manualRefreshOnly:true,fixedBomItems:true,performanceOptimized:true});
@@ -368,6 +368,19 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
      :stale?Response.json({rows:stale.snapshot.rows,orders:stale.snapshot.ops},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-mb51','X-Source-Read-At':stale.snapshot.updatedAt||''}}):null;
     try{const google=await automaticSource(id,env);if(google.ok||!stale)return google;await google.body?.cancel();return fallback()!;}
     catch{return fallback()||json({error:'Falha na leitura Google. Confira a conexão e tente novamente.'},502);}
+   }
+   if(path==='/api/etiquetas-postos'){
+    if(req.method!=='GET')return json({error:'Método não permitido.'},405);
+    // Service binding na mesma conta; sem ele, o endereço público do site de etiquetas.
+    const target='https://etiquetas.ribero731.workers.dev/api/postos';
+    try{
+     const response=bindings.ETIQUETAS?await bindings.ETIQUETAS.fetch(target):await fetch(target,{signal:AbortSignal.timeout(20000)});
+     if(!response.ok){await response.body?.cancel();return json({error:`O site de etiquetas respondeu HTTP ${response.status}.`},502);}
+     const body=await response.json() as any;
+     const listas=(Array.isArray(body?.listas)?body.listas:[]).map((l:any)=>({projeto:String(l?.projeto||''),importadoEm:String(l?.importadoEm||''),
+      itens:(Array.isArray(l?.itens)?l.itens:[]).map((i:any)=>({posto:i?.posto??'',codigo:i?.codigo??'',partNumber:i?.partNumber??'',endereco:i?.endereco??'',qtde:i?.qtde??'',unidade:i?.unidade??''}))}));
+     return json({listas});
+    }catch(e){return json({error:'Não foi possível falar com o site de etiquetas. '+((e as Error).message||'')},502);}
    }
    if(path==='/api/posto-sheet'){
     if(req.method!=='GET')return json({error:'Método não permitido.'},405);

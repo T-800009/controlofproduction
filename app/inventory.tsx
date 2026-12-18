@@ -5,7 +5,7 @@ import type {Dataset} from '@/lib/materials';
 import {readAutomatic,clearAutomaticCache} from '@/lib/automatic-worker-client';
 import {inventoryItems,countDifference,type InventoryItem,type PostoSource} from '@/lib/inventory';
 import type {PostoResponse} from '@/lib/posto-a-posto';
-import {postoSheetRows} from '@/lib/posto-sheet';
+import {postoSheetRows,etiquetasPostoSources} from '@/lib/posto-sheet';
 import './inventory.css';
 
 const DEPOTS=['7000','7001'] as const;
@@ -44,6 +44,11 @@ export default function Inventory(){
     try{const body:PostoResponse=await requestJson('/api/posto-a-posto?id='+encodeURIComponent(project.id));return body.layout?.rows?.length?{project:[project.name,project.revision].filter(Boolean).join(' · '),rows:body.layout.rows}:null;}
     catch{return null;}
    }))).filter(Boolean) as PostoSource[];
+   try{
+    const fromLabels=etiquetasPostoSources(await requestJson('/api/etiquetas-postos'));
+    if(fromLabels.length)sources.unshift(...fromLabels);
+    else problems.push('O site de etiquetas não tem listas de Posto a Posto importadas.');
+   }catch(e){problems.push('Site de etiquetas: '+(e as Error).message);}
    try{
     const sheet:{values:unknown[][]}=await requestJson('/api/posto-sheet');
     const rows=postoSheetRows(sheet.values||[]);
@@ -104,7 +109,7 @@ export default function Inventory(){
   <div className="inventory-head">
    <div>
     <h2><ClipboardList size={20} aria-hidden="true"/>Inventário dos materiais de maior valor</h2>
-    <p>Saldo livre do SAP nos depósitos 7000 e 7001, do maior valor total para o menor, com os postos de cada material pelo Posto a Posto das BOMs.{readAt&&<> Saldo lido em {new Date(readAt).toLocaleString('pt-BR')}.</>} {postoCount?`${postoCount} fonte(s) de Posto a Posto lida(s) (planilha + BOMs).`:''}</p>
+    <p>Saldo livre do SAP nos depósitos 7000 e 7001, do maior valor total para o menor, com os postos de cada material pelo Posto a Posto das BOMs.{readAt&&<> Saldo lido em {new Date(readAt).toLocaleString('pt-BR')}.</>} {postoCount?`${postoCount} fonte(s) de Posto a Posto lida(s) (etiquetas + planilha + BOMs).`:''}</p>
    </div>
    <div className="inventory-actions">
     <button type="button" className="primary" disabled={loading} onClick={()=>void load(true)}><RefreshCw size={16} className={loading?'spin':''}/>{loading?step||'Lendo…':'Atualizar saldos'}</button>

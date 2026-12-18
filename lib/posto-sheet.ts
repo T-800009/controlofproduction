@@ -29,3 +29,19 @@ export function postoSheetRows(grid:unknown[][]):PostoRow[]{
  }
  throw Error('A aba POSTO A POSTO precisa ter as colunas Posto e SAP.');
 }
+
+/** Resposta de GET /api/postos do site de etiquetas: uma lista por projeto. */
+export type EtiquetasPostos={listas?:{projeto?:string;importadoEm?:string;itens?:{posto?:unknown;codigo?:unknown;partNumber?:unknown;endereco?:unknown;qtde?:unknown;unidade?:unknown}[]}[]};
+
+export function etiquetasPostoSources(body:EtiquetasPostos):{project:string;rows:PostoRow[]}[]{
+ return (Array.isArray(body?.listas)?body.listas:[]).map(list=>{
+  const rows:PostoRow[]=[];
+  for(const item of Array.isArray(list?.itens)?list.itens:[]){
+   const posto=text(item?.posto),material=text(item?.codigo)||text(item?.partNumber);
+   if(!posto||!material)continue;
+   const qty=text(item?.qtde);
+   rows.push({material,posto,rack:'',location:[text(item?.endereco),qty&&`Qtd ${qty}${text(item?.unidade)?' '+text(item.unidade):''}`].filter(Boolean).join(' · ')});
+  }
+  return {project:'Etiquetas · '+(text(list?.projeto)||'sem projeto'),rows};
+ }).filter(source=>source.rows.length);
+}
