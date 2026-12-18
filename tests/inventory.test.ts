@@ -41,3 +41,18 @@ test('lê o Posto a Posto do site de etiquetas com o endereço mapeado',()=>{
   {material:'20000009-00',posto:'P4',rack:'',location:''},
  ]}]);
 });
+import {abcClasses} from '../lib/inventory.ts';
+test('curva ABC por volume × valor: item barato com muito volume entra no A',()=>{
+ const items=inventoryItems([{depot:'7000',rows:[
+  row('20000001-00',1,5000,'7000'),   // caro, 1 peça
+  row('20000002-00',5000,4000,'7000'),// barato (0,80) com muito volume
+  row('20000003-00',2,600,'7000'),
+  row('20000004-00',10,300,'7000'),
+  row('20000005-00',1,100,'7000'),
+ ]}],[]);
+ const abc=abcClasses(items);
+ assert.equal(abc.get('7000|20000001-00'),'A');
+ assert.equal(abc.get('7000|20000002-00'),'A');
+ assert.equal(abc.get('7000|20000003-00'),'B');
+ assert.equal(abc.get('7000|20000005-00'),'C');
+});

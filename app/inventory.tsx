@@ -3,7 +3,7 @@ import {ClipboardList,Download,MapPin,RefreshCw,Search} from 'lucide-react';
 import {requestJson} from '@/lib/api';
 import type {Dataset} from '@/lib/materials';
 import {readAutomatic,clearAutomaticCache} from '@/lib/automatic-worker-client';
-import {inventoryItems,countDifference,type InventoryItem,type PostoSource} from '@/lib/inventory';
+import {inventoryItems,countDifference,abcClasses,ABC_LIMITS,type AbcClass,type InventoryItem,type PostoSource} from '@/lib/inventory';
 import type {PostoResponse} from '@/lib/posto-a-posto';
 import {postoSheetRows,etiquetasPostoSources} from '@/lib/posto-sheet';
 import './inventory.css';
@@ -21,6 +21,7 @@ export default function Inventory(){
  const [loading,setLoading]=useState(true),[step,setStep]=useState(''),[errors,setErrors]=useState<string[]>([]);
  const [readAt,setReadAt]=useState(''),[postoCount,setPostoCount]=useState(0);
  const [depot,setDepot]=useState<'todos'|'7000'|'7001'>('todos');
+ const [abcFilter,setAbcFilter]=useState<''|AbcClass>('');
  const [top,setTop]=useState(50),[query,setQuery]=useState(''),[posto,setPosto]=useState('');
  const [counts,setCounts]=useState<Counts>(loadCounts);
  const run=useRef(0);
@@ -67,13 +68,21 @@ export default function Inventory(){
  useEffect(()=>{void load();},[]);
 
  const postos=useMemo(()=>[...new Set(items.flatMap(item=>item.places.map(place=>String(place.posto))))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true})),[items]);
+ // Curva ABC sobre os depósitos escolhidos (antes de posto/busca), por volume × valor.
+ const inDepot=useMemo(()=>items.filter(item=>depot==='todos'||item.depot===depot),[items,depot]);
+ const abc=useMemo(()=>abcClasses(inDepot),[inDepot]);
+ const abcSummary=useMemo(()=>{
+  const out={A:{count:0,value:0},B:{count:0,value:0},C:{count:0,value:0}} as Record<AbcClass,{count:number;value:number}>;
+  for(const item of inDepot){const c=abc.get(item.key)||'C';out[c].count++;out[c].value+=item.value;}
+  return out;
+ },[inDepot,abc]);
  const shown=useMemo(()=>{
   const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const list=items.filter(item=>(depot==='todos'||item.depot===depot)
+  const list=inDepot.filter(item=>(!abcFilter||abc.get(item.key)===abcFilter)
    &&(!posto||(posto==='sem'?!item.places.length:item.places.some(place=>place.posto===posto)))
    &&words.every(word=>`${item.material} ${item.description} ${item.places.map(p=>p.label).join(' ')}`.toLowerCase().includes(word)));
-  return list.slice(0,top);
- },[items,depot,top,query,posto]);
+  return top?list.slice(0,top):list;
+ },[inDepot,abc,abcFilter,top,query,posto]);
  const totals=useMemo(()=>{
   let value=0,counted=0,diff=0;
   for(const item of shown){value+=item.value;const entry=counts[item.key];if(entry){counted++;diff+=countDifference(item,entry.counted)?.value||0;}}
@@ -95,12 +104,12 @@ export default function Inventory(){
   const x=await import('xlsx');
   const rows=shown.map((item,index)=>{
    const entry=counts[item.key],diff=entry?countDifference(item,entry.counted):null;
-   return {'#':index+1,Depósito:item.depot,Material:item.material,Descrição:item.description,UM:item.unit,'Saldo SAP':item.quantity,'Valor unitário (R$)':item.unitValue===null?null:Math.round(item.unitValue*100)/100,'Valor total (R$)':Math.round(item.value*100)/100,
+   return {'#':index+1,Classe:abc.get(item.key)||'C',Depósito:item.depot,Material:item.material,Descrição:item.description,UM:item.unit,'Saldo SAP':item.quantity,'Valor unitário (R$)':item.unitValue===null?null:Math.round(item.unitValue*100)/100,'Valor total (R$)':Math.round(item.value*100)/100,
     Postos:item.places.map(place=>`${place.label} (${place.project})`).join(' | ')||'Sem posto cadastrado',
     'Contado':entry?.counted??null,'Diferença (qtd)':diff?.quantity??null,'Diferença (R$)':diff?.value??null,'Contado em':entry?new Date(entry.at).toLocaleString('pt-BR'):''};
   });
   const book=x.utils.book_new(),sheet=x.utils.json_to_sheet(rows);
-  sheet['!cols']=[{wch:4},{wch:9},{wch:14},{wch:40},{wch:6},{wch:11},{wch:14},{wch:14},{wch:60},{wch:9},{wch:13},{wch:13},{wch:18}];
+  sheet['!cols']=[{wch:4},{wch:7},{wch:9},{wch:14},{wch:40},{wch:6},{wch:11},{wch:14},{wch:14},{wch:60},{wch:9},{wch:13},{wch:13},{wch:18}];
   x.utils.book_append_sheet(book,sheet,'Inventario');
   x.writeFile(book,`Inventario_7000_7001_${new Date().toISOString().slice(0,10)}.xlsx`);
  }
@@ -108,8 +117,8 @@ export default function Inventory(){
  return <section className="inventory panel" aria-busy={loading}>
   <div className="inventory-head">
    <div>
-    <h2><ClipboardList size={20} aria-hidden="true"/>Inventário dos materiais de maior valor</h2>
-    <p>Saldo livre do SAP nos depósitos 7000 e 7001, do maior valor total para o menor, com os postos de cada material pelo Posto a Posto das BOMs.{readAt&&<> Saldo lido em {new Date(readAt).toLocaleString('pt-BR')}.</>} {postoCount?`${postoCount} fonte(s) de Posto a Posto lida(s) (etiquetas + planilha + BOMs).`:''}</p>
+    <h2><ClipboardList size={20} aria-hidden="true"/>Inventário em curva ABC · volume × valor</h2>
+    <p>Saldo livre do SAP nos depósitos 7000 e 7001 em curva ABC por volume × valor (quantidade × valor unitário): um item barato com muito volume também sobe, com os postos de cada material pelo Posto a Posto das BOMs.{readAt&&<> Saldo lido em {new Date(readAt).toLocaleString('pt-BR')}.</>} {postoCount?`${postoCount} fonte(s) de Posto a Posto lida(s) (etiquetas + planilha + BOMs).`:''}</p>
    </div>
    <div className="inventory-actions">
     <button type="button" className="primary" disabled={loading} onClick={()=>void load(true)}><RefreshCw size={16} className={loading?'spin':''}/>{loading?step||'Lendo…':'Atualizar saldos'}</button>
@@ -121,7 +130,15 @@ export default function Inventory(){
    <label className="search"><Search size={15} aria-hidden="true"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Material, descrição ou posto" aria-label="Buscar no inventário"/></label>
    <select value={depot} onChange={e=>setDepot(e.target.value as any)} aria-label="Depósito"><option value="todos">7000 + 7001</option><option value="7000">Só 7000</option><option value="7001">Só 7001</option></select>
    <select value={posto} onChange={e=>setPosto(e.target.value)} aria-label="Posto"><option value="">Todos os postos</option>{postos.map(p=><option key={p} value={p}>{p}</option>)}<option value="sem">Sem posto cadastrado</option></select>
-   <select value={top} onChange={e=>setTop(Number(e.target.value))} aria-label="Quantidade de materiais">{[20,50,100,200,500].map(n=><option key={n} value={n}>Top {n}</option>)}</select>
+   <select value={abcFilter} onChange={e=>setAbcFilter(e.target.value as any)} aria-label="Classe ABC"><option value="">Classes A, B e C</option><option value="A">Só classe A</option><option value="B">Só classe B</option><option value="C">Só classe C</option></select>
+   <select value={top} onChange={e=>setTop(Number(e.target.value))} aria-label="Quantidade de materiais">{[20,50,100,200,500].map(n=><option key={n} value={n}>Top {n}</option>)}<option value={0}>Todos</option></select>
+  </div>
+  <div className="inventory-abc" aria-label="Curva ABC">
+   {(['A','B','C'] as AbcClass[]).map(c=><button type="button" key={c} className={'abc-card abc-'+c.toLowerCase()+(abcFilter===c?' is-active':'')} aria-pressed={abcFilter===c} onClick={()=>setAbcFilter(abcFilter===c?'':c)}>
+    <b>Classe {c}</b>
+    <span>{abcSummary[c].count} {abcSummary[c].count===1?'item':'itens'} · {money(abcSummary[c].value)}</span>
+    <small>{c==='A'?`até ${ABC_LIMITS.A*100}% do valor`:c==='B'?`de ${ABC_LIMITS.A*100}% a ${ABC_LIMITS.B*100}% do valor`:`últimos ${Math.round((1-ABC_LIMITS.B)*100)}% do valor`}</small>
+   </button>)}
   </div>
   <div className="inventory-totals">
    <span><b>{shown.length}</b> materiais</span>
@@ -132,12 +149,13 @@ export default function Inventory(){
   </div>
   <div className="inventory-scroll">
    <table>
-    <thead><tr><th>#</th><th>Material</th><th>Dep.</th><th className="num">Saldo SAP</th><th className="num">Valor unit.</th><th className="num">Valor total</th><th>Postos</th><th className="num">Contado</th><th className="num">Diferença</th></tr></thead>
+    <thead><tr><th>#</th><th>Classe</th><th>Material</th><th>Dep.</th><th className="num">Saldo SAP</th><th className="num">Valor unit.</th><th className="num">Valor total</th><th>Postos</th><th className="num">Contado</th><th className="num">Diferença</th></tr></thead>
     <tbody>
      {shown.map((item,index)=>{
       const entry=counts[item.key],diff=entry?countDifference(item,entry.counted):null;
       return <tr key={item.key} className={diff?diff.quantity===0?'is-ok':'is-diff':''}>
        <td className="rank">{index+1}</td>
+       <td><span className={'abc-badge abc-'+(abc.get(item.key)||'C').toLowerCase()}>{abc.get(item.key)||'C'}</span></td>
        <td><b className="code">{item.material}</b><small>{item.description}</small></td>
        <td><span className="depot">{item.depot}</span></td>
        <td className="num">{qty(item.quantity)} <small>{item.unit}</small></td>
@@ -148,7 +166,7 @@ export default function Inventory(){
        <td className="num">{diff?<><b>{diff.quantity>0?'+':''}{qty(diff.quantity)}</b><small>{money(diff.value)}</small></>:'—'}</td>
       </tr>;
      })}
-     {!loading&&!shown.length&&<tr><td colSpan={9} className="empty">Nenhum material com saldo e valor para esses filtros.</td></tr>}
+     {!loading&&!shown.length&&<tr><td colSpan={10} className="empty">Nenhum material com saldo e valor para esses filtros.</td></tr>}
     </tbody>
    </table>
   </div>

@@ -47,3 +47,22 @@ export function countDifference(item:Pick<InventoryItem,'quantity'|'unitValue'>,
  const quantity=Math.round((counted-item.quantity)*1000)/1000;
  return {quantity,value:item.unitValue===null?null:Math.round(quantity*item.unitValue*100)/100};
 }
+
+export type AbcClass='A'|'B'|'C';
+/** Limites da curva ABC sobre o valor acumulado (volume × valor unitário). */
+export const ABC_LIMITS={A:0.8,B:0.95};
+/**
+ * Curva ABC: ordena pelo valor total (quantidade × valor unitário), soma o
+ * valor acumulado e classifica — A até 80% do valor, B até 95%, C o resto.
+ * Um item barato com volume grande sobe na curva, como a contagem da produção.
+ */
+export function abcClasses(items:InventoryItem[]):Map<string,AbcClass>{
+ const sorted=[...items].sort((a,b)=>b.value-a.value);
+ const total=sorted.reduce((sum,item)=>sum+Math.max(0,item.value),0);
+ const classes=new Map<string,AbcClass>();let running=0;
+ for(const item of sorted){
+  const before=total?running/total:0;running+=Math.max(0,item.value);
+  classes.set(item.key,before<ABC_LIMITS.A?'A':before<ABC_LIMITS.B?'B':'C');
+ }
+ return classes;
+}
