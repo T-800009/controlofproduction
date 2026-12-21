@@ -10,6 +10,7 @@ import {isScrapReminderCron,runScrapReminders,scrapReminderPreview,type Reminder
 import {chassisRoute} from './chassis';
 import {chassisLabelsRoute} from './chassis-labels';
 import {partFlagsRoute} from './part-flags';
+import {inventoryCountsRoute} from './inventory-counts';
 import {opItemsRoute} from './op-items';
 import {bomQuantityRoute} from './bom-quantity';
 import {STOCK_MODULES,stockModule} from '../lib/stock-modules';
@@ -142,6 +143,7 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
    if(path==='/api/chassis')return await chassisRoute(req,env.DB,role);
    if(path==='/api/chassis-labels')return await chassisLabelsRoute(req,env.DB,role);
    if(path==='/api/part-flags')return await partFlagsRoute(req,env.DB,role);
+   if(path==='/api/inventory-counts')return await inventoryCountsRoute(req,env.DB,role);
    if(path==='/api/op-items')return await opItemsRoute(req,env.DB,role);
    if(path==='/api/bom-quantity')return await bomQuantityRoute(req,env.DB,role);
    if(path==='/api/data'){

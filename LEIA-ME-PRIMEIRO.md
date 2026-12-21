@@ -208,7 +208,7 @@ Nova aba **INVENTÁRIO** (grupo Materiais e estoque). Ela mostra os materiais de
 - Os postos também são lidos da aba **POSTO A POSTO** da planilha do site (colunas Posto, Uso no posto, SAP, Qtd BC10 / posto, Qtd BC22 / posto). Se o mesmo posto aparecer na planilha e numa BOM, ele aparece uma vez só (MB51-183).
 - Os postos e endereços mapeados no **site de etiquetas** (aba Posto a posto, com os endereços editados lá) também entram, pela ligação de serviço `ETIQUETAS` do Worker. O site de etiquetas precisa estar na mesma conta Cloudflare (MB51-185).
 - **Curva ABC (MB51-186):** cada material recebe a classe A, B ou C pelo valor total (quantidade × valor unitário), ou seja, volume × valor, como a produção conta. A vai até 80% do valor acumulado, B de 80% a 95% e C fica com o resto. Assim um item barato com muito volume também sobe para A. Os cartões A/B/C filtram a lista, e o Excel traz a coluna Classe.
-- As contagens ficam guardadas no navegador. **Exportar Excel** baixa a lista com contagem e diferença.
+- **Contagens compartilhadas (MB51-187):** a contagem fica salva no banco do site (tabela `inventory_counts`, criada sozinha) e aparece no celular, no PC e para os colegas em até 15 segundos. Quem entra com senha (ADM ou analista) anota; o link de consulta só vê. Só o ADM usa **Limpar contagens**, que apaga para todos. Contagens antigas que estavam só no navegador sobem sozinhas na primeira abertura. **Exportar Excel** baixa a lista com contagem e diferença.
 
 ## Publicação
 

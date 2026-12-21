@@ -10,11 +10,12 @@ import './inventory.css';
 
 const DEPOTS=['7000','7001'] as const;
 const COUNT_KEY='wbyd:inventario:contagem';
-type Counts=Record<string,{counted:number;at:string}>;
+type Counts=Record<string,{counted:number;at:string;by?:string}>;
 const money=(value:number|null|undefined)=>value===null||value===undefined?'—':value.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const qty=(value:number|null|undefined)=>value===null||value===undefined?'—':value.toLocaleString('pt-BR',{maximumFractionDigits:3});
 function loadCounts():Counts{try{return JSON.parse(localStorage.getItem(COUNT_KEY)||'{}')||{};}catch{return {};}}
-function saveCounts(counts:Counts){try{localStorage.setItem(COUNT_KEY,JSON.stringify(counts));}catch{/* sem armazenamento: vale nesta sessão */}}
+function clearLocalCounts(){try{localStorage.removeItem(COUNT_KEY);}catch{/* sem armazenamento */}}
+const SYNC_MS=15_000;
 
 export default function Inventory(){
  const [items,setItems]=useState<InventoryItem[]>([]);
@@ -23,7 +24,39 @@ export default function Inventory(){
  const [depot,setDepot]=useState<'todos'|'7000'|'7001'>('todos');
  const [abcFilter,setAbcFilter]=useState<''|AbcClass>('');
  const [top,setTop]=useState(50),[query,setQuery]=useState(''),[posto,setPosto]=useState('');
- const [counts,setCounts]=useState<Counts>(loadCounts);
+ const [counts,setCounts]=useState<Counts>({});
+ const [canEdit,setCanEdit]=useState(false),[canClear,setCanClear]=useState(false);
+ const [sync,setSync]=useState<{state:'loading'|'ok'|'saving'|'error';message?:string;at?:string}>({state:'loading'});
+ const revision=useRef(''),pending=useRef(0);
+
+ // Contagens compartilhadas: ficam no banco do site e são relidas a cada 15 s
+ // (e ao voltar para a aba), para celular, PC e colegas verem o mesmo número.
+ async function pullCounts(force=false){
+  if(pending.current)return;
+  try{
+   const body=await requestJson('/api/inventory-counts'+(!force&&revision.current?'?revision='+encodeURIComponent(revision.current):''));
+   setCanEdit(!!body.canEdit);setCanClear(!!body.canClear);
+   if(!body.unchanged&&!pending.current){setCounts(body.counts||{});revision.current=body.revision||'';}
+   setSync({state:'ok',at:new Date().toISOString()});
+   return body;
+  }catch(e){setSync({state:'error',message:(e as Error).message});return null;}
+ }
+ useEffect(()=>{
+  let alive=true;
+  (async()=>{
+   const body=await pullCounts(true);
+   // Contagens antigas, salvas só neste navegador: sobem uma vez para o banco.
+   const local=loadCounts(),keys=Object.keys(local).filter(key=>!(body?.counts||{})[key]);
+   if(alive&&body?.canEdit&&keys.length){
+    for(const key of keys)await requestJson('/api/inventory-counts',{key,counted:local[key].counted}).catch(()=>null);
+    clearLocalCounts();await pullCounts(true);
+   }else if(body?.canEdit&&!keys.length)clearLocalCounts();
+  })();
+  const timer=setInterval(()=>{if(document.visibilityState==='visible')void pullCounts();},SYNC_MS);
+  const wake=()=>{if(document.visibilityState==='visible')void pullCounts();};
+  document.addEventListener('visibilitychange',wake);window.addEventListener('focus',wake);
+  return ()=>{alive=false;clearInterval(timer);document.removeEventListener('visibilitychange',wake);window.removeEventListener('focus',wake);};
+ },[]);
  const run=useRef(0);
 
  async function load(fresh=false){
@@ -90,15 +123,21 @@ export default function Inventory(){
  },[shown,counts]);
 
  function setCount(item:InventoryItem,raw:string){
-  setCounts(current=>{
-   const next={...current};
-   const parsed=raw.trim()===''?null:Number(raw.replace(/\./g,'').replace(',','.'));
-   if(parsed===null||!Number.isFinite(parsed)||parsed<0)delete next[item.key];
-   else next[item.key]={counted:parsed,at:new Date().toISOString()};
-   saveCounts(next);return next;
-  });
+  if(!canEdit)return;
+  const text=raw.trim(),parsed=text===''?null:Number(text.replace(/\./g,'').replace(',','.'));
+  const counted=parsed===null||!Number.isFinite(parsed)||parsed<0?null:parsed;
+  if((counts[item.key]?.counted??null)===counted)return;
+  setCounts(current=>{const next={...current};if(counted===null)delete next[item.key];else next[item.key]={counted,at:new Date().toISOString(),by:'você'};return next;});
+  pending.current++;setSync({state:'saving'});
+  requestJson('/api/inventory-counts',{key:item.key,counted})
+   .then(body=>{pending.current--;if(!pending.current){setCounts(body.counts||{});revision.current=body.revision||'';}setSync({state:'ok',at:new Date().toISOString()});})
+   .catch(e=>{pending.current--;setSync({state:'error',message:'A contagem de '+item.material+' não foi salva: '+(e as Error).message});void pullCounts(true);});
  }
- function clearCounts(){if(!window.confirm('Apagar todas as contagens anotadas neste navegador?'))return;setCounts({});saveCounts({});}
+ async function clearCounts(){
+  if(!window.confirm('Apagar TODAS as contagens do inventário para todos os usuários?'))return;
+  try{const body=await requestJson('/api/inventory-counts',undefined,30_000,'DELETE');setCounts(body.counts||{});revision.current=body.revision||'';}
+  catch(e){setSync({state:'error',message:(e as Error).message});}
+ }
 
  async function exportExcel(){
   const x=await import('xlsx');
@@ -126,6 +165,7 @@ export default function Inventory(){
    </div>
   </div>
   {errors.map(message=><p key={message} className="notice danger" role="alert">{message}</p>)}
+  {sync.state==='error'&&sync.message&&<p className="notice danger" role="alert">{sync.message}</p>}
   <div className="inventory-filters">
    <label className="search"><Search size={15} aria-hidden="true"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Material, PN engenharia, descrição ou posto" aria-label="Buscar no inventário"/></label>
    <select value={depot} onChange={e=>setDepot(e.target.value as any)} aria-label="Depósito"><option value="todos">7000 + 7001</option><option value="7000">Só 7000</option><option value="7001">Só 7001</option></select>
@@ -145,7 +185,8 @@ export default function Inventory(){
    <span>Valor na lista <b>{money(totals.value)}</b></span>
    <span>Contados <b>{totals.counted}/{shown.length}</b></span>
    <span className={totals.diff<0?'is-neg':totals.diff>0?'is-pos':''}>Diferença contada <b>{money(totals.diff)}</b></span>
-   {Object.keys(counts).length>0&&<button type="button" className="link" onClick={clearCounts}>Limpar contagens</button>}
+   {canClear&&Object.keys(counts).length>0&&<button type="button" className="link" onClick={()=>void clearCounts()}>Limpar contagens</button>}
+   <span className={'inventory-sync is-'+sync.state} role="status">{sync.state==='loading'?'Carregando contagens…':sync.state==='saving'?'Salvando contagem…':sync.state==='error'?'Contagens sem sincronizar':`Contagens compartilhadas · atualizado ${sync.at?new Date(sync.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):''}`}</span>
   </div>
   <div className="inventory-scroll">
    <table>
@@ -162,7 +203,7 @@ export default function Inventory(){
        <td className="num">{money(item.unitValue)}</td>
        <td className="num"><b>{money(item.value)}</b></td>
        <td className="places">{item.places.length?item.places.map(place=><span key={place.label+place.project} title={place.project}><MapPin size={12} aria-hidden="true"/>{place.label}</span>):<em>Sem posto cadastrado</em>}</td>
-       <td className="num"><input inputMode="decimal" aria-label={`Quantidade contada de ${item.material} no ${item.depot}`} defaultValue={entry?String(entry.counted).replace('.',','):''} onBlur={e=>setCount(item,e.target.value)} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur();}}/></td>
+       <td className="num"><input key={item.key+':'+(entry?.counted??'')} inputMode="decimal" disabled={!canEdit} title={entry?`Contado por ${entry.by||'—'} em ${new Date(entry.at).toLocaleString('pt-BR')}`:canEdit?'Digite a quantidade contada':'Entre com a senha para anotar contagens'} aria-label={`Quantidade contada de ${item.material} no ${item.depot}`} defaultValue={entry?String(entry.counted).replace('.',','):''} onBlur={e=>setCount(item,e.target.value)} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur();}}/></td>
        <td className="num">{diff?<><b>{diff.quantity>0?'+':''}{qty(diff.quantity)}</b><small>{money(diff.value)}</small></>:'—'}</td>
       </tr>;
      })}
@@ -170,6 +211,6 @@ export default function Inventory(){
     </tbody>
    </table>
   </div>
-  <p className="inventory-note">As contagens ficam guardadas neste navegador. Para juntar a equipe, use <b>Exportar Excel</b> com as colunas de contagem e diferença.</p>
+  <p className="inventory-note">As contagens ficam salvas no site e aparecem para todos (celular, PC e colegas) em até 15 segundos. {canEdit?'':'Para anotar contagens, entre com a senha.'}</p>
  </section>;
 }

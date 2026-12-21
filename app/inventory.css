@@ -51,3 +51,7 @@
 .abc-badge.abc-a{background:#c8333a}.abc-badge.abc-b{background:#b7791f}.abc-badge.abc-c{background:#23845a}
 @media(max-width:760px){.inventory-abc{grid-template-columns:1fr}}
 .shell .inventory table th:first-child,.shell .inventory table td:first-child{width:44px;min-width:0!important;max-width:none;white-space:nowrap!important}
+.inventory-sync{margin-left:auto;font-size:.75rem;color:var(--w-text-3)}
+.inventory-sync.is-saving{color:var(--w-brand-text)}
+.inventory-sync.is-error{color:var(--w-danger-text)}
+.inventory td input:disabled{opacity:.55;cursor:not-allowed}
