@@ -635,3 +635,7 @@ body { background: var(--w-bg); color: var(--w-text); font-family: var(--w-font)
   .shell .brand-icon.wbyd-mark { width: 30px; height: 30px; padding: 4px; }
   .lang-toggle button, .theme-toggle button { min-width: 26px; padding: 0 5px; }
 }
+/* BOM × VIN: par previsto pelo andamento da linha (a confirmar). */
+.shell .vin-pill.is-forecast { color: #b7791f; background: rgb(245 165 36 / 0.12); border: 1px dashed rgb(245 165 36 / 0.55); }
+:root[data-theme="dark"] .shell .vin-pill.is-forecast, .shell.dark .vin-pill.is-forecast { color: #f5c26b; }
+.shell tr.vin-forecast td:first-child { box-shadow: inset 3px 0 0 rgb(245 165 36 / 0.8); }

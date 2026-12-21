@@ -199,6 +199,15 @@ O plano grátis do Cloudflare D1 grava até **100 mil linhas por dia**, somando 
 - **O que já está salvo continua valendo:** BOMs e marcações antigas aparecem normalmente. A BOM passa para o formato novo na próxima importação e as marcações, na primeira alteração (custa poucas dezenas de gravações).
 
 
+## BOM × VIN: previsão pelo andamento da linha (MB51-188)
+
+O botão **"Prever pela linha"** fica ligado por padrão. Ele completa as OPs da BOM que ainda não têm VIN com os **próximos chassis livres do mesmo lote**:
+
+- As OPs seguem a **data de conclusão** (COOIS) e os chassis seguem a **ordem da linha** (entrada/saída, coluna Aux).
+- Só entram OPs com modelo compatível com a BOM e chassis sem OP SAP de outra BOM.
+- O par aparece em amarelo tracejado ("Previsto · …", critério "Previsão pelo andamento da linha (a confirmar)") e **não conta** como VIN vinculado. O filtro **Previstos pela linha** lista só esses pares.
+- O vínculo por OP SAP do controle, por data e o manual continuam valendo primeiro.
+
 ## Inventário (MB51-182)
 
 Nova aba **INVENTÁRIO** (grupo Materiais e estoque). Ela mostra os materiais de maior valor total nos depósitos **7000 e 7001**, a partir do saldo do SAP, e os **postos** de cada um, lidos do Posto a Posto de todas as BOMs.

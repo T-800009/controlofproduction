@@ -470,8 +470,9 @@ function apiResponse(url){
  throw Error('Request inesperado: '+url.href);
 }
 
-async function mount(t,{url='https://portal.test/',respond=apiResponse,element,compact=false}={}){
+async function mount(t,{url='https://portal.test/',respond=apiResponse,element,compact=false,storage={}}={}){
  const dom=new JSDOM('<!doctype html><div id="root"></div>',{url,pretendToBeVisual:true});
+ for(const [key,value] of Object.entries(storage))dom.window.localStorage.setItem(key,value);
  const win=dom.window,previous=new Map();
  function install(key,value){previous.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});}
  for(const key of ['window','document','navigator','location','history','Document','Element','Node','NodeFilter','DocumentFragment','MutationObserver','CustomEvent','Event','MouseEvent','KeyboardEvent','FocusEvent',...Object.getOwnPropertyNames(win).filter(key=>/^(HTML|SVG).*Element$/.test(key))]){
@@ -3699,7 +3700,7 @@ test('aba BOM × VIN (no lugar do DOSSIÊ): vínculo explícito, datas da linha,
   [4,'TESTE0000000004','BC22LE','DWB1363','2','',''],
   [5,'TESTE0000000005','BC12LE','DWB1447','1','2026-10-16T00:30','','19000004001'],
  ];
- const ui=await mount(t,{url:'https://portal.test/?modulo=vin&bom=consumo%3Avin-1363',respond(url){
+ const ui=await mount(t,{storage:{'wbyd:vin-forecast':'off'},url:'https://portal.test/?modulo=vin&bom=consumo%3Avin-1363',respond(url){
   if(url.pathname==='/api/session')return Response.json({role:'admin',via:'password',mode:'open',adminConfigured:true,canWriteAna:true});
   if(url.pathname==='/api/data'&&!url.searchParams.get('id'))return Response.json(boms);
   if(url.pathname==='/api/chassis')return Response.json({canImport:true,control:{fileName:'Controle_teste.xlsx',importedAt:'2026-10-20T11:00:00Z',total:rows.length,rows}});
@@ -3980,7 +3981,7 @@ test('BOM × VIN: o histórico sem versão não esconde o vínculo e outras vers
  const meta={...bom,id:'consumo:vin-review',name:'BC12S01',revision:'BOM 1587',ops};
  const rows=[1,2].map(i=>[i,'TESTE000000000'+i,'BC12LE','DWB1587','1','2026-11-01','2026-11-0'+(i+1)]);
  const source=ops.map((op,i)=>[op,'BC12S01',i===0?'2026-11-02':'2026-11-03',i===3?1588:1587]);
- const ui=await mount(t,{url:'https://portal.test/?modulo=vin&bom=consumo%3Avin-review',respond(url){
+ const ui=await mount(t,{storage:{'wbyd:vin-forecast':'off'},url:'https://portal.test/?modulo=vin&bom=consumo%3Avin-review',respond(url){
   if(url.pathname==='/api/data')return Response.json(url.searchParams.get('id')?meta:[meta]);
   if(url.pathname==='/api/chassis')return Response.json({canImport:false,control:{fileName:'Teste.xlsx',importedAt:'2026-11-12T17:09:00Z',total:2,rows}});
   if(url.pathname==='/api/coois')return gviz(['Ordem','Texto breve material','Data de conclusão base','Versão de produção'],[[ops[0],'BC12S01','2026-11-01',''],...source]);

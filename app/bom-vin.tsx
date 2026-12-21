@@ -17,7 +17,7 @@ const when = (value: string) => (value && Number.isFinite(Date.parse(value)) ? n
 const safeName = (text: string) => text.replace(/[\\/:*?"<>|·]+/g, " ").replace(/\s+/g, " ").trim();
 type CooisRead = Awaited<ReturnType<typeof readChassisLabelOrders>>;
 const PAGE_SIZE = 120;
-type Filter = "linked-out" | "linked" | "versions" | "day" | "no-date" | "all" | "out" | "line" | "waiting" | "no-op" | "review";
+type Filter = "linked-out" | "linked" | "forecast" | "versions" | "day" | "no-date" | "all" | "out" | "line" | "waiting" | "no-op" | "review";
 const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "Todas as linhas" },
   { value: "linked", label: "VINs vinculados" },
@@ -41,6 +41,7 @@ function matches(row: VinRow, filter: Filter) {
   if (filter === "no-date") return row.review === "no-exit-date";
   if (filter === "review") return !!row.op && !!row.review;
   if (filter === "no-op") return !row.op && !!row.chassis;
+  if (filter === "forecast") return !!row.forecast;
   return !!row.chassis && row.state === filter;
 }
 
@@ -119,7 +120,10 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
     };
   }, [selectedId, statusAttempt]);
 
-  const report = useMemo(() => selected && control.data && !cooisLoading ? bomVinReport(selected, control.data.rows, currentCoois?.data?.rows ?? []) : null, [selected, control.data, currentCoois, cooisLoading]);
+  // Previsão pelo andamento da linha: ligada por padrão, lembrada neste navegador.
+  const [forecastOn, setForecastOn] = useState(() => { try { return localStorage.getItem("wbyd:vin-forecast") !== "off"; } catch { return true; } });
+  const toggleForecast = () => setForecastOn(on => { try { localStorage.setItem("wbyd:vin-forecast", on ? "off" : "on"); } catch { /* sem armazenamento */ } return !on; });
+  const report = useMemo(() => selected && control.data && !cooisLoading ? bomVinReport(selected, control.data.rows, currentCoois?.data?.rows ?? [], { forecast: forecastOn }) : null, [selected, control.data, currentCoois, cooisLoading, forecastOn]);
   const controlRows = useMemo(() => report ? vinControlRows(report.rows) : [], [report]);
   const activeOps = report ? report.ops - report.otherVersions : 0;
   const pending = activeOps - (report?.paired ?? 0);
@@ -321,6 +325,8 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
             {!!byDay && <button type="button" aria-pressed={filter === "day"} onClick={() => selectFilter("day")}>Conferir por dia <b>{byDay}</b></button>}
             {!!withoutExit && <button type="button" aria-pressed={filter === "no-date"} onClick={() => selectFilter("no-date")}>Sem VIN livre no dia <b>{withoutExit}</b></button>}
             {!!report.otherVersions && <button type="button" aria-pressed={filter === "versions"} onClick={() => selectFilter("versions")}>Outras versões <b>{report.otherVersions}</b></button>}
+            <button type="button" className="vin-forecast-toggle" aria-pressed={forecastOn} onClick={toggleForecast} title="Completa as OPs sem VIN com os próximos chassis livres do lote, na ordem de conclusão da OP e na ordem da linha. Fica marcado como previsto, a confirmar.">{forecastOn ? "✓ Prever pela linha" : "Prever pela linha"}</button>
+            {!!report.forecast && <button type="button" aria-pressed={filter === "forecast"} onClick={() => selectFilter("forecast")}>Previstos pela linha <b>{report.forecast}</b></button>}
             {!!report.chassisWithoutOp && <button type="button" aria-pressed={filter === "no-op"} onClick={() => selectFilter("no-op")}>Chassis sem OP <b>{report.chassisWithoutOp}</b></button>}
             <span>{`${report.lot} · ${count(report.chassis)} chassis`}</span>
           </div>
@@ -387,7 +393,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
               </thead>
               <tbody>
                 {shown.map((row) => (
-                  <tr key={row.position} className={`vin-${!row.chassis ? "missing" : row.op ? row.state : "extra"}`}>
+                  <tr key={row.position} className={`vin-${!row.chassis ? "missing" : row.op ? row.state : "extra"}${row.forecast ? " vin-forecast" : ""}`}>
                     <td>{row.chassis?.seq ?? "—"}</td>
                     <td translate="no" className="bom-vin-code">{row.chassis?.vin || "—"}</td>
                     <td translate="no">
@@ -405,7 +411,7 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
                       {row.opDate && <small className="vin-evidence">{`OP: ${vinDate(row.opDate)}`}</small>}
                     </td>
                     <td>
-                      <span className={`vin-pill is-${row.state === "waiting" ? "pending" : row.state}`}>{vinSituation(row)}</span>
+                      <span className={`vin-pill is-${row.forecast ? "forecast" : row.state === "waiting" ? "pending" : row.state}`}>{vinSituation(row)}</span>
                     </td>
                     <td>
                       <span className={`vin-pill is-${row.op ? statuses[row.op]?.status || "not_started" : "none"}`}>{(statusError || statusBom !== selectedId) && row.op ? "—" : vinPortalStatus(row, statuses)}</span>

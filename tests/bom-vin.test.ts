@@ -296,3 +296,32 @@ test("versão diferente não disputa VIN e o diagnóstico conta só OPs e chassi
   assert.equal(report.rows[3].orderVersion,1400);
   assert.equal(report.chassisWithoutOp,1);
 });
+
+test("previsão pela linha: OPs livres pegam os próximos chassis livres do lote, na ordem da data da OP", () => {
+  const ops = ["19000009001", "19000009002", "19000009003", "19000009004"];
+  // OP 9001 casa por data; as outras não têm chassi com saída no dia.
+  const rows = [
+    at(2001, "2026-12-10", "BC22LE", "DWB9000", "2026-12-09T08:00"),
+    at(2002, "", "BC22LE", "DWB9000", "2026-12-11T08:00"),
+    at(2003, "", "BC22LE", "DWB9000", ""),
+    at(2004, "", "BC10LE", "DWB9000", ""),
+  ];
+  const coois = [datedOrder(ops[0], "2026-12-10"), datedOrder(ops[1], "2026-12-15"), datedOrder(ops[2], "2026-12-14"), datedOrder(ops[3], "2026-12-16", "BC10S01")];
+  const bom = { name: "BC22S02", revision: "9000", ops };
+  const confirmed = bomVinReport(bom, rows, coois);
+  assert.equal(confirmed.forecast, 0);
+  assert.equal(confirmed.rows.find(r => r.op === ops[1])?.chassis, null, "sem a opção, nada é previsto");
+
+  const report = bomVinReport(bom, rows, coois, { forecast: true });
+  assert.equal(report.paired, 1, "previsão não conta como vínculo confirmado");
+  assert.equal(report.forecast, 2);
+  const byOp = Object.fromEntries(report.rows.filter(r => r.op).map(r => [r.op, r]));
+  assert.equal(byOp[ops[0]].chassis?.seq, 2001); assert.equal(byOp[ops[0]].forecast, undefined);
+  assert.equal(byOp[ops[2]].chassis?.seq, 2002, "OP com data mais cedo pega o chassi que já entrou na linha");
+  assert.equal(byOp[ops[1]].chassis?.seq, 2003);
+  assert.equal(byOp[ops[3]].chassis, null, "modelo incompatível com a BOM não recebe previsão");
+  assert.equal(vinLinkBasis(byOp[ops[2]]), "Previsão pelo andamento da linha (a confirmar)");
+  assert.match(vinSituation(byOp[ops[2]]), /^Previsto · na linha desde/);
+  assert.match(vinSituation(byOp[ops[1]]), /^Previsto · próximo a entrar/);
+  assert.ok(!report.rows.some(r => !r.op && (r.chassis?.seq === 2002 || r.chassis?.seq === 2003)), "chassi previsto não aparece de novo como sobra");
+});

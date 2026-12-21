@@ -36,7 +36,7 @@ export const REVIEW_LABELS = {
   "date-conflict": "Datas divergentes para a OP na COOIS",
 };
 export type VinReview = keyof typeof REVIEW_LABELS;
-export type VinRow = { position: number; op: string | null; chassis: ChassisRow | null; state: VinState; orderModel?: string; orderVersion?: number; dayCounts?: DayCounts; review?: VinReview; opDate?: string; linkBasis?: "explicit" | "date" | "sequence" | "lot-sequence"; daysApart?: number | null; lotMismatch?: boolean };
+export type VinRow = { position: number; op: string | null; chassis: ChassisRow | null; state: VinState; orderModel?: string; orderVersion?: number; dayCounts?: DayCounts; review?: VinReview; opDate?: string; linkBasis?: "explicit" | "date" | "sequence" | "lot-sequence" | "forecast"; forecast?: boolean; daysApart?: number | null; lotMismatch?: boolean };
 export type BomVinReport = {
   /** Lote do controle (ex.: DWB1363) e o número que veio da BOM (1363). */
   lot: string;
@@ -51,6 +51,8 @@ export type BomVinReport = {
   opsWithoutChassis: number;
   opsToReview: number;
   chassisWithoutOp: number;
+  /** Pares previstos pelo andamento da linha (não confirmados). */
+  forecast: number;
   factoryLine: string;
   dateBased: boolean;
   rows: VinRow[];
@@ -87,7 +89,12 @@ function cooisIdentities(rows: Row[]) {
 
 const chassisState = (row: ChassisRow | null): VinState => !row ? "missing" : row.exit ? "out" : row.entry ? "line" : "waiting";
 
-export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): BomVinReport {
+/**
+ * options.forecast: completa as OPs livres com os chassis livres pelo andamento
+ * da linha (ordem de conclusão da OP × ordem dos chassis). Fica marcado como
+ * previsto e não conta como vínculo confirmado.
+ */
+export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[], options: { forecast?: boolean } = {}): BomVinReport {
   const { number, lot, chassis } = lotForBom(control, bom);
   const ordered = lineOrder(chassis);
   const sortedOps = sortOps((bom.ops || []).map((op) => String(op).trim()).filter(Boolean));
@@ -161,6 +168,24 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
       opDate: dated.dates.get(key) || "", linkBasis: matched ? (byDate?.basis || "explicit") : undefined,
       daysApart: byDate?.daysApart, lotMismatch: !!matched && !!lot && matched.lot !== lot });
   }
+  // Previsão pelo andamento da linha: as OPs livres desta BOM (modelo compatível,
+  // sem bloqueio de identidade) seguem a ordem de conclusão da OP e a ordem
+  // dos chassis livres na linha (entrada/saída). Fica marcado como previsto.
+  const forecastReviews = new Set<VinReview | undefined>(["vin-unconfirmed", "no-exit-date", "ambiguous-date"]);
+  const opDateOf = (row: VinRow) => row.opDate || "9999-12-31";
+  const freeOps = rows.filter(row => row.op && !row.chassis && forecastReviews.has(row.review) &&
+      (!bomModel || !row.orderModel || compatibleModel(row.orderModel, bomModel)))
+    .sort((a, b) => opDateOf(a).localeCompare(opDateOf(b)) || a.position - b.position);
+  const ownOp = (chassis: ChassisRow) => { const key = orderKey(chassis.sapOp); return !key || opsByKey.has(key); };
+  const freeChassis = ordered.filter(chassis => !linked.has(chassis.vin) && !duplicateVins.has(chassis.vin) && ownOp(chassis) &&
+      (!lot || chassis.lot === lot) && (!bomModel || !chassisModelCode(chassis.model) || compatibleModel(bomModel, chassisModelCode(chassis.model))));
+  let forecast = 0;
+  for (const [i, row] of (options.forecast ? freeOps : []).entries()) {
+    const chassis = freeChassis[i];
+    if (!chassis) break;
+    row.chassis = chassis; row.state = chassisState(chassis); row.linkBasis = "forecast"; row.forecast = true;
+    linked.add(chassis.vin); forecast++;
+  }
   for (const row of ordered) {
     if (linked.has(row.vin)) continue;
     const model = chassisModelCode(row.model);
@@ -177,11 +202,12 @@ export function bomVinReport(bom: Bom, control: ChassisRow[], coois: Row[]): Bom
     ops: ops.length,
     otherVersions: rows.filter(row => row.review === "bom-version").length,
     chassis: ordered.length,
-    paired: linked.size,
+    paired: linked.size - forecast,
     out: rows.filter((row) => row.state === "out").length,
     line: rows.filter((row) => row.state === "line").length,
     waiting: rows.filter((row) => row.state === "waiting").length,
     opsWithoutChassis: ops.length - linked.size,
+    forecast,
     opsToReview: rows.filter((row) => row.op && row.review).length,
     chassisWithoutOp: rows.filter((row) => !row.op && row.chassis).length,
     factoryLine: "",
@@ -199,6 +225,7 @@ export function vinDate(iso: string) {
 /** Texto da situação de uma linha da tabela (com a data quando houver). */
 export function vinSituation(row: VinRow) {
   if (!row.chassis) return row.review ? REVIEW_LABELS[row.review] : "Sem chassi no controle";
+  if (row.forecast) return row.state === "out" ? `Previsto · saiu em ${vinDate(row.chassis.exit)}` : row.state === "line" ? `Previsto · na linha desde ${vinDate(row.chassis.entry)}` : "Previsto · próximo a entrar na linha";
   if (row.state === "out") return `Saiu da linha em ${vinDate(row.chassis.exit)}`;
   if (row.state === "line") return `Na linha desde ${vinDate(row.chassis.entry)}`;
   return "Ainda não entrou na linha";
@@ -217,6 +244,7 @@ export const vinPortalStatus = (row: VinRow, statuses: OpStatuses) => (row.op ? 
 export function vinLinkBasis(row: VinRow) {
   if(row.chassis?.manualLink)return `Vínculo manual confirmado · ${row.chassis.manualLink.reason}`;
   if (row.linkBasis === "explicit") return row.opDate && productionDate(row.chassis?.exit) === row.opDate ? "OP SAP do controle · mesma data" : "OP SAP do controle · data não validada";
+  if (row.linkBasis === "forecast") return "Previsão pelo andamento da linha (a confirmar)";
   if (row.linkBasis === "lot-sequence") return "Sequência do lote";
   if (row.linkBasis === "sequence") return "Sequência após a última saída";
   if (row.linkBasis === "date") return "Mesma data de conclusão";
