@@ -29,6 +29,7 @@ export const KEEP_TEXT: string[] = [
   "Requester",
   "Direct Manager",
   "SCM Manager",
+  "Warehouse Manager",
   "Finance Department",
   "Damaged during assembly",
   "Improper Handling",

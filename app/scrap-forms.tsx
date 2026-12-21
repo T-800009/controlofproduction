@@ -35,6 +35,8 @@ import { PORTAL_VERSION } from "@/lib/version";
 import {
   CAUSES,
   CC_SLOTS,
+  ccSlots,
+  type ThirdApprover,
   MAX_ITEMS,
   MAX_PDF_BYTES,
   SCRAP_QUALITY_LEAD,
@@ -1026,7 +1028,7 @@ function CcFormList({
           <h3>Baixa em centro de custo</h3>
           <p>
             O portal monta o FO.FI.C.007 a partir dos Scrap Forms assinados, de uma planilha Excel (ex.: LOSS 7000) ou item a item, gera o PDF com os quatro
-            quadros de assinatura obrigatórios (Solicitante, Gestor, SCM e Financeiro) e guarda o PDF final quando todos
+            quadros de assinatura obrigatórios (Solicitante, Gestor, Warehouse e Financeiro) e guarda o PDF final quando todos
             assinarem.
           </p>
         </div>
@@ -2583,7 +2585,7 @@ function CcFormDialog({
       onSaved(next);
       saveFile(bytes, ccFileName(next));
       setShowProblems(false);
-      setMessage({ kind: "ok", text: `PDF ${next.number} gerado e baixado. Envie para assinatura: Solicitante, Gestor, SCM e Financeiro usam Usar um certificado → Assinar digitalmente no Adobe, cada um no próprio quadro.` });
+      setMessage({ kind: "ok", text: `PDF ${next.number} gerado e baixado. Envie para assinatura: Solicitante, Gestor, Warehouse e Financeiro usam Usar um certificado → Assinar digitalmente no Adobe, cada um no próprio quadro.` });
     });
   }
   // Recarregou para gerar na versão nova: gera uma vez, sozinho.
@@ -2812,9 +2814,17 @@ function CcFormDialog({
             <span>As quatro assinaturas são obrigatórias</span>
           </div>
           <fieldset className="scrap-approvers scrap-fieldset" disabled={!!busy}>
-            {CC_SLOTS.map((slot) => (
+            {ccSlots(data).map((slot) => (
               <label key={slot.id} className={showProblems && !data.approvers[slot.id] ? "missing" : ""}>
-                {slot.order} {slot.label} ({slot.role})
+                {slot.id === "scm" ? (
+                  <span className="cc-third-approver">
+                    {slot.order}{" "}
+                    <select aria-label="Cargo do 3º aprovador" value={data.thirdApprover === "scm" ? "scm" : "warehouse"} disabled={!editable} onChange={(e) => change({ ...data, thirdApprover: e.target.value as ThirdApprover })}>
+                      <option value="warehouse">Warehouse (Warehouse Manager)</option>
+                      <option value="scm">SCM (SCM Manager)</option>
+                    </select>
+                  </span>
+                ) : <>{slot.order} {slot.label} ({slot.role})</>}
                 <input value={data.approvers[slot.id] || ""} disabled={!editable} maxLength={80} onChange={(e) => change({ ...data, approvers: { ...data.approvers, [slot.id]: e.target.value } })} />
               </label>
             ))}

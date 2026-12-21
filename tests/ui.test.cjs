@@ -2891,28 +2891,28 @@ test('BAIXA EM CC: puxa os itens do Scrap Form assinado e gera o FO.FI.C.007 com
  assert.ok(document.querySelector('.cc-dialog .cc-items-table'),'Emitido: itens só para leitura');
  assert.equal(server.state.posts.filter(post=>post.doc!=='cc').length,0,'Nada é gravado no Scrap Form');
  await closeDialog(ui);
- assert.match(ui.container.querySelector('.cc-row').textContent,/CC-2026-0001.*BR000411.*SCRAP-2026-0001.*Falta Solicitante, Gestor, SCM, Financeiro/);
+ assert.match(ui.container.querySelector('.cc-row').textContent,/CC-2026-0001.*BR000411.*SCRAP-2026-0001.*Falta Solicitante, Gestor, Warehouse, Financeiro/);
  await pressIn(ui,'.scrap-doc-tabs [role="tab"]','Scrap Forms');
  await ui.settle(()=>ui.container.querySelector('.scrap-row .scrap-row-link'));
  assert.equal(ui.container.querySelector('.scrap-row .scrap-row-link').textContent,'Baixa CC-2026-0001');
  ui.assertHealthy();
 });
 
-test('BAIXA EM CC: o PDF devolvido só fica assinado com Solicitante, Gestor, SCM e Financeiro',async t=>{
+test('BAIXA EM CC: o PDF devolvido só fica assinado com Solicitante, Gestor, Warehouse e Financeiro',async t=>{
  const generated=ccFixture('gerado.pdf');
  const form={id:'7a2c1b4d-0000-4000-8000-000000000001',number:'CC-2026-0001',status:'signing',data:ccData,signatures:[],fileVersion:1,
   files:[{version:1,kind:'generated',name:'FO.FI.C.007 CC-2026-0001 Setembro-2026 - para assinatura.pdf',size:generated.length,sha256:sha256(generated),createdAt:'2026-09-24T12:00:00Z',createdBy:'admin',bytes:generated}],revision:2,createdAt:'2026-09-24T12:00:00Z',updatedAt:'2026-09-24T12:00:00Z',createdBy:'admin',signedAt:null,sentAt:null};
  const server=scrapServer({forms:[signedScrap],cc:[form]});
  const ui=await mount(t,{url:'https://portal.test/?modulo=baixas&cc='+form.id,respond:server.respond});
  await ui.settle(()=>document.querySelector('.cc-dialog .scrap-slots'));
- assert.match(ui.container.querySelector('.cc-row').textContent,/CC-2026-0001.*Setembro\/2026.*Falta Solicitante, Gestor, SCM, Financeiro/);
+ assert.match(ui.container.querySelector('.cc-row').textContent,/CC-2026-0001.*Setembro\/2026.*Falta Solicitante, Gestor, Warehouse, Financeiro/);
  assert.equal(ui.container.querySelector('.cc-ready strong').textContent,'0','O Scrap Form já está nesta baixa');
  const input=document.querySelector('.cc-dialog input[aria-label="PDF assinado"]');
  await attach(input,ccFixture('assinado-parcial.pdf'),'parcial.pdf');
  await ui.settle(()=>/2 assinatura/.test(document.querySelector('.scrap-review')?.textContent||''));
  let review=document.querySelector('.scrap-review').textContent;
  assert.match(review,/Itens, valores e nomes são os mesmos do PDF emitido pelo portal/);
- assert.match(review,/ainda falta: Pessoa SCM \(SCM\), Pessoa Financeiro \(Financeiro\)/);
+ assert.match(review,/ainda falta: Pessoa SCM \(Warehouse\), Pessoa Financeiro \(Financeiro\)/);
  assert.match(review,/Pessoa Gestor · Gestor/);
  await pressIn(ui,'.scrap-review button','Salvar esta versão');
  await ui.settle(()=>/Versão 2 guardada/.test(document.querySelector('.scrap-message')?.textContent||''));
@@ -3135,7 +3135,7 @@ test('ADICIONAR PDFs: lê itens e assinaturas e guarda qualquer PDF, até sem as
  assert.match(signed,/Entra aguardando: falta Financeiro/);
  assert.match(row('sem assinatura').textContent,/Sem assinatura: entra aguardando assinatura, com o PDF guardado/);
  const cc=row('Ajuste Inventario').textContent;
- assert.match(cc,/Agosto\/2026 · 2 item\(s\)/);assert.match(cc,/Solicitante: Pessoa Solicitante ✓/);assert.match(cc,/falta SCM, Financeiro/);
+ assert.match(cc,/Agosto\/2026 · 2 item\(s\)/);assert.match(cc,/Solicitante: Pessoa Solicitante ✓/);assert.match(cc,/falta Warehouse, Financeiro/);
  assert.equal(row('Ajuste Inventario').querySelector('select').value,'cc');
  assert.match(row('do portal').textContent,/PDF emitido pelo portal \(CC-2026-0001\), mas esse número não está na lista: entra como formulário novo/);
  assert.equal(row('do portal').querySelector('input[type="checkbox"]').checked,true,'PDF do portal também entra');

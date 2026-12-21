@@ -199,6 +199,12 @@ O plano grátis do Cloudflare D1 grava até **100 mil linhas por dia**, somando 
 - **O que já está salvo continua valendo:** BOMs e marcações antigas aparecem normalmente. A BOM passa para o formato novo na próxima importação e as marcações, na primeira alteração (custa poucas dezenas de gravações).
 
 
+## Baixa em CC: 3º aprovador Warehouse Manager ou SCM Manager (MB51-189)
+
+O 3º quadro de aprovação da FO.FI.C.007 agora sai como **Warehouse Manager** por padrão, como pedido pelo Christian. No formulário, o rótulo do 3º aprovador é uma lista: dá para escolher **Warehouse (Warehouse Manager)** ou **SCM (SCM Manager)** em cada baixa, e o PDF sai com o cargo escolhido.
+
+O campo de assinatura continua `Assinatura_SCM`, para os PDFs já gerados continuarem sendo reconhecidos.
+
 ## BOM × VIN: previsão pelo andamento da linha (MB51-188)
 
 O botão **"Prever pela linha"** fica ligado por padrão. Ele completa as OPs da BOM que ainda não têm VIN com os **próximos chassis livres do mesmo lote**:

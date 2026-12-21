@@ -52,9 +52,17 @@ export const scrapSlots = (data: { formDate?: string }) => pcpRequired(data) ? S
 export const CC_SLOTS: readonly Slot[] = [
   { id: "requester", field: "Assinatura_Solicitante", order: "1ª", role: "Requester", label: "Solicitante", short: "S", defaultName: "Wesley Souza" },
   { id: "manager", field: "Assinatura_Gestor", order: "2ª", role: "Direct Manager", label: "Gestor", short: "G", defaultName: "André Ribeiro" },
-  { id: "scm", field: "Assinatura_SCM", order: "3ª", role: "SCM Manager", label: "SCM", short: "M", defaultName: "Rogério Riese" },
+  { id: "scm", field: "Assinatura_SCM", order: "3ª", role: "Warehouse Manager", label: "Warehouse", short: "M", defaultName: "Rogério Riese" },
   { id: "finance", field: "Assinatura_Financeiro", order: "4ª", role: "Finance Department", label: "Financeiro", short: "F", defaultName: "Rosymara Santos" },
 ];
+/** 3º aprovador da baixa em CC: Warehouse Manager (padrão) ou SCM Manager, escolhido em cada formulário. */
+export type ThirdApprover = "warehouse" | "scm";
+export const THIRD_APPROVERS: Record<ThirdApprover, { role: string; label: string }> = {
+  warehouse: { role: "Warehouse Manager", label: "Warehouse" },
+  scm: { role: "SCM Manager", label: "SCM" },
+};
+export const ccSlots = (data?: { thirdApprover?: string } | null): readonly Slot[] =>
+  data?.thirdApprover === "scm" ? CC_SLOTS.map((slot) => (slot.id === "scm" ? { ...slot, ...THIRD_APPROVERS.scm } : slot)) : CC_SLOTS;
 const ALL_SLOTS: readonly Slot[] = [...SLOTS, ...CC_SLOTS.filter((slot) => slot.id !== "finance")];
 export const slotById = (id: SlotId) => ALL_SLOTS.find((slot) => slot.id === id)!;
 
@@ -336,9 +344,9 @@ export const acceptAttached = (signatures: ScrapSignature[]): ScrapSignature[] =
 export const importedMatch = (signatures: ScrapSignature[], previous: ScrapSignature[]) =>
   signatures.every((signature) => signature.check !== "imported" || previous.some((old) => old.check === "imported" && sameSignature(old, signature)));
 export type SlotProgress = { slot: Slot; required: boolean; signature: ScrapSignature | null; expected: string };
-type ProgressData = { approvers: Record<string, string>; items: unknown[]; formDate?: string };
+type ProgressData = { approvers: Record<string, string>; items: unknown[]; formDate?: string; thirdApprover?: string };
 export function signatureProgress(data: ProgressData, signatures: ScrapSignature[], kind: DocKind = "scrap", number?: string) {
-  const list = kind === "cc" ? CC_SLOTS : scrapSlots(data);
+  const list = kind === "cc" ? ccSlots(data) : scrapSlots(data);
   const quality = kind === "scrap" ? scrapQualityApprover(number) : null;
   const required = new Set((kind === "cc" ? list : requiredSlots(data as ScrapFormData)).map((slot) => slot.id));
 

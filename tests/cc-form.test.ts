@@ -88,7 +88,7 @@ test("FO.FI.C.007: quatro quadros obrigatórios com nomes de campo próprios", (
     [
       ["requester", "Assinatura_Solicitante", "Requester"],
       ["manager", "Assinatura_Gestor", "Direct Manager"],
-      ["scm", "Assinatura_SCM", "SCM Manager"],
+      ["scm", "Assinatura_SCM", "Warehouse Manager"],
       ["finance", "Assinatura_Financeiro", "Finance Department"],
     ],
   );
@@ -133,7 +133,7 @@ test("totais com sinal e o que falta para gerar o PDF", () => {
   const problems = ccProblems({ ...data, items: [{ ...item, quantity: 0, unitCost: null, costCenter: "" }], reason: "", approvers: { ...approvers, scm: "" } });
   assert.match(problems[0], /Item 1: informe quantidade \(negativa para baixa\), custo unitário, centro de custo/);
   assert.ok(problems.includes("Informe o motivo resumido (REASON)."));
-  assert.ok(problems.includes("Informe o nome do responsável: SCM."));
+  assert.ok(problems.includes("Informe o nome do responsável: Warehouse."));
 });
 
 test("itens dos Scrap Forms assinados: saída do estoque pelo custo do formulário", () => {
@@ -165,7 +165,7 @@ test("assinaturas: só os quatro quadros do FO.FI.C.007 contam; quadro do Scrap 
   const invalid = signatureProgress(data, [...all.slice(0, 3), sig("finance", "Assinatura_Financeiro", "Pessoa Financeiro", "invalid")], "cc");
   assert.equal(invalid.complete, false, "Assinatura inválida nunca fecha");
   const twice = signatureProgress(data, [...all.slice(0, 3), sig("finance", "Assinatura_Financeiro", "Pessoa SCM")], "cc");
-  assert.ok(twice.issues.includes("A mesma pessoa (pessoa scm) assinou SCM e Financeiro. Confira se está certo."));
+  assert.ok(twice.issues.includes("A mesma pessoa (pessoa scm) assinou Warehouse e Financeiro. Confira se está certo."));
   // E o contrário: quadro do FO.FI.C.007 num Scrap Form não conta.
   const scrapData = { approvers: Object.fromEntries(SLOTS.map((slot) => [slot.id, slot.defaultName])), items: [{ classification: "B" }] };
   assert.equal(signatureProgress(scrapData, all, "scrap").complete, false);
@@ -369,4 +369,16 @@ test("PDF com muitos itens: 40 por página e as assinaturas embaixo do último i
   const full = await buildCcPdf({ signatureFields: true, number: "CC-2026-0004", data: { ...data, items: Array.from({ length: MAX_CC_ITEMS }, (_, index) => ({ ...items[index % items.length] })) }, generatedAt });
   assert.equal((await PDFDocument.load(full)).getPageCount(), 8, "7 × 40 + 20 com as assinaturas");
   assert.ok(full.length < 400_000, `PDF de ${MAX_CC_ITEMS} itens com ${full.length} bytes`);
+});
+
+test("3º aprovador alterna entre Warehouse Manager (padrão) e SCM Manager", async () => {
+  const { ccSlots } = await import("../lib/scrap-form.ts");
+  const { emptyCcForm, sanitizeCcData: normalizeCcForm } = await import("../lib/cc-form.ts");
+  assert.equal(emptyCcForm().thirdApprover, "warehouse");
+  assert.equal(ccSlots(emptyCcForm()).find((s) => s.id === "scm")?.role, "Warehouse Manager");
+  const scm = normalizeCcForm({ ...emptyCcForm(), thirdApprover: "scm" });
+  assert.equal(scm.thirdApprover, "scm");
+  const slot = ccSlots(scm).find((s) => s.id === "scm")!;
+  assert.deepEqual([slot.role, slot.label, slot.field], ["SCM Manager", "SCM", "Assinatura_SCM"]);
+  assert.equal(normalizeCcForm({ ...emptyCcForm(), thirdApprover: "x" }).thirdApprover, "warehouse");
 });

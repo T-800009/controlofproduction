@@ -2,12 +2,14 @@
  * FO.FI.C.007 — Inventory Adjustment (baixa / ajuste de estoque em centro de custo).
  *
  * Mesmo fluxo do Scrap Form: o portal preenche, gera o PDF com um campo de
- * assinatura digital por quadro (Solicitante, Gestor, SCM, Financeiro — todos
+ * assinatura digital por quadro (Solicitante, Gestor, Warehouse, Financeiro — todos
  * obrigatórios), confere o PDF assinado e guarda a versão final.
  * Os itens podem vir de Scrap Forms assinados (quantidade negativa = saída do estoque).
  */
 import {
   CC_SLOTS,
+  ccSlots,
+  type ThirdApprover,
   brMoney,
   cents,
   defaultApprovers,
@@ -60,6 +62,8 @@ export type CcFormData = {
   reason: string;
   action: string;
   approvers: Record<string, string>;
+  /** 3º aprovador: Warehouse Manager (padrão) ou SCM Manager. */
+  thirdApprover?: ThirdApprover;
   /** Scrap Forms que deram origem a esta baixa (números SCRAP-…). */
   scrapForms: string[];
   sapDocument: string;
@@ -102,6 +106,7 @@ export function emptyCcForm(approvers?: Partial<Record<string, string>> | null, 
     reason: "",
     action: "",
     approvers: defaultApprovers(approvers, CC_SLOTS),
+    thirdApprover: "warehouse",
     scrapForms: [],
     sapDocument: "",
     notes: "",
@@ -143,6 +148,7 @@ export function sanitizeCcData(input: unknown): CcFormData {
     reason: text(raw.reason, 120),
     action: text(raw.action, 600),
     approvers,
+    thirdApprover: raw.thirdApprover === "scm" ? "scm" : "warehouse",
     scrapForms: scrapForms as string[],
     sapDocument: text(raw.sapDocument, 40),
     notes: text(raw.notes, 500),
@@ -179,7 +185,7 @@ export function ccProblems(data: CcFormData): string[] {
   if (!data.mainReason) problems.push("Informe o motivo principal (INFORM THE MAIN REASON).");
   if (!data.reason) problems.push("Informe o motivo resumido (REASON).");
   if (!data.action) problems.push("Informe a ação (ACTION).");
-  for (const slot of CC_SLOTS) if (!data.approvers[slot.id]) problems.push(`Informe o nome do responsável: ${slot.label}.`);
+  for (const slot of ccSlots(data)) if (!data.approvers[slot.id]) problems.push(`Informe o nome do responsável: ${slot.label}.`);
   return problems;
 }
 

@@ -322,7 +322,7 @@ function ccRemarks(runs: TextRun[], notes: string[]) {
     nameLabel = labels(/^NAME$/i);
   const remarks: Record<string, string[]> = { mainReason: [], reason: [], action: [] };
   // O quadro APPROVAL começa no RESPONSIBLE ou no primeiro cargo (o que estiver mais à esquerda).
-  const roleStart = runs.filter((run) => /Requester|Direct Manager|SCM Manager|Finance Department/i.test(run.text)).map((run) => run.x);
+  const roleStart = runs.filter((run) => /Requester|Direct Manager|SCM Manager|Warehouse Manager|Finance Department/i.test(run.text)).map((run) => run.x);
   const limit = Math.min(responsible ? responsible.x : Infinity, ...roleStart) - 2;
   if (main && reason && action) {
     const columns = [
@@ -342,11 +342,11 @@ function ccRemarks(runs: TextRun[], notes: string[]) {
     const roles: [string, RegExp][] = [
       ["requester", /Requester/i],
       ["manager", /Manager/i],
-      ["scm", /SCM/i],
+      ["scm", /SCM|Warehouse/i],
       ["finance", /Finance/i],
     ];
     const roleRuns = roles
-      .map(([slot, pattern]) => ({ slot, run: runs.filter((run) => run.x >= responsible.x - 4 && run.y < responsible.y && pattern.test(run.text) && (slot !== "manager" || !/SCM/i.test(run.text))).sort((a, b) => b.y - a.y)[0] }))
+      .map(([slot, pattern]) => ({ slot, run: runs.filter((run) => run.x >= responsible.x - 4 && run.y < responsible.y && pattern.test(run.text) && (slot !== "manager" || !/SCM|Warehouse/i.test(run.text))).sort((a, b) => b.y - a.y)[0] }))
       .filter((entry): entry is { slot: string; run: TextRun } => !!entry.run);
     const nextLabel = runs.filter((run) => run.y === nameLabel.y && run.x > nameLabel.x).sort((a, b) => a.x - b.x)[0];
     const right = nextLabel ? nextLabel.x - 2 : nameLabel.x + 400;
@@ -354,7 +354,7 @@ function ccRemarks(runs: TextRun[], notes: string[]) {
     const names = runs
       .filter((run) => run.y < nameLabel.y && center(run) > left && center(run) < right && !/_{3,}|\d{1,2}\/\d{1,2}\/\d{4}/.test(run.text) && /[A-Za-zÀ-ú]{2}/.test(run.text) && !NOT_ITEM.test(run.text.trim()))
       .sort((a, b) => b.y - a.y);
-    // Quatro nomes: a ordem de cima para baixo é a do quadro (Solicitante, Gestor, SCM, Financeiro).
+    // Quatro nomes: a ordem de cima para baixo é a do quadro (Solicitante, Gestor, Warehouse, Financeiro).
     if (names.length === CC_SLOTS.length) names.forEach((name, index) => (approvers[CC_SLOTS[index].id] = name.text.trim().slice(0, 80)));
     else
       for (const name of names) {

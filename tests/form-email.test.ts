@@ -59,7 +59,7 @@ test("FO.FI.C.007 para assinatura: e-mail formal com resumo, itens, quem falta e
   assert.match(mail.text, /• 15 · 10000015-00 · PARAFUSO SEXTAVADO M8 15 · -15 · R\$\s1,2345 · -R\$\s18,52\n… e mais 3 itens\. A lista completa está no PDF em anexo\./);
   assert.doesNotMatch(mail.text, /10000016-00/, "Lista longa: os primeiros 15 e o resto no PDF");
   assert.match(mail.text, /Já assinaram:\n• Solicitante: Pessoa Solicitante \(assinado em 07\/10\/2026\)/);
-  assert.match(mail.text, /Aguardando assinatura de:\n• Gestor: Pessoa Gestor\n• SCM: Pessoa SCM\n• Financeiro: Pessoa Financeiro/);
+  assert.match(mail.text, /Aguardando assinatura de:\n• Gestor: Pessoa Gestor\n• Warehouse: Pessoa SCM\n• Financeiro: Pessoa Financeiro/);
   assert.match(mail.text, /Como assinar:\n1\. Abra o PDF em anexo no Adobe Acrobat Reader\./);
   assert.match(mail.text, /https:\/\/portal\.test\/\?modulo=baixas&cc=x/);
   assert.match(mail.text, /Agradeço desde já e fico à disposição para qualquer esclarecimento\.\n\nAtenciosamente,\nPessoa Solicitante$/);

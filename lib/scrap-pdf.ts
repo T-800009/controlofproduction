@@ -29,6 +29,7 @@ import { CC_SINGLE_PAGE_ROWS, CC_TITLE, MAX_CC_ITEMS, ccItemTotal, ccLayout, ccT
 import {
   CAUSES,
   CC_SLOTS,
+  ccSlots,
   type DocKind,
   MAX_ITEMS,
   MAX_PDF_BYTES,
@@ -528,7 +529,7 @@ export async function buildCcPdf({ number, data, generatedAt = new Date(), signa
       cell(page, fonts, data[column.key], x, blockTop - blockHeight, column.width, blockHeight, { align: "center", size: 10, min: 6.5, lines: 18 });
       x += column.width;
     }
-    CC_SLOTS.forEach((slot, index) => {
+    ccSlots(data).forEach((slot, index) => {
       const rowY = blockTop - approvalHeight * (index + 1);
       let columnX = left + remarksWidth;
       for (const column of APPROVAL_COLUMNS) {
@@ -692,7 +693,7 @@ function legacyScrapBoxes(doc: PDFDocument, page: number): Box[] {
  * campos criados no Adobe ("Signature2"…) valem pela ordem na linha de
  * assinaturas — Scrap Form da esquerda para a direita (Produção, Qualidade,
  * Logística, Financeiro), FO.FI.C.007 de cima para baixo (Solicitante, Gestor,
- * SCM, Financeiro). Campo com nome do portal (Assinatura_…) fica no próprio
+ * Warehouse, Financeiro). Campo com nome do portal (Assinatura_…) fica no próprio
  * quadro e serve de referência; campo fora da página ou fora da linha não vale.
  */
 export function legacySlots(placed: Placed[], box: PageBox, kind?: DocKind, page = 0): (SlotId | null)[] {
