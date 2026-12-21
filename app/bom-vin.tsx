@@ -121,8 +121,8 @@ export default function BomVin({ boms, bomsReady, bomsUnavailable, bom, onBomCha
   }, [selectedId, statusAttempt]);
 
   // Previsão pelo andamento da linha: ligada por padrão, lembrada neste navegador.
-  const [forecastOn, setForecastOn] = useState(() => { try { return localStorage.getItem("wbyd:vin-forecast") !== "off"; } catch { return true; } });
-  const toggleForecast = () => setForecastOn(on => { try { localStorage.setItem("wbyd:vin-forecast", on ? "off" : "on"); } catch { /* sem armazenamento */ } return !on; });
+  const [forecastOn, setForecastOn] = useState(() => { try { return window.localStorage.getItem("wbyd:vin-forecast") !== "off"; } catch { return true; } });
+  const toggleForecast = () => setForecastOn(on => { try { window.localStorage.setItem("wbyd:vin-forecast", on ? "off" : "on"); } catch { /* sem armazenamento */ } return !on; });
   const report = useMemo(() => selected && control.data && !cooisLoading ? bomVinReport(selected, control.data.rows, currentCoois?.data?.rows ?? [], { forecast: forecastOn }) : null, [selected, control.data, currentCoois, cooisLoading, forecastOn]);
   const controlRows = useMemo(() => report ? vinControlRows(report.rows) : [], [report]);
   const activeOps = report ? report.ops - report.otherVersions : 0;
