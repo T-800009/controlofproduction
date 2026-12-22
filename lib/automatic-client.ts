@@ -216,6 +216,11 @@ export async function readBomMb51(base:Dataset):Promise<Dataset>{
  let primary:ConsumptionSource|null=null;
  try{primary=await consumptionSource(url);parts.push({rows:primary.rows,label:primary.origin==='SAP'?'Conector SAP':'Google Sheets'});times.push(primary.readAt);}
  catch(error){notes.push((error as Error).message);}
+ if(primary&&primary.origin!=='SAP'){
+  // A MB51 do robô ficou mais velha que a planilha: entra na união do mesmo jeito.
+  try{const sap=await consumptionSource(url+'&source=sap');if(sap.origin==='SAP'&&sap.rows.length){parts.push({rows:sap.rows,label:'Conector SAP'});times.push(sap.readAt);}}
+  catch{/* sem MB51 do conector ainda */}
+ }
  if(primary?.origin==='SAP'){
   try{const google=await consumptionSource(url+'&source=google');parts.push({rows:google.rows,label:'Google Sheets'});times.push(google.readAt);}
   catch(error){notes.push('Google Sheets: '+(error as Error).message);}

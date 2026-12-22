@@ -7,13 +7,13 @@ const {build}=require(require.resolve('esbuild',{paths:[require.resolve('wrangle
 let stockUpdaterRoute,stockUpdaterAgentRoute,storage,handler,connectorZip,CONNECTOR_FILES,readAutomatic,readConsumptionMany,readPcpMigos,pcpOperation,scrapSchema,runScrapReminders,scrapReminderPreview;
 before(async()=>{
  await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
- ({stockUpdaterRoute,stockUpdaterAgentRoute}=require(temp+'/worker/stock-updater.cjs'));storage=require(temp+'/worker/storage.cjs');handler=require(temp+'/worker/index.cjs').default;
+ ({stockUpdaterRoute,stockUpdaterAgentRoute,activeMb51Orders}=require(temp+'/worker/stock-updater.cjs'));storage=require(temp+'/worker/storage.cjs');handler=require(temp+'/worker/index.cjs').default;
  ({connectorZip}=require(temp+'/lib/connector-zip.cjs'));({CONNECTOR_FILES}=require(temp+'/worker/stock-connector-source.cjs'));({readAutomatic,readConsumptionMany,readPcpMigos}=require(temp+'/lib/automatic-client.cjs'));
  ({pcpOperation}=require(temp+'/lib/pcp-operations.cjs'));({scrapSchema}=require(temp+'/worker/scrap-forms.cjs'));
  ({runScrapReminders,scrapReminderPreview}=require(temp+'/worker/pcp-reminders.cjs'));
 });
 after(()=>fs.rmSync(temp,{recursive:true,force:true}));
-const origin='https://portal.test';let sequence=0;
+const origin='https://portal.test';let sequence=0;let activeMb51Orders;
 const admin={role:'admin',via:'password',mode:'open',adminConfigured:true,linkCreatedAt:null};
 const matrix=(depot='7001',quantity=2)=>[['Material','Texto breve material','Centro','Depósito','UM básica','Utilização livre','Val.utiliz.livre'],['001-A','Peça comum','BR02',depot,'PCS',quantity,20]];
 async function fixture(t){
@@ -275,4 +275,14 @@ test('a conexão do Windows se renova enquanto o conector consulta, até 30 dias
  state.agent.paired=now-30*24*3600_000+60_000;state.agent.expires=now+30_000;state.agent.seen=now-60_000;await save(state);
  await f.native('poll',{},token);
  state=await load();assert.ok(state.agent.expires<=now+90_000,'não passa de 30 dias do pareamento');
+});
+
+test('MB51 do robô consulta só as OPs em andamento das BOMs (sem as Concluídas)',async t=>{
+ const f=await fixture(t);
+ const coois=['19000009001','19000009002','19000009003','19000009004'];
+ assert.deepEqual(await activeMb51Orders(f.db,coois),{orders:coois,basis:'coois'},'sem BOM com OP, usa a COOIS');
+ const ops=['19000009001','19000009002','19000009099'];await storage.save(f.db,{id:'consumo:teste-a',name:'BC22 teste',revision:'1',source:'Teste',ops,version:'new',rows:[{id:'1',material:'0001-A',description:'Peça sintética',unit:'PCS',classification:'C',required:1,consumption:Object.fromEntries(ops.map(op=>[op,0]))}]});
+ await storage.updateOpStatus(f.db,'consumo:teste-a','19000009002','complete');
+ assert.deepEqual(await activeMb51Orders(f.db,coois),{orders:['19000009001'],basis:'active'},'só a OP em andamento que está na COOIS');
+ assert.deepEqual(await activeMb51Orders(f.db,['19000008888']),{orders:['19000009001','19000009099'],basis:'active'},'COOIS sem essas OPs: usa as OPs em andamento da BOM');
 });

@@ -362,6 +362,13 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     const fresh=(at:unknown)=>{const time=Date.parse(String(at||''));return Number.isFinite(time)&&Date.now()-time<SNAPSHOT_FRESH_MS;};
     let stale:{snapshot:any;kind:'stock'|'mb51'}|null=null;
     if(stockModule(id)){const snapshot=await read(env.DB,id);if(snapshot?.stockOrigin==='sap-agent'){if(fresh(snapshot.updatedAt))return Response.json({dataset:snapshot},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-stock','X-Source-Read-At':snapshot.updatedAt||''}});stale={snapshot,kind:'stock'};}}
+    // MB51 do conector SAP mesmo antiga: o BOM × OP soma todas as fontes, e um
+    // lançamento nunca muda, então a leitura do robô sempre entra na união.
+    if(id.startsWith('consumo:')&&id!=='consumo:ana-migos'&&url.searchParams.get('source')==='sap'){
+     const snapshot=await read(env.DB,SAP_MB51_ID);
+     if(!snapshot)return json({error:'O conector SAP ainda não enviou a MB51.'},404);
+     return Response.json({rows:snapshot.rows,orders:snapshot.ops},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-mb51','X-Source-Read-At':snapshot.updatedAt||''}});
+    }
     if(id.startsWith('consumo:')&&id!=='consumo:ana-migos'&&url.searchParams.get('source')!=='google'){
      const snapshot=await read(env.DB,SAP_MB51_ID);
      if(snapshot){if(fresh(snapshot.updatedAt))return Response.json({rows:snapshot.rows,orders:snapshot.ops},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-mb51','X-Source-Read-At':snapshot.updatedAt||''}});stale={snapshot,kind:'mb51'};}

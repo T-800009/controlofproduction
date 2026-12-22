@@ -574,6 +574,36 @@ Sub ClearSelectionField(session, field, label)
     ApplySelection session, modal
     SetSelectionRange session, field, "", ""
 End Sub
+' Campos que o SAP preenche sozinho pela memória de parâmetros (ex.: a MIGO grava
+' o último documento de material em MBLNR/MJAHR). Limpa se o campo existir na tela.
+Sub ClearOptionalField(session, field, label)
+    Dim button, modal, kind, low, high
+    Set button = SafeControl(session, "wnd[0]/usr/btn%_" & field & "_%_APP_%-VALU_PUSH")
+    If button Is Nothing Then
+        Set low = SafeControl(session, "wnd[0]/usr/txt" & field & "-LOW")
+        If low Is Nothing Then Set low = SafeControl(session, "wnd[0]/usr/ctxt" & field & "-LOW")
+        If low Is Nothing Then Exit Sub
+    Else
+        Status "Limpando " & label & " (valor deixado pela MIGO/SAP)...", 0, 0
+        Set modal = OpenSelection(session, field)
+        ClearSelectionValues session, modal
+        ApplySelection session, modal
+    End If
+    For Each kind In Array("txt", "ctxt")
+        Put session, "wnd[0]/usr/" & kind & field & "-LOW", "", False
+        Put session, "wnd[0]/usr/" & kind & field & "-HIGH", "", False
+    Next
+    For Each kind In Array("txt", "ctxt")
+        Set low = SafeControl(session, "wnd[0]/usr/" & kind & field & "-LOW")
+        Set high = SafeControl(session, "wnd[0]/usr/" & kind & field & "-HIGH")
+        If Not low Is Nothing Then
+            If Trim(CStr(low.Text)) <> "" Then ExportIssue session, "SAP_SELECTION", "O SAP manteve um valor em " & label & ". A consulta não foi executada."
+        End If
+        If Not high Is Nothing Then
+            If Trim(CStr(high.Text)) <> "" Then ExportIssue session, "SAP_SELECTION", "O SAP manteve um valor em " & label & ". A consulta não foi executada."
+        End If
+    Next
+End Sub
 Sub SetSelectionRange(session, field, lower, upper)
     Put session, "wnd[0]/usr/ctxt" & field & "-LOW", lower, True
     Put session, "wnd[0]/usr/ctxt" & field & "-HIGH", upper, True
@@ -597,6 +627,10 @@ Sub QueryMB51(session)
     ClearSelectionField session, "WERKS", "Centro"
     ClearSelectionField session, "LGORT", "Depósito"
     ClearSelectionField session, "BWART", "Tipo de movimento"
+    ' A MIGO deixa o último documento de material no MBLNR (e o ano no MJAHR):
+    ' sem limpar, a MB51 traria só aquele documento.
+    ClearOptionalField session, "MBLNR", "Documento de material (MBLNR)"
+    ClearOptionalField session, "MJAHR", "Ano do documento (MJAHR)"
     SetSelectionRange session, "WERKS", Param("plant", "BR02"), ""
     ' MB51 must include consumption/reversals from every storage location.
     ' ClearSelectionField above already removed LGORT values/ranges/exclusions.

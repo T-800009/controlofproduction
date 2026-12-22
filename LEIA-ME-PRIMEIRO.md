@@ -199,6 +199,12 @@ O plano grátis do Cloudflare D1 grava até **100 mil linhas por dia**, somando 
 - **O que já está salvo continua valendo:** BOMs e marcações antigas aparecem normalmente. A BOM passa para o formato novo na próxima importação e as marcações, na primeira alteração (custa poucas dezenas de gravações).
 
 
+## MB51 do robô: só OPs em andamento, MBLNR limpo e sempre no BOM × OP (MB51-191)
+
+- **Só as OPs em andamento:** o robô consulta as OPs das BOMs cadastradas que não estão marcadas como **Concluída** no BOM × OP, filtradas pela COOIS quando ela traz essas OPs. Se nenhuma BOM tiver OP cadastrada, ele usa a COOIS inteira, como antes. O pedido no site mostra "MB51 de N OPs em andamento".
+- **MBLNR/MJAHR limpos:** a MIGO deixa o último documento de material gravado na memória do SAP, e ele aparecia no MBLNR da MB51. O robô agora limpa MBLNR e MJAHR (valor único, intervalo e seleção múltipla) antes de executar. Se o SAP mantiver algum valor, ele para sem consultar.
+- **Robô sempre no BOM × OP:** a MB51 enviada pelo conector entra na união do BOM × OP mesmo depois de 12 h (`/api/automatic?…&source=sap`), junto com a planilha Google e o arquivo importado.
+
 ## Atualizar saldos: modo automático no Windows (MB51-190)
 
 - O ZIP do conector agora aponta para o endereço de onde foi baixado. Antes ele ainda falava com o site antigo (wesleyoriginal31).

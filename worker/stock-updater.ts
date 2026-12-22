@@ -2,7 +2,7 @@ import type {PortalDatabase} from './database';
 import {schemaGate} from './schema-gate.ts';
 import {sameOrigin,type Access} from './auth';
 import {allowRequest} from './rate-limit';
-import {ensureSchema,read,save,saveSapMb51,SAP_MB51_ID} from './storage';
+import {ensureSchema,list,listOpStatuses,read,save,saveSapMb51,SAP_MB51_ID} from './storage';
 import {stockModule} from '../lib/stock-modules.ts';
 import {
   activeStockJob,sapMb51Rows,sapOrders,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
@@ -228,8 +228,25 @@ function scheduleDue(state:State){
   return Boolean(state.schedule&&Date.parse(state.schedule.nextAt)<=Date.now()&&!activeStockJob(state.job)&&
     state.coois?.orders.length&&(state.agent?.protocol||1)>=2);
 }
+/**
+ * OPs em andamento: as OPs das BOMs cadastradas que não estão marcadas como
+ * Concluída no BOM × OP. A MB51 consulta só elas (dentro da COOIS, quando a
+ * COOIS as traz), em vez de todas as OPs da COOIS.
+ */
+export async function activeMb51Orders(db:PortalDatabase,coois:string[]):Promise<{orders:string[];basis:'active'|'coois'}>{
+  const boms=(await list(db)).filter((bom:any)=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)&&bom.ops.length);
+  const active=new Set<string>();
+  for(const bom of boms){
+    const {statuses}=await listOpStatuses(db,bom.id).catch(()=>({statuses:{} as Record<string,{status:string}>}));
+    for(const op of bom.ops as string[])if(/^\d{8,16}$/.test(op)&&statuses[op]?.status!=='complete')active.add(op);
+  }
+  if(!active.size)return {orders:coois,basis:'coois'};
+  const inCoois=coois.filter(op=>active.has(op));
+  return {orders:(inCoois.length?inCoois:[...active].sort()).slice(0,2500),basis:'active'};
+}
 async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent?:string){
   await ensureSchema(db);
+  const mb51=reports.includes('MB51')?await activeMb51Orders(db,(await current(db)).state.coois?.orders||[]):null;
   const versions=await Promise.all(reports.map(report=>db.prepare('SELECT generation FROM datasets WHERE id=?').bind(datasetId(report)).first<{generation:string}>()));
   return mutate(db,state=>{
     if(scheduledAgent){
@@ -242,9 +259,9 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
     if(reports.includes('MB51')&&!state.coois?.orders.length)throw new UpdateError('Carregue a COOIS para selecionar as OPs da MB51.',409);
     const jobs=reports.map((report,index):StockJob=>({
       id:crypto.randomUUID(),depot:report,status:'queued',createdAt:nowText(),updatedAt:nowText(),
-      message:`Aguardando o Windows executar ${label(report)}…`,
+      message:report==='MB51'&&mb51?.basis==='active'?`Aguardando o Windows executar a MB51 de ${mb51.orders.length} OPs em andamento…`:`Aguardando o Windows executar ${label(report)}…`,
       version:versions[index]?.generation||(report==='MB51'?'new':'seed'),
-      ...(report==='MB51'?{orders:state.coois!.orders}:{}),
+      ...(report==='MB51'?{orders:mb51?.orders.length?mb51.orders:state.coois!.orders}:{}),
     }));
     state.job=jobs[0];
     state.queue=jobs.slice(1);
