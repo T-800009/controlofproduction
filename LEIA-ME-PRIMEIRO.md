@@ -199,6 +199,17 @@ O plano grátis do Cloudflare D1 grava até **100 mil linhas por dia**, somando 
 - **O que já está salvo continua valendo:** BOMs e marcações antigas aparecem normalmente. A BOM passa para o formato novo na próxima importação e as marcações, na primeira alteração (custa poucas dezenas de gravações).
 
 
+## MIGO automática em modo simulação (MB51-192)
+
+Em **Atualizar saldos**, o painel **MIGO automática · modo simulação** liga a rodada de **1 em 1 hora** (ou **Simular agora**). Em cada rodada:
+
+- Entram as OPs em andamento das BOMs do site (não Concluídas). **BC12 consome do 7000** e **BC10 do 7001**; os outros modelos ficam de fora até ter depósito definido.
+- O robô abre a MIGO (Saída de mercadorias · Ordem), coloca a OP, preenche o depósito, marca OK e clica em **Verificar**.
+- **Ele nunca registra.** O código da simulação não tem caminho para Registrar/Gravar (teste automático confere). Ao sair da MIGO, ele descarta os dados; se o SAP fizer uma pergunta que o robô não reconhece, ele para sem responder.
+- O resultado por OP (linhas, quantidade proposta, com saldo / sem saldo / erro e a mensagem do Verificar) fica no painel. São guardadas as últimas 48 rodadas (tabela `migo_simulations`).
+- A primeira OP de cada rodada traz também os nomes das colunas da tela da MIGO, para ajustar o robô ao layout real.
+- Só o conector novo recebe esse pedido: ele avisa o site com `features:["migo-sim"]` a cada consulta.
+
 ## MB51 do robô: só OPs em andamento, MBLNR limpo e sempre no BOM × OP (MB51-191)
 
 - **Só as OPs em andamento:** o robô consulta as OPs das BOMs cadastradas que não estão marcadas como **Concluída** no BOM × OP, filtradas pela COOIS quando ela traz essas OPs. Se nenhuma BOM tiver OP cadastrada, ele usa a COOIS inteira, como antes. O pedido no site mostra "MB51 de N OPs em andamento".

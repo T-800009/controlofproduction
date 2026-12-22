@@ -7,13 +7,13 @@ const {build}=require(require.resolve('esbuild',{paths:[require.resolve('wrangle
 let stockUpdaterRoute,stockUpdaterAgentRoute,storage,handler,connectorZip,CONNECTOR_FILES,readAutomatic,readConsumptionMany,readPcpMigos,pcpOperation,scrapSchema,runScrapReminders,scrapReminderPreview;
 before(async()=>{
  await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
- ({stockUpdaterRoute,stockUpdaterAgentRoute,activeMb51Orders}=require(temp+'/worker/stock-updater.cjs'));storage=require(temp+'/worker/storage.cjs');handler=require(temp+'/worker/index.cjs').default;
+ ({stockUpdaterRoute,stockUpdaterAgentRoute,activeMb51Orders,migoOrders,migoResults}=require(temp+'/worker/stock-updater.cjs'));storage=require(temp+'/worker/storage.cjs');handler=require(temp+'/worker/index.cjs').default;
  ({connectorZip}=require(temp+'/lib/connector-zip.cjs'));({CONNECTOR_FILES}=require(temp+'/worker/stock-connector-source.cjs'));({readAutomatic,readConsumptionMany,readPcpMigos}=require(temp+'/lib/automatic-client.cjs'));
  ({pcpOperation}=require(temp+'/lib/pcp-operations.cjs'));({scrapSchema}=require(temp+'/worker/scrap-forms.cjs'));
  ({runScrapReminders,scrapReminderPreview}=require(temp+'/worker/pcp-reminders.cjs'));
 });
 after(()=>fs.rmSync(temp,{recursive:true,force:true}));
-const origin='https://portal.test';let sequence=0;let activeMb51Orders;
+const origin='https://portal.test';let sequence=0;let activeMb51Orders,migoOrders,migoResults;
 const admin={role:'admin',via:'password',mode:'open',adminConfigured:true,linkCreatedAt:null};
 const matrix=(depot='7001',quantity=2)=>[['Material','Texto breve material','Centro','Depósito','UM básica','Utilização livre','Val.utiliz.livre'],['001-A','Peça comum','BR02',depot,'PCS',quantity,20]];
 async function fixture(t){
@@ -285,4 +285,44 @@ test('MB51 do robô consulta só as OPs em andamento das BOMs (sem as Concluída
  await storage.updateOpStatus(f.db,'consumo:teste-a','19000009002','complete');
  assert.deepEqual(await activeMb51Orders(f.db,coois),{orders:['19000009001'],basis:'active'},'só a OP em andamento que está na COOIS');
  assert.deepEqual(await activeMb51Orders(f.db,['19000008888']),{orders:['19000009001','19000009099'],basis:'active'},'COOIS sem essas OPs: usa as OPs em andamento da BOM');
+});
+
+test('MIGO em simulação: OP em andamento com depósito pelo modelo, agenda de 1 hora e resultado gravado sem registrar',async t=>{
+ const f=await fixture(t);
+ const bom=(id,name,ops)=>storage.save(f.db,{id,name,revision:'9000',source:'Teste',ops,version:'new',rows:[{id:'1',material:'0001-A',description:'Peça sintética',unit:'PCS',classification:'C',required:1,consumption:Object.fromEntries(ops.map(op=>[op,0]))}]});
+ await bom('consumo:bc12-teste','BC12S01 teste',['19000009001','19000009002']);
+ await bom('consumo:bc10-teste','BC10S01 teste',['19000009101']);
+ await bom('consumo:bc22-teste','BC22S02 teste',['19000009201']);
+ await storage.updateOpStatus(f.db,'consumo:bc12-teste','19000009002','complete');
+ const plan=await migoOrders(f.db);
+ assert.deepEqual(plan.orders.map(o=>[o.op,o.depot]),[['19000009001','7000'],['19000009101','7001']]);
+ assert.equal(plan.skipped,1,'BC22 fica de fora (sem depósito definido)');
+
+ const {token}=await f.pair(2);
+ assert.equal((await f.api({action:'start',depot:'MIGO'})).status,409,'conector antigo não recebe MIGO');
+ await f.native('poll',{features:['migo-sim']},token);
+ assert.equal((await (await f.api({action:'migo-schedule',enabled:true})).json()).migo.enabled,true);
+ const polled=await (await f.native('poll',{features:['migo-sim']},token)).json();
+ assert.equal(polled.job.depot,'MIGO');
+ assert.deepEqual(polled.job.migo.map(o=>o.op),['19000009001','19000009101']);
+ const ops=[{op:'19000009001',status:'checked',message:'Verificar: déficit 18144330-00',lines:[{line:1,material:'18144330-00',description:'PARAFUSO',proposed:'4',unit:'PCS',state:'deficit',message:''},{line:2,material:'18144331-00',description:'PORCA',proposed:'1.234,5',unit:'PCS',state:'ok'}]},{op:'19000009101',status:'empty',message:'Sem itens',lines:[]}];
+ assert.equal((await f.native('complete',{id:polled.job.id,rows:[{op:'19000009999',lines:[]}]},token)).status,400,'OP não pedida é recusada');
+ const done=await f.native('complete',{id:polled.job.id,rows:ops},token);
+ assert.equal(done.status,200);
+ const latest=await (await f.api(undefined)).json();
+ assert.match(latest.activity[0].message,/Nada foi registrado/);
+ const sim=await (await stockUpdaterRoute(f.req('/api/stock-updater?report=MIGO'),f.db,admin)).json();
+ assert.equal(sim.simulation.results.length,2);
+ assert.equal(sim.simulation.results[0].lines[1].proposed,1234.5);
+ assert.equal(sim.simulation.results[0].lines[0].state,'deficit');
+ assert.equal(sim.simulation.results[0].depot,'7000');
+ const next=await (await f.native('poll',{features:['migo-sim']},token)).json();
+ assert.equal(next.job,null,'a próxima rodada só depois de 1 hora');
+});
+
+test('pacote do conector: a simulação da MIGO não tem caminho para Registrar',()=>{
+ const vbs=CONNECTOR_FILES['worker.vbs'],start=vbs.indexOf('MIGO · SIMULAÇÃO'),migo=vbs.slice(start);
+ assert.ok(start>0);
+ assert.ok(!/btn\[11\]|sendVKey 11|tbar\[0\]\/btn\[11\]/.test(migo),'sem Ctrl+S / Registrar');
+ assert.match(migo,/InStr\(label, "registr"\) = 0/);
 });

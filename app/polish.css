@@ -217,3 +217,13 @@
 .manual-cell .manual-state{display:block;padding:4px 6px;border-radius:6px;font-size:10.5px;font-weight:600;text-align:center;border:1px solid rgb(var(--w-ink) / .15);color:var(--w-text-2)}
 .cc-third-approver{display:inline-flex;align-items:center;gap:4px}
 .cc-third-approver select{min-height:24px;padding:0 4px;font:inherit;font-size:.72rem;border-radius:6px;border:1px solid var(--w-border);background:var(--w-surface);color:var(--w-text)}
+.migo-sim-summary .ok{color:var(--w-success-text);font-weight:700}.migo-sim-summary .deficit{color:var(--w-danger-text);font-weight:700}
+.migo-sim-op{border:1px solid var(--w-border);border-radius:8px;margin:6px 0;padding:8px 12px}
+.migo-sim-op.is-error{border-color:rgb(229 72 77 / .6)}
+.migo-sim-op summary{cursor:pointer;font-size:.8125rem}
+.migo-sim-op table{width:100%;border-collapse:collapse;font-size:.78rem;margin-top:8px}
+.migo-sim-op th,.migo-sim-op td{padding:6px 8px;border-bottom:1px solid var(--w-border);text-align:left}
+.migo-sim-op td small{color:var(--w-text-3)}
+.migo-sim-op tr.is-deficit td,.migo-sim-op tr.is-error td{color:var(--w-danger-text)}
+.migo-sim-op tr.is-ok td:last-child{color:var(--w-success-text)}
+.migo-sim-message{font-size:.75rem;color:var(--w-text-2);white-space:pre-wrap;word-break:break-word}

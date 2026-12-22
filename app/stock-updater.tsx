@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Activity,ArrowUpRight,Boxes,CheckCircle2,Copy,Download,FileSpreadsheet,ListChecks,Monitor,RefreshCw,Upload} from 'lucide-react';
 import {requestJson} from '@/lib/api';
+import MigoSimulation from './migo-simulation';
 import {readChassisLabelOrders} from '@/lib/automatic-client';
 import {clearAutomaticCache} from '@/lib/automatic-worker-client';
 import {readWorkbook} from '@/lib/xlsx-read';
@@ -180,6 +181,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
         {status?.schedule?.lastQueuedAt&&` Último lote agendado em ${formatDate(status.schedule.lastQueuedAt)}.`}
       </p>
     </section>
+    <MigoSimulation status={status} busy={busy} change={change} connected={connected}/>
     {status?.job&&<section className={'sap-updater-panel sap-updater-progress '+status.job.status} role="status">
       {active?<RefreshCw size={20} className="spin"/>:status.job.status==='complete'?<CheckCircle2 size={20}/>:<Activity size={20}/>}
       <div><strong>{reportLabel(status.job.depot)} · {active?'Em andamento':status.job.status==='complete'?'Concluída':'Interrompida'}</strong>
