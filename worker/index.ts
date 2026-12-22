@@ -411,6 +411,12 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
    }
    if(path.startsWith('/api/'))return json({error:'Rota não encontrada.'},404);
    const response=await env.ASSETS.fetch(req),headers=new Headers(response.headers);
+   // Arquivo de /assets/ que não existe mais (página aberta durante uma publicação):
+   // 404 sem cache, em vez da página inteira guardada como se fosse o CSS/JS por um ano.
+   if(path.startsWith('/assets/')&&(response.status===404||headers.get('content-type')?.includes('text/html'))){
+    await response.body?.cancel();
+    return new Response('Arquivo de uma versão anterior do site. Recarregue a página.',{status:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
+   }
    headers.set('Cache-Control',path.startsWith('/assets/')?'private, max-age=31536000, immutable':'no-store');
    const page=new Response(response.body,{status:response.status,headers});
    // A página já sai no tema escolhido (cookie do sol/lua): nada de piscar claro/escuro ao abrir.
