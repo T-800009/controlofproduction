@@ -19,7 +19,7 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
   const totals=simulation?.results.reduce((sum,result)=>{for(const line of result.lines)sum[line.state]=(sum[line.state]||0)+1;return sum;},{} as Record<string,number>)||{};
   return <section className="sap-updater-panel sap-updater-setup migo-sim" aria-label="MIGO automática (simulação)">
     <h2>MIGO automática · modo simulação</h2>
-    <p>O robô abre a <b>MIGO</b> (saída 261 para ordem) de cada OP em andamento: <b>BC12 pelo depósito 7000</b> e <b>BC10 pelo 7001</b>. Ele marca OK, clica em <b>Verificar</b> e sai <b>sem registrar</b>. Nada é lançado no SAP neste modo.</p>
+    <p>O robô abre a <b>MIGO</b> (saída 261 para ordem) de cada OP em <b>Aguardando Warehouse</b> no BOM × OP: <b>BC12 pelo depósito 7000</b> e <b>BC10 pelo 7001</b>. Ele marca OK, clica em <b>Verificar</b> e passa para a próxima OP na mesma tela, <b>sem registrar</b>. No fim, atualiza a MB51 e os depósitos. Nada é lançado no SAP neste modo.</p>
     <div className="sap-updater-buttons">
       <button type="button" disabled={busy||!connected||!ready} onClick={()=>void change({action:'migo-schedule',enabled:!enabled})}>{enabled?'Pausar simulação a cada 1 hora':'Simular a cada 1 hora'}</button>
       <button type="button" disabled={busy||!connected||!ready||!!status?.job&&['queued','running','saving'].includes(status.job.status)} onClick={()=>void change({action:'start',depot:'MIGO'})}>Simular agora</button>

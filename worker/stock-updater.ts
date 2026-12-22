@@ -152,7 +152,7 @@ export async function stockUpdaterAgentRoute(req:Request,db:PortalDatabase):Prom
       const migoReady=Array.isArray(pollData.features)&&pollData.features.includes('migo-sim');
       if(migoReady!==!!agent.migo){await mutate(db,next=>{agentOf(next,digest).migo=migoReady;});({state}=await current(db));agent=agentOf(state,digest);}
       if(!scheduleDue(state)&&migoDue(state)){
-        await startReports(db,['MIGO'],digest,'migo');
+        await startReports(db,migoRound(state),digest,'migo');
         ({state}=await current(db));
         agent=agentOf(state,digest);
       }
@@ -274,10 +274,12 @@ async function completeJob(db:PortalDatabase,data:{id?:unknown;rows?:unknown},di
   }
 }
 
+/** Rodada completa: MIGO e, depois dela, MB51 (se houver COOIS) e os depósitos. */
+const migoRound=(state:State):SapReport[]=>['MIGO',...(state.coois?.orders.length?['MB51' as const]:[]),...UPDATER_DEPOTS];
 function migoDue(state:State){
   return Boolean(state.migo?.enabled&&Date.parse(state.migo.nextAt)<=Date.now()&&!activeStockJob(state.job)&&state.agent?.migo);
 }
-/** OPs em andamento com o depósito de consumo pelo modelo da BOM (BC12 → 7000, BC10 → 7001). */
+/** OPs marcadas "Aguardando Warehouse" no BOM × OP, com o depósito de consumo pelo modelo da BOM (BC12 → 7000, BC10 → 7001). */
 export async function migoOrders(db:PortalDatabase):Promise<{orders:MigoOrder[];skipped:number}>{
   const boms=(await list(db)).filter((bom:any)=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)&&bom.ops.length);
   const orders:MigoOrder[]=[],seen=new Set<string>();let skipped=0;
@@ -285,7 +287,7 @@ export async function migoOrders(db:PortalDatabase):Promise<{orders:MigoOrder[];
     const depot=migoDepot(`${bom.name} ${bom.revision}`);
     const {statuses}=await listOpStatuses(db,bom.id).catch(()=>({statuses:{} as Record<string,{status:string}>}));
     for(const op of bom.ops as string[]){
-      if(!/^\d{8,16}$/.test(op)||statuses[op]?.status==='complete'||seen.has(op))continue;
+      if(!/^\d{8,16}$/.test(op)||statuses[op]?.status!=='waiting'||seen.has(op))continue;
       seen.add(op);
       if(depot)orders.push({op,depot,bom:cleanText(`${bom.name} ${bom.revision}`,80)});else skipped++;
     }
@@ -333,7 +335,7 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
       if(!migo?.orders.length){
         if(scheduledAgent&&state.migo)state.migo={...state.migo,lastQueuedAt:nowText(),nextAt:new Date(Date.now()+3600_000).toISOString()};
         if(scheduledAgent)return publicState(state);
-        throw new UpdateError('Nenhuma OP em andamento de BC12 ou BC10 nas BOMs do site.',409);
+        throw new UpdateError('Nenhuma OP de BC12 ou BC10 está em “Aguardando Warehouse” no BOM × OP.',409);
       }
     }
     const jobs=reports.map((report,index):StockJob=>({
@@ -413,7 +415,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
     }
     if(data.action==='start'){
       const report=data.depot;
-      if(report==='MIGO')return response(await startReports(db,['MIGO']),202);
+      if(report==='MIGO')return response(await startReports(db,migoRound((await current(db)).state)),202);
       if(report!=='MB51'&&report!=='SAP'&&!updaterDepot(report))throw new UpdateError('Depósito inválido.');
       return response(await startReports(db,[report]),202);
     }

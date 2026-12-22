@@ -1710,8 +1710,9 @@ End Sub
 ' MIGO · SIMULAÇÃO (saída 261 para ordem)
 ' O robô abre a MIGO, coloca a OP, preenche o depósito, marca OK e clica em
 ' VERIFICAR. Ele NUNCA registra: este código não tem nenhum caminho para o
-' botão Registrar/Gravar (Ctrl+S). No fim de cada OP ele sai da MIGO sem
-' gravar; se aparecer uma pergunta que ele não reconhece, para tudo.
+' botão Registrar/Gravar (Ctrl+S). A MIGO é aberta uma vez só: entre uma OP e
+' outra ele usa "Começar de novo" (descarta) e digita a próxima OP no mesmo
+' campo. Se aparecer uma pergunta que ele não reconhece, para tudo.
 ' ============================================================================
 Function MigoNamed(session, name, kinds)
     Dim kind, control
@@ -1757,8 +1758,11 @@ Function MigoColumnsText(table)
 End Function
 ' Botão Verificar: procurado pelo texto/dica. Nunca aceita Registrar/Gravar/Post/Save.
 Function MigoCheckButton(session)
+    Set MigoCheckButton = MigoButton(session, "verificar", "check")
+End Function
+Function MigoButton(session, wordA, wordB)
     Dim bars, bar, i, button, label
-    Set MigoCheckButton = Nothing
+    Set MigoButton = Nothing
     For Each bar In Array("wnd[0]/tbar[1]", "wnd[0]/tbar[0]")
         Set bars = SafeControl(session, bar)
         If Not bars Is Nothing Then
@@ -1769,8 +1773,8 @@ Function MigoCheckButton(session)
                 label = LCase(CStr(button.Text) & " " & CStr(button.Tooltip))
                 Err.Clear
                 On Error GoTo 0
-                If (InStr(label, "verificar") > 0 Or InStr(label, "check") > 0) And InStr(label, "registr") = 0 And InStr(label, "grav") = 0 And InStr(label, "post") = 0 And InStr(label, "save") = 0 Then
-                    Set MigoCheckButton = button
+                If (InStr(label, wordA) > 0 Or InStr(label, wordB) > 0) And InStr(label, "registr") = 0 And InStr(label, "grav") = 0 And InStr(label, "post") = 0 And InStr(label, "save") = 0 Then
+                    Set MigoButton = button
                     Exit Function
                 End If
             Next
@@ -1816,55 +1820,104 @@ Function PopupText(session)
     MigoTexts popup, 0, text
     PopupText = text
 End Function
-' Sai da MIGO sem gravar. Pergunta de "dados serão perdidos" => Sim (descarta).
-' Qualquer pergunta com gravar/registrar/salvar => Não. Outra pergunta => para.
-Sub MigoLeave(session)
-    Dim text, i, yes, no
-    session.findById("wnd[0]/tbar[0]/okcd").Text = "/n"
-    session.findById("wnd[0]").sendVKey 0
-    WScript.Sleep 500
-    WaitReady session
+' Responde só à pergunta de descartar dados. "Dados não gravados serão perdidos"
+' => Sim (descarta). Pergunta que oferece gravar/registrar => Não. Outra => para.
+Sub MigoDiscardPopups(session)
+    Dim text, asksSave, word, i, yes, no
     For i = 1 To 3
         If SafeControl(session, "wnd[1]") Is Nothing Then Exit Sub
         text = LCase(PopupText(session))
+        asksSave = text
+        For Each word In Array("não gravad", "nao gravad", "não salv", "nao salv", "não regist", "nao regist", "unsaved", "not saved", "not been saved")
+            asksSave = Replace(asksSave, word, "")
+        Next
         Set yes = SafeControl(session, "wnd[1]/usr/btnSPOP-OPTION1")
         Set no = SafeControl(session, "wnd[1]/usr/btnSPOP-OPTION2")
-        If (InStr(text, "grav") > 0 Or InStr(text, "regist") > 0 Or InStr(text, "salv") > 0 Or InStr(text, "save") > 0 Or InStr(text, "post") > 0) And Not no Is Nothing Then
+        If (InStr(asksSave, "grav") > 0 Or InStr(asksSave, "regist") > 0 Or InStr(asksSave, "salv") > 0 Or InStr(asksSave, "save") > 0 Or InStr(asksSave, "post") > 0) And Not no Is Nothing Then
             no.press
-        ElseIf (InStr(text, "perd") > 0 Or InStr(text, "lost") > 0 Or InStr(text, "sair") > 0 Or InStr(text, "exit") > 0) And Not yes Is Nothing Then
+        ElseIf (InStr(text, "perd") > 0 Or InStr(text, "lost") > 0) And Not yes Is Nothing Then
             yes.press
         Else
             errorCode = "MIGO_POPUP"
             Err.Raise vbObjectError + 140, "T800", "A MIGO mostrou uma pergunta que o robô não reconhece; ele parou sem responder. Texto: " & Left(text, 300)
         End If
-        WScript.Sleep 500
+        WScript.Sleep 400
         WaitReady session
     Next
+    If Not SafeControl(session, "wnd[1]") Is Nothing Then
+        errorCode = "MIGO_POPUP"
+        Err.Raise vbObjectError + 140, "T800", "A pergunta da MIGO continuou aberta; o robô parou."
+    End If
 End Sub
+Sub MigoLeave(session)
+    session.findById("wnd[0]/tbar[0]/okcd").Text = "/n"
+    session.findById("wnd[0]").sendVKey 0
+    WScript.Sleep 500
+    WaitReady session
+    MigoDiscardPopups session
+End Sub
+Function MigoOrderField(session)
+    Set MigoOrderField = MigoNamed(session, "GODYNPRO-ORDER_NUMBER", Array("GuiCTextField", "GuiTextField"))
+End Function
+' Abre a MIGO uma vez em Saída de mercadorias / Ordem.
+Function MigoOpen(session)
+    Dim action, refdoc
+    MigoOpen = False
+    Transaction session, "MIGO"
+    Set action = MigoNamed(session, "GODYNPRO-ACTION", Array("GuiComboBox"))
+    If action Is Nothing Then Exit Function
+    If action.Key <> "A07" Then action.Key = "A07": WaitReady session
+    Set refdoc = MigoNamed(session, "GODYNPRO-REFDOC", Array("GuiComboBox"))
+    If refdoc Is Nothing Then Exit Function
+    If refdoc.Key <> "R08" Then refdoc.Key = "R08": WaitReady session
+    MigoOpen = Not (MigoOrderField(session) Is Nothing)
+End Function
+Function MigoHasItems(session)
+    Dim table
+    MigoHasItems = False
+    Set table = MigoTable(session)
+    If table Is Nothing Then Exit Function
+    If table.RowCount < 1 Then Exit Function
+    On Error Resume Next
+    table.VerticalScrollbar.Position = 0
+    Err.Clear
+    On Error GoTo 0
+    WaitReady session
+    Set table = MigoTable(session)
+    MigoHasItems = (MigoCellText(table, 0, MigoColumn(table, Array("MAKTX"))) <> "" Or MigoCellText(table, 0, MigoColumn(table, Array("ERFMG"))) <> "")
+End Function
+' Deixa a tela pronta para a próxima OP sem sair da MIGO. Só reabre a
+' transação se "Começar de novo" não limpar os itens da OP anterior.
+Function MigoReady(session)
+    Dim button
+    MigoReady = False
+    If Not MigoOrderField(session) Is Nothing Then
+        If Not MigoHasItems(session) Then MigoReady = True: Exit Function
+        Set button = MigoButton(session, "começar de novo", "restart")
+        If Not button Is Nothing Then
+            button.press
+            WScript.Sleep 400
+            WaitReady session
+            MigoDiscardPopups session
+            If Not MigoOrderField(session) Is Nothing Then
+                If Not MigoHasItems(session) Then MigoReady = True: Exit Function
+            End If
+        End If
+        MigoLeave session
+    End If
+    MigoReady = MigoOpen(session)
+End Function
 Function MigoLineJson(lineNo, material, description, proposed, unit, depot, state, message)
     MigoLineJson = "{""line"":" & lineNo & ",""material"":" & Q(material) & ",""description"":" & Q(description) & ",""proposed"":" & Q(proposed) & ",""unit"":" & Q(unit) & ",""depot"":" & Q(depot) & ",""state"":" & Q(state) & ",""message"":" & Q(message) & "}"
 End Function
 Function SimulateMigo(session, op, depot, diagnose)
-    Dim action, refdoc, order, table, cOk, cText, cMat, cQty, cUnit, cDepot, total, visible, top, r, absolute
-    Dim lines, lineJson, material, description, qty, unit, messages, okText, button, bar, lower, state, status, depotCell, okCell, extra
-    Transaction session, "MIGO"
-    Set action = MigoNamed(session, "GODYNPRO-ACTION", Array("GuiComboBox"))
-    Set refdoc = MigoNamed(session, "GODYNPRO-REFDOC", Array("GuiComboBox"))
-    If action Is Nothing Or refdoc Is Nothing Then
-        SimulateMigo = "{""op"":" & Q(op) & ",""status"":""error"",""message"":""A tela da MIGO não mostrou os campos Ação/Documento de referência."",""lines"":[]}"
+    Dim order, table, cOk, cText, cMat, cQty, cUnit, cDepot, total, visible, top, r, absolute
+    Dim lines, lineJson, material, description, qty, unit, messages, button, bar, before, status, depotCell, okCell, extra
+    If Not MigoReady(session) Then
+        SimulateMigo = "{""op"":" & Q(op) & ",""status"":""error"",""message"":""A MIGO não abriu em Saída de mercadorias / Ordem."",""lines"":[]}"
         Exit Function
     End If
-    action.Key = "A07"
-    WaitReady session
-    Set refdoc = MigoNamed(session, "GODYNPRO-REFDOC", Array("GuiComboBox"))
-    refdoc.Key = "R08"
-    WaitReady session
-    Set order = MigoNamed(session, "GODYNPRO-ORDER_NUMBER", Array("GuiCTextField", "GuiTextField"))
-    If order Is Nothing Then
-        SimulateMigo = "{""op"":" & Q(op) & ",""status"":""error"",""message"":""A MIGO não mostrou o campo da ordem."",""lines"":[]}"
-        MigoLeave session
-        Exit Function
-    End If
+    Set order = MigoOrderField(session)
     order.Text = op
     session.findById("wnd[0]").sendVKey 0
     WScript.Sleep 600
@@ -1878,17 +1931,23 @@ Function SimulateMigo(session, op, depot, diagnose)
         On Error GoTo 0
         WaitReady session
     End If
-    Set table = MigoTable(session)
-    If table Is Nothing Then
+    ' OP que não existe ou já está toda consumida: a tabela fica vazia. O robô
+    ' continua na mesma tela e a próxima OP entra no mesmo campo.
+    If Not MigoHasItems(session) Then
         bar = ""
         On Error Resume Next
         bar = session.findById("wnd[0]/sbar").Text
         Err.Clear
         On Error GoTo 0
-        SimulateMigo = "{""op"":" & Q(op) & ",""status"":""empty"",""message"":" & Q("A MIGO não trouxe itens para esta OP. " & bar & " " & extra) & ",""lines"":[]}"
-        MigoLeave session
+        SimulateMigo = "{""op"":" & Q(op) & ",""status"":""empty"",""message"":" & Q("Sem itens em aberto na MIGO. " & bar & " " & extra) & ",""lines"":[]}"
         Exit Function
     End If
+    ' O título da MIGO traz a OP carregada; se for outra, não lê nem verifica.
+    If InStr(CStr(session.findById("wnd[0]").Text), op) = 0 Then
+        SimulateMigo = "{""op"":" & Q(op) & ",""status"":""error"",""message"":" & Q("A MIGO mostrou itens, mas o título não é desta OP: " & CStr(session.findById("wnd[0]").Text)) & ",""lines"":[]}"
+        Exit Function
+    End If
+    Set table = MigoTable(session)
     cOk = MigoColumn(table, Array("TAKE_IT"))
     cText = MigoColumn(table, Array("MAKTX"))
     cMat = MigoColumn(table, Array("-MATNR"))
@@ -1900,6 +1959,7 @@ Function SimulateMigo(session, op, depot, diagnose)
     absolute = 0
     Do While absolute < total And absolute < 400
         CheckCancel
+        before = absolute
         Set table = MigoTable(session)
         On Error Resume Next
         table.VerticalScrollbar.Position = absolute
@@ -1939,11 +1999,14 @@ Function SimulateMigo(session, op, depot, diagnose)
                 absolute = top + r + 1
             End If
         Next
-        If visible <= 0 Then Exit Do
-        If top + visible >= total Then Exit Do
+        If absolute = before Then
+            errorCode = "SAP_LAYOUT"
+            Err.Raise vbObjectError + 142, "T800", "A lista da MIGO não rolou; o robô leu só " & absolute & " linhas."
+        End If
     Loop
     session.findById("wnd[0]").sendVKey 0
     WaitReady session
+    Set table = MigoTable(session)
     ' VERIFICAR (nunca registra)
     Set button = MigoCheckButton(session)
     If button Is Nothing Then
@@ -1972,11 +2035,10 @@ Function SimulateMigo(session, op, depot, diagnose)
     ' Marca cada linha pelo texto das mensagens (déficit cita o material).
     lines = MigoMarkLines(lines, messages)
     If diagnose Then messages = messages & " || Colunas da MIGO: " & MigoColumnsText(table)
-    MigoLeave session
     SimulateMigo = "{""op"":" & Q(op) & ",""status"":" & Q(status) & ",""message"":" & Q(Left(messages & " " & extra, 1500)) & ",""lines"":[" & lines & "]}"
 End Function
 ' Linhas cujo material aparece numa mensagem de déficit viram "deficit";
-' sem mensagem de erro no Verificar, as demais ficam "ok".
+' as demais só ficam "ok" quando o Verificar responde O.K.
 Function MigoMarkLines(lines, messages)
     Dim lower, hasError, re, matches, m, out, deficitList
     lower = LCase(messages)
@@ -1999,7 +2061,8 @@ Function MigoMarkLines(lines, messages)
             out = Replace(out, m.Value, """material"":""" & m.SubMatches(0) & """" & m.SubMatches(1) & """state"":""deficit""", 1, 1)
         End If
     Next
-    If Not hasError Then out = Replace(out, """state"":""unknown""", """state"":""ok""")
+    ' Só a confirmação do SAP ("Documento está O.K.") vira "com saldo".
+    If Not hasError And InStr(lower, "o.k.") > 0 Then out = Replace(out, """state"":""unknown""", """state"":""ok""")
     MigoMarkLines = out
 End Function
 ' Erro numa OP vira erro só daquela OP; pergunta desconhecida ou cancelamento param tudo.
@@ -2038,5 +2101,6 @@ Sub RunMigoSimulation(session)
             results = results & SafeSimulateMigo(session, Trim(parts(0)), Trim(parts(1)), done = 1)
         End If
     Next
+    If Not MigoOrderField(session) Is Nothing Then MigoLeave session
     SaveText outputPath, "{""ok"":true,""format"":""migo-sim"",""ops"":[" & results & "]}"
 End Sub

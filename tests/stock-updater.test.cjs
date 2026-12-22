@@ -293,7 +293,9 @@ test('MIGO em simulação: OP em andamento com depósito pelo modelo, agenda de 
  await bom('consumo:bc12-teste','BC12S01 teste',['19000009001','19000009002']);
  await bom('consumo:bc10-teste','BC10S01 teste',['19000009101']);
  await bom('consumo:bc22-teste','BC22S02 teste',['19000009201']);
+ assert.equal((await migoOrders(f.db)).orders.length,0,'sem Aguardando Warehouse não entra nada');
  await storage.updateOpStatus(f.db,'consumo:bc12-teste','19000009002','complete');
+ for(const [id,op] of [['bc12','19000009001'],['bc10','19000009101'],['bc22','19000009201']])await storage.updateOpStatus(f.db,`consumo:${id}-teste`,op,'waiting');
  const plan=await migoOrders(f.db);
  assert.deepEqual(plan.orders.map(o=>[o.op,o.depot]),[['19000009001','7000'],['19000009101','7001']]);
  assert.equal(plan.skipped,1,'BC22 fica de fora (sem depósito definido)');
@@ -317,7 +319,9 @@ test('MIGO em simulação: OP em andamento com depósito pelo modelo, agenda de 
  assert.equal(sim.simulation.results[0].lines[0].state,'deficit');
  assert.equal(sim.simulation.results[0].depot,'7000');
  const next=await (await f.native('poll',{features:['migo-sim']},token)).json();
- assert.equal(next.job,null,'a próxima rodada só depois de 1 hora');
+ assert.equal(next.job.depot,'7000','depois da MIGO atualiza os depósitos');
+ const after=await (await f.api(undefined)).json();
+ assert.ok(Date.parse(after.migo.nextAt)>Date.now()+50*60_000,'a próxima rodada só depois de 1 hora');
 });
 
 test('pacote do conector: a simulação da MIGO não tem caminho para Registrar',()=>{
@@ -325,4 +329,5 @@ test('pacote do conector: a simulação da MIGO não tem caminho para Registrar'
  assert.ok(start>0);
  assert.ok(!/btn\[11\]|sendVKey 11|tbar\[0\]\/btn\[11\]/.test(migo),'sem Ctrl+S / Registrar');
  assert.match(migo,/InStr\(label, "registr"\) = 0/);
+ assert.equal((migo.match(/Transaction session, "MIGO"/g)||[]).length,1,'a MIGO abre num lugar só');
 });

@@ -203,9 +203,9 @@ O plano grátis do Cloudflare D1 grava até **100 mil linhas por dia**, somando 
 
 Em **Atualizar saldos**, o painel **MIGO automática · modo simulação** liga a rodada de **1 em 1 hora** (ou **Simular agora**). Em cada rodada:
 
-- Entram as OPs em andamento das BOMs do site (não Concluídas). **BC12 consome do 7000** e **BC10 do 7001**; os outros modelos ficam de fora até ter depósito definido.
+- Entram só as OPs em **Aguardando Warehouse** no BOM × OP (MB51-195). **BC12 consome do 7000** e **BC10 do 7001**; os outros modelos ficam de fora até ter depósito definido.
 - O robô abre a MIGO (Saída de mercadorias · Ordem), coloca a OP, preenche o depósito, marca OK e clica em **Verificar**.
-- **Ele nunca registra.** O código da simulação não tem caminho para Registrar/Gravar (teste automático confere). Ao sair da MIGO, ele descarta os dados; se o SAP fizer uma pergunta que o robô não reconhece, ele para sem responder.
+- **Ele nunca registra.** O código da simulação não tem caminho para Registrar/Gravar (teste automático confere). A MIGO abre uma vez só: entre as OPs ele usa **Começar de novo** e digita a próxima no mesmo campo; no fim da rodada, a MB51 e os depósitos são atualizados. Ao trocar de OP, ele descarta os dados; se o SAP fizer uma pergunta que o robô não reconhece, ele para sem responder.
 - O resultado por OP (linhas, quantidade proposta, com saldo / sem saldo / erro e a mensagem do Verificar) fica no painel. São guardadas as últimas 48 rodadas (tabela `migo_simulations`).
 - A primeira OP de cada rodada traz também os nomes das colunas da tela da MIGO, para ajustar o robô ao layout real.
 - Só o conector novo recebe esse pedido: ele avisa o site com `features:["migo-sim"]` a cada consulta.
