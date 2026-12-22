@@ -1,7 +1,7 @@
 Option Explicit
 Dim fs, req, outputPath, statusPath, cancelPath, errorCode, workerStage, book, excel, stream, exportTrace, selfCheckPath, readCopyPath
 Const M_MAT = 0, M_TEXT = 1, M_QTY = 2, M_UNIT = 3, M_STATE = 4, M_MSG = 5, M_TICK = 6, M_NUM = 7, M_POST = 8
-Dim migoL(400, 8), migoCount, migoDecimal, migoNote, migoStage, migoMode
+Dim migoL(400, 8), migoCount, migoDecimal, migoNote, migoStage, migoMode, migoFails
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set req = CreateObject("Scripting.Dictionary")
 Set book = Nothing
@@ -1873,8 +1873,9 @@ Function MigoBarType(session)
     MigoBarType = UCase(CStr(session.findById("wnd[0]/sbar").MessageType))
     Err.Clear
 End Function
-' Responde só à pergunta de descartar dados. "Dados não gravados serão perdidos"
-' => Sim (descarta). Pergunta que oferece gravar/registrar => Não. Outra => para.
+' Só é chamada quando o robô mandou descartar a tela (Começar de novo ou sair).
+' Pergunta que oferece gravar/registrar/lançar => Não. Outra pergunta de
+' Sim/Não => Sim (descarta). Janela sem Sim/Não => para.
 Sub MigoDiscardPopups(session)
     Dim text, asksSave, word, i, yes, no
     For i = 1 To 3
@@ -1886,9 +1887,10 @@ Sub MigoDiscardPopups(session)
         Next
         Set yes = SafeControl(session, "wnd[1]/usr/btnSPOP-OPTION1")
         Set no = SafeControl(session, "wnd[1]/usr/btnSPOP-OPTION2")
-        If (InStr(asksSave, "grav") > 0 Or InStr(asksSave, "regist") > 0 Or InStr(asksSave, "salv") > 0 Or InStr(asksSave, "save") > 0 Or InStr(asksSave, "post") > 0) And Not no Is Nothing Then
+        If (InStr(asksSave, "grav") > 0 Or InStr(asksSave, "regist") > 0 Or InStr(asksSave, "salv") > 0 Or InStr(asksSave, "save") > 0 Or InStr(asksSave, "post") > 0 Or InStr(asksSave, "lanç") > 0) Then
+            If no Is Nothing Then MigoStop "MIGO_POPUP", "A MIGO ofereceu gravar e não mostrou a opção Não; o robô parou. Texto: " & Left(text, 300)
             no.press
-        ElseIf (InStr(text, "perd") > 0 Or InStr(text, "lost") > 0) And Not yes Is Nothing Then
+        ElseIf Not yes Is Nothing Then
             yes.press
         Else
             MigoStop "MIGO_POPUP", "A MIGO mostrou uma pergunta que o robô não reconhece; ele parou sem responder. Texto: " & Left(text, 300)
@@ -2307,7 +2309,10 @@ Function MigoResultJson(op, status, message, document)
     lines = ""
     For i = 0 To migoCount - 1
         If i > 0 Then lines = lines & ","
-        lines = lines & "{""line"":" & (i + 1) & ",""material"":" & Q(migoL(i, M_MAT)) & ",""description"":" & Q(migoL(i, M_TEXT)) & ",""proposed"":" & Q(migoL(i, M_QTY)) & ",""consumed"":"
+        lines = lines & "{""line"":" & (i + 1) & ",""material"":" & Q(migoL(i, M_MAT)) & ",""description"":" & Q(migoL(i, M_TEXT)) & ",""proposed"":"
+        ' Número já interpretado pelo formato do SAP; o texto só quando é ambíguo.
+        If IsNull(MigoNumber(migoL(i, M_QTY), migoDecimal)) Then lines = lines & Q(migoL(i, M_QTY)) Else lines = lines & J(CDbl(MigoNumber(migoL(i, M_QTY), migoDecimal)))
+        lines = lines & ",""consumed"":"
         If IsNull(migoL(i, M_POST)) Then lines = lines & Q(migoL(i, M_QTY)) Else lines = lines & J(CDbl(migoL(i, M_POST)))
         lines = lines & ",""unit"":" & Q(migoL(i, M_UNIT)) & ",""state"":" & Q(migoL(i, M_STATE)) & ",""message"":" & Q(migoL(i, M_MSG)) & "}"
     Next
@@ -2332,7 +2337,7 @@ Function ConsumeMigo(session, op, depot, diagnose)
         Err.Clear
         On Error GoTo 0
         WaitReady session
-        MigoDiscardPopups session
+        If Not SafeControl(session, "wnd[1]") Is Nothing Then MigoStop "MIGO_POPUP", "A MIGO abriu uma janela ao receber a OP e ela não fechou: " & Left(extra, 300)
     End If
     migoStage = "ler os itens"
     ' OP inexistente ou toda consumida: tabela vazia; a próxima OP entra no mesmo campo.
@@ -2386,8 +2391,21 @@ Function ConsumeMigo(session, op, depot, diagnose)
     document = MigoPost(session, op)
     ConsumeMigo = MigoResultJson(op, "posted", text, document)
 End Function
-' Erro numa OP fica só nela e o robô continua na MIGO. Tela desconhecida,
-' cancelamento ou registro sem confirmação encerram a rodada.
+' Fecha com Cancelar o que ficou aberto e sai descartando, para a próxima OP
+' começar limpa. Cancelar e descartar nunca lançam nada.
+Sub MigoRecover(session)
+    Dim i, popup
+    For i = 1 To 3
+        Set popup = SafeControl(session, "wnd[1]")
+        If popup Is Nothing Then Exit For
+        popup.sendVKey 12
+        WScript.Sleep 300
+        WaitReady session
+    Next
+    MigoLeave session
+End Sub
+' Erro numa OP fica só nela e o robô segue para a próxima. Encerram a rodada:
+' registro sem confirmação, cancelamento, SAP parado ou 3 OPs seguidas com erro.
 Function SafeConsumeMigo(session, op, depot, diagnose, ByRef halted)
     Dim result, number, description, code, status
     errorCode = "WORKER_ERROR"
@@ -2397,17 +2415,30 @@ Function SafeConsumeMigo(session, op, depot, diagnose, ByRef halted)
     number = Err.Number: description = Err.Description: code = errorCode
     Err.Clear
     On Error GoTo 0
-    If number = 0 Then SafeConsumeMigo = result: Exit Function
+    If number = 0 Then migoFails = 0: SafeConsumeMigo = result: Exit Function
     status = "error"
-    If code = "MIGO_UNCERTAIN" Or migoStage = "registro enviado" Then status = "uncertain": halted = True
-    If code <> "WORKER_ERROR" And code <> "MIGO_DEPOT" Then halted = True
-    SafeConsumeMigo = MigoResultJson(op, status, "Parou em """ & migoStage & """: " & description, "")
+    migoFails = migoFails + 1
+    If code = "MIGO_UNCERTAIN" Or migoStage = "registro enviado" Then
+        status = "uncertain": halted = True
+    ElseIf code = "CANCELLED" Or code = "SAP_TIMEOUT" Or code = "MIGO_MODE" Or migoFails >= 3 Then
+        halted = True
+    Else
+        On Error Resume Next
+        MigoRecover session
+        If Err.Number <> 0 Then halted = True: description = description & " | Não consegui limpar a tela: " & Err.Description
+        Err.Clear
+        On Error GoTo 0
+    End If
+    result = MigoResultJson(op, status, "Parou em """ & migoStage & """: " & description, "")
+    If halted Then result = "{""halted"":true," & Mid(result, 2)
+    SafeConsumeMigo = result
 End Function
 Sub RunMigo(session, mode)
     Dim f, list, i, parts, results, done, total, halted, started, note
     migoMode = mode
     workerStage = mode
     migoDecimal = ""
+    migoFails = 0
     Set f = fs.OpenTextFile(Param("ordersFile", ""), 1, False, -1)
     list = Split(Replace(f.ReadAll, vbCr, ""), vbLf)
     f.Close

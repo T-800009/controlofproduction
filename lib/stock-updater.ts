@@ -14,6 +14,9 @@ export function migoDepot(name:string):string|null{const text=String(name||'').t
 /** Resultado por OP. Só "posted" foi lançado no SAP, com o documento; "uncertain" = o SAP não confirmou. */
 export type MigoLine={line:number;material:string;description:string;proposed:number|null;consumed?:number|null;unit:string;depot:string;state:'ok'|'partial'|'deficit'|'error'|'unknown';message:string};
 export type MigoResult={op:string;depot:string;bom:string;status:'posted'|'checked'|'error'|'empty'|'uncertain';document?:string;message:string;lines:MigoLine[]};
+/** Falta por OP que o BOM × OP mostra logo depois da MIGO. */
+export type MigoOpenItem={material:string;description:string;unit:string;missing:number|null;depot:string;reason:string;inBom:boolean};
+export type MigoOpenOrder={at:string;document?:string;items:MigoOpenItem[]};
 export type MigoSchedule={enabled:boolean;nextAt:string;lastQueuedAt?:string;post?:boolean};
 /** Registro sem confirmação: nada mais é registrado até o ADM conferir a MB51. */
 export type MigoHold={at:string;message:string};

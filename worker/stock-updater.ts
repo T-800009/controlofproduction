@@ -6,10 +6,11 @@ import {ensureSchema,list,listOpStatuses,read,save,saveSapMb51,updateManualCheck
 import {consolidateBomRows} from '../lib/report';
 import {opItemMaterialKey,rowAppliesToOp} from '../lib/op-items';
 import {manualCheckKey} from '../lib/warehouse';
+import {listMigoOpen,saveMigoOpen} from './migo-open';
 import {stockModule} from '../lib/stock-modules.ts';
 import {
   activeStockJob,sapMb51Rows,sapOrders,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
-  STOCK_SCHEDULE_HOURS,migoDepot,type MigoLine,type MigoHold,type MigoOrder,type MigoResult,type MigoSchedule,type SapReport,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
+  STOCK_SCHEDULE_HOURS,migoDepot,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type SapReport,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
 } from '../lib/stock-updater.ts';
 import {connectorZip} from '../lib/connector-zip.ts';
 import {CONNECTOR_FILES} from './stock-connector-source';
@@ -208,7 +209,14 @@ export async function stockUpdaterAgentRoute(req:Request,db:PortalDatabase):Prom
 }
 
 const migoSchema=schemaGate(db=>db.prepare('CREATE TABLE IF NOT EXISTS migo_simulations(id TEXT PRIMARY KEY NOT NULL,created_at TEXT NOT NULL,payload TEXT NOT NULL)').run());
-const num=(value:unknown)=>{const n=typeof value==='number'?value:Number(String(value??'').trim().replace(/\./g,'').replace(',','.'));return Number.isFinite(n)?n:null;};
+/** Número do robô. Texto só chega quando o formato do SAP é ambíguo ("1.250"): aí fica sem número, sem chute. */
+const num=(value:unknown)=>{
+  if(typeof value==='number')return Number.isFinite(value)?value:null;
+  const text=String(value??'').trim();
+  if(/^\d+$/.test(text))return Number(text);
+  if(/^\d{1,3}(\.\d{3})+,\d+$/.test(text))return Number(text.replace(/\./g,'').replace(',','.'));
+  return null;
+};
 /** Confere o que o Windows mandou: só OPs pedidas, textos curtos, nunca mais de 400 linhas por OP. */
 export function migoResults(raw:unknown,orders:MigoOrder[],post=false):MigoResult[]{
   if(!Array.isArray(raw))throw new UpdateError('O Windows não enviou o resultado da simulação da MIGO.');
@@ -228,21 +236,54 @@ export function migoResults(raw:unknown,orders:MigoOrder[],post=false):MigoResul
     return {op:order.op,depot:order.depot,bom:order.bom,status,...(document?{document}:{}),message:cleanText(entry?.message||'',500),lines};
   });
 }
-/** OK manual no BOM × OP para o material que a MIGO registrou por inteiro nesta OP. O que faltou fica como está. */
-async function markPosted(db:PortalDatabase,results:MigoResult[],orders:MigoOrder[]){
-  let marked=0;
+/**
+ * Deixa o BOM × OP igual ao que a MIGO mostrou em cada OP registrada: o que ela ainda pede
+ * fica em falta (e perde o OK manual antigo); o que ela não pede mais ganha OK.
+ * Roda antes da MB51 e dos depósitos. Uma leitura e uma gravação por BOM.
+ */
+export async function syncBomWithMigo(db:PortalDatabase,results:MigoResult[],orders:MigoOrder[],at:string){
+  const byBom=new Map<string,MigoResult[]>();
   for(const result of results){
-    if(result.status!=='posted')continue;
     const dataset=orders.find(order=>order.op===result.op)?.dataset;
-    const bom=dataset?await read(db,dataset):null;
-    if(!dataset||!bom)continue;
-    const open=new Set(result.lines.filter(line=>line.state!=='ok').map(line=>line.material));
-    const done=new Set(result.lines.filter(line=>line.state==='ok'&&line.material&&!open.has(line.material)).map(line=>opItemMaterialKey(line.material)));
-    const keys=consolidateBomRows(bom.rows.filter(row=>rowAppliesToOp(row,result.op)).map(row=>({...row,applicableOps:undefined})),[result.op])
-      .filter(row=>done.has(opItemMaterialKey(row.material))&&String(row.unit??'').trim()).map(row=>manualCheckKey({...row,op:result.op}));
-    if(keys.length){await updateManualChecks(db,dataset,keys,true);marked+=keys.length;}
+    if(dataset&&['posted','checked','empty'].includes(result.status))byBom.set(dataset,[...(byBom.get(dataset)||[]),result]);
   }
-  return marked;
+  let ok=0,missing=0;
+  for(const [dataset,list] of byBom){
+    const bom=await read(db,dataset);if(!bom)continue;
+    const known=await listMigoOpen(db,dataset);
+    const perOp=bom.rows.some(row=>Array.isArray(row.applicableOps));
+    const consolidated=(op:string)=>consolidateBomRows(bom.rows.filter(row=>rowAppliesToOp(row,op)).map(row=>({...row,applicableOps:undefined})),[op]);
+    const shared=perOp?null:consolidated(list[0].op);
+    const done:string[]=[],reopened:string[]=[],saved:Record<string,Omit<MigoOpenOrder,'at'>>={};
+    for(const result of list){
+      // MIGO vazia só quer dizer "tudo consumido" se o robô já leu itens desta OP antes; senão a OP pode nem existir.
+      if(result.status==='empty'&&!known[result.op])continue;
+      const rows=shared||consolidated(result.op),inBom=new Set(rows.map(row=>opItemMaterialKey(row.material)));
+      const items=new Map<string,MigoOpenItem>();
+      for(const line of result.lines){
+        if(line.state==='ok')continue;
+        const key=opItemMaterialKey(line.material)||'linha '+line.line,before=items.get(key);
+        const left=line.proposed==null||line.consumed==null?null:Math.max(0,Math.round((line.proposed-line.consumed)*1000)/1000);
+        items.set(key,{material:line.material,description:line.description,unit:line.unit,depot:result.depot,
+          missing:before?(before.missing==null||left==null?null:Math.round((before.missing+left)*1000)/1000):left,
+          reason:line.state==='deficit'||line.state==='partial'?'Sem saldo':line.message||'Não consumido',inBom:inBom.has(key)});
+      }
+      saved[result.op]={...(result.document?{document:result.document}:{}),items:[...items.values()]};
+      missing+=items.size;
+      // Linha sem código de material ou lista cortada: não dá para afirmar o que está completo.
+      const complete=result.lines.length<400&&result.lines.every(line=>line.material);
+      for(const row of rows){
+        if(!String(row.unit??'').trim())continue;
+        const key=manualCheckKey({...row,op:result.op});
+        if(items.has(opItemMaterialKey(row.material)))reopened.push(key);else if(complete)done.push(key);
+      }
+    }
+    await saveMigoOpen(db,dataset,saved,at);
+    if(reopened.length)await updateManualChecks(db,dataset,reopened,false);
+    for(let i=0;i<done.length;i+=5000)await updateManualChecks(db,dataset,done.slice(i,i+5000),true);
+    ok+=done.length;
+  }
+  return {ok,missing};
 }
 async function completeMigo(db:PortalDatabase,job:StockJob,data:{id?:unknown;rows?:unknown},digest:string){
   const post=job.post===true,results=migoResults(data.rows,job.migo||[],post);
@@ -254,15 +295,19 @@ async function completeMigo(db:PortalDatabase,job:StockJob,data:{id?:unknown;row
   await db.prepare("DELETE FROM migo_simulations WHERE id NOT IN (SELECT id FROM migo_simulations WHERE payload NOT LIKE '%\"post\":true%' ORDER BY created_at DESC LIMIT 48) AND id NOT IN (SELECT id FROM migo_simulations WHERE payload LIKE '%\"post\":true%' ORDER BY created_at DESC LIMIT 1000)").run();
   const posted=results.filter(result=>result.status==='posted'),uncertain=results.find(result=>result.status==='uncertain');
   let marks='';
-  if(posted.length)try{await ensureSchema(db);marks=` ${await markPosted(db,results,job.migo||[])} itens com OK no BOM × OP.`;}
-  catch(error){marks=' O OK no BOM × OP não foi gravado: '+cleanText((error as Error).message,120);}
+  if(post)try{await ensureSchema(db);const synced=await syncBomWithMigo(db,results,job.migo||[],createdAt);marks=` BOM × OP atualizado: ${synced.missing} em falta, ${synced.ok} com OK.`;}
+  catch(error){marks=' O BOM × OP não foi atualizado: '+cleanText((error as Error).message,120);}
+  // Rodada cortada pelo tempo: o que sobrou entra na frente da MB51, sem ninguém clicar.
+  const halted=(data.rows as any[]).some(entry=>entry?.halted===true),visited=new Set(results.map(result=>result.op));
+  const left=halted||uncertain||!results.length?[]:(job.migo||[]).filter(order=>!visited.has(order.op));
   const lines=results.reduce((sum,result)=>sum+result.lines.length,0);
   const missing=results.reduce((sum,result)=>sum+result.lines.filter(line=>line.state==='deficit'||line.state==='partial').length,0);
   await mutate(db,next=>{
     const active=runningJob(next,data.id,digest);
     if(posted.length&&!next.migoProvenAt)next.migoProvenAt=createdAt;
     if(uncertain)next.migoHold={at:createdAt,message:cleanText(`OP ${uncertain.op}: ${uncertain.message}`,300)};
-    finishJob(next,active,'complete',post?`MIGO: ${posted.length} de ${results.length} OPs registradas, ${missing} itens com falta.${marks}${uncertain?' Uma OP ficou sem confirmação.':''}`
+    if(left.length)next.queue=[{id:crypto.randomUUID(),depot:'MIGO',status:'queued',createdAt:createdAt,updatedAt:createdAt,message:`Continuando a MIGO: faltam ${left.length} OPs…`,version:'seed',migo:left,post},...(next.queue||[])];
+    finishJob(next,active,'complete',post?`MIGO: ${posted.length} de ${results.length} OPs registradas, ${missing} itens com falta.${marks}${uncertain?' Uma OP ficou sem confirmação.':halted?' O robô parou antes do fim; veja a última OP.':''}`
       :`Simulação da MIGO: ${results.length} OPs, ${lines} linhas, ${missing} com falta. Nada foi registrado.`,lines);
     next.agent!.seen=Date.now();
   });
@@ -335,7 +380,7 @@ export async function migoOrders(db:PortalDatabase):Promise<{orders:MigoOrder[];
   orders.sort((a,b)=>a.op.localeCompare(b.op));
   return {orders:orders.slice(0,MIGO_MAX_ORDERS),skipped};
 }
-const MIGO_MAX_ORDERS=60;
+const MIGO_MAX_ORDERS=100;
 function scheduleDue(state:State){
   return Boolean(state.schedule&&Date.parse(state.schedule.nextAt)<=Date.now()&&!activeStockJob(state.job)&&
     state.coois?.orders.length&&(state.agent?.protocol||1)>=2);
@@ -376,7 +421,6 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
       if(post){
         const hold=holdOf(state);
         if(hold)throw new UpdateError('Há um registro sem confirmação. Confira a MB51 e libere antes de registrar de novo. '+hold.message,409);
-        if(!state.migoProvenAt&&migo!.orders.length>1)throw new UpdateError('O primeiro registro é de uma OP só. Escolha a OP e registre; depois as outras são liberadas.',409);
       }
       if(!migo?.orders.length){
         if(scheduledAgent&&state.migo)state.migo={...state.migo,lastQueuedAt:nowText(),nextAt:new Date(Date.now()+3600_000).toISOString()};

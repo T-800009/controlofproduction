@@ -233,3 +233,13 @@
 .migo-sim-op.is-uncertain{border:2px solid #e5484d}
 .migo-sim-op tr.is-partial td:last-child{color:#b7791f;font-weight:700}
 .migo-sim-op .num{text-align:right}
+.migo-open{margin:12px 20px;padding:14px 16px;border:1px solid rgb(229 72 77 / .45);border-left-width:4px;border-radius:10px;background:rgb(229 72 77 / .06)}
+.migo-open h3{margin:0 0 8px;font-size:.95rem}
+.migo-open summary{cursor:pointer;font-size:.8125rem;padding:4px 0}
+.migo-open ul{list-style:none;margin:4px 0 8px;padding:0}
+.migo-open li{display:grid;grid-template-columns:minmax(110px,auto) minmax(0,1fr) auto minmax(130px,auto);gap:12px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--w-border);font-size:.8125rem}
+.migo-open li strong{color:var(--w-danger-text);white-space:nowrap}
+.migo-open li small{color:var(--w-text-2)}
+.migo-open .link{background:none;border:0;padding:0 0 6px;color:var(--w-brand-text);text-decoration:underline;cursor:pointer;font-size:.8125rem}
+.migo-missing{color:var(--w-danger-text)!important;font-weight:700}
+@media(max-width:760px){.migo-open li{grid-template-columns:1fr auto}.migo-open li span,.migo-open li small{grid-column:1/-1}}

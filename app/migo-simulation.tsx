@@ -41,9 +41,15 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
   const posted=round?.results.filter(result=>result.status==='posted').length||0;
   return <section className="sap-updater-panel sap-updater-setup migo-sim" aria-label="Consumo na MIGO">
     <h2>Consumo na MIGO</h2>
-    <p>O robô abre a <b>MIGO</b> uma vez (saída 261 para ordem) e passa por cada OP em <b>Aguardando Warehouse</b> no BOM × OP: <b>BC12 pelo 7000</b> e <b>BC10 pelo 7001</b>. Preenche o <b>Recebedor</b> com o número da OP, consome o que tem saldo, deixa em falta o que não tem e, no fim, atualiza a MB51 e os depósitos.</p>
+    <p>O robô abre a <b>MIGO</b> uma vez (saída 261 para ordem) e passa por cada OP em <b>Aguardando Warehouse</b> no BOM × OP: <b>BC12 pelo 7000</b> e <b>BC10 pelo 7001</b>. Preenche o <b>Recebedor</b> com o número da OP, consome o que tem saldo, deixa em falta o que não tem e, no fim, grava as faltas no BOM × OP e só depois atualiza a MB51 e os depósitos.</p>
     {hold&&<div className="notice danger" role="alert"><p><b>Registro sem confirmação em {when(hold.at)}.</b> {hold.message} Confira essa OP na MB51. Até você liberar, o robô não registra mais nada.</p>
       <button type="button" disabled={busy||running} onClick={()=>void change({action:'migo-release'})}>Já conferi na MB51, liberar</button></div>}
+    <div className="sap-updater-buttons">
+      <button type="button" disabled={blocked||running||!orders.length} onClick={()=>void change({action:'start',depot:'MIGO'})}>Simular todas ({orders.length})</button>
+      <button type="button" className="migo-post" disabled={blocked||running||!orders.length||!!hold} onClick={postAll}>Registrar todas ({orders.length})</button>
+      <button type="button" className="migo-post" disabled={busy||auto!=='post'&&(blocked||!proven||!!hold)} onClick={autoPost}>{auto==='post'?'Pausar registro automático':'Registrar a cada 1 hora'}</button>
+      {auto==='sim'&&<button type="button" disabled={busy} onClick={()=>void change({action:'migo-schedule',enabled:false})}>Pausar simulação de 1 hora</button>}
+    </div>
     <div className="sap-updater-buttons">
       <label>OP <select value={op} onChange={e=>setPicked(e.target.value)} disabled={!orders.length}>
         {orders.length?orders.map(order=><option key={order.op} value={order.op}>{order.op} · {order.bom} · {order.depot}</option>):<option value="">Nenhuma OP aguardando</option>}
@@ -51,13 +57,7 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
       <button type="button" disabled={blocked||running||!op} onClick={()=>void change({action:'start',depot:'MIGO',op})}>Simular esta OP</button>
       <button type="button" className="migo-post" disabled={blocked||running||!op||!!hold} onClick={postOne}>Registrar esta OP</button>
     </div>
-    <div className="sap-updater-buttons">
-      <button type="button" disabled={blocked||running||!orders.length} onClick={()=>void change({action:'start',depot:'MIGO'})}>Simular todas ({orders.length})</button>
-      <button type="button" className="migo-post" disabled={blocked||running||!orders.length||!proven||!!hold} onClick={postAll}>Registrar todas ({orders.length})</button>
-      <button type="button" className="migo-post" disabled={busy||auto!=='post'&&(blocked||!proven||!!hold)} onClick={autoPost}>{auto==='post'?'Pausar registro automático':'Registrar a cada 1 hora'}</button>
-      {auto==='sim'&&<button type="button" disabled={busy} onClick={()=>void change({action:'migo-schedule',enabled:false})}>Pausar simulação de 1 hora</button>}
-    </div>
-    {!proven&&<p>“Registrar todas” e “a cada 1 hora” são liberados depois que a primeira OP sair com o documento do SAP.</p>}
+    <p>“Registrar todas” faz uma OP atrás da outra. Se o SAP não confirmar uma, o robô para nela.{!proven&&' “A cada 1 hora” é liberado depois do primeiro documento confirmado.'}</p>
     <p role="status">{!connected?'Aguardando conexão do Windows.':!ready?'Baixe o conector Windows atual para usar a MIGO.':auto==='off'?'Automático desligado.':`${auto==='post'?'Registrando':'Simulando'} a cada 1 hora · próxima a partir de ${when(status!.migo!.nextAt)}.`}
       {status?.migo?.lastQueuedAt&&` Última rodada automática em ${when(status.migo.lastQueuedAt)}.`}</p>
     {error&&<p className="notice danger" role="alert">{error}</p>}

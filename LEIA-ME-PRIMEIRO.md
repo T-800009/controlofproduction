@@ -207,8 +207,8 @@ Em **Atualizar saldos → Consumo na MIGO**. Entram só as OPs em **Aguardando W
 - O próprio SAP decide o que tem saldo: o robô marca tudo, clica em Verificar, lê os déficits, reduz ou desmarca as linhas e verifica de novo. Sem a confirmação do SAP, não registra.
 - O **Recebedor** de cada linha recebe o número da OP. Linha marcada sem a OP no Recebedor impede o registro (MB51-197).
 - **Registrar** fica num lugar só do código (`MigoPost`) e exige o modo de registro, movimento 261, o título com a OP certa e um depósito único.
-- O primeiro registro é de uma OP só. Com o documento confirmado, liberam **Registrar todas** e **a cada 1 hora**.
-- Material que saiu inteiro ganha OK manual no BOM × OP; parcial e sem saldo ficam como estão. Depois rodam MB51 (se houver COOIS) e depósitos.
+- **Registrar todas** faz uma OP atrás da outra (até 100). Erro numa OP não para a fila; 3 seguidas, sim. Rodada que passa de 45 minutos continua sozinha antes da MB51. **A cada 1 hora** libera depois do primeiro documento confirmado (MB51-198).
+- No fim da MIGO e **antes** da MB51, o BOM × OP de cada OP registrada fica igual à MIGO: o que ela ainda pede aparece em **Em falta na MIGO** (tabela `migo_open`) e perde o OK manual antigo; o que ela não pede mais ganha OK manual. Dá para desfazer com **Remover OKs desta OP**. Só depois rodam MB51 (se houver COOIS) e depósitos.
 - Se o SAP não confirmar o documento, ou o Windows cair no meio, nenhum outro registro roda até o ADM conferir a MB51 e clicar em liberar.
 - Diário no Windows: `%LOCALAPPDATA%\WBYD-Atualizar-Saldos\migo-registros.log`.
 

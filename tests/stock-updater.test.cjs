@@ -324,35 +324,51 @@ test('MIGO em simulação: OP em andamento com depósito pelo modelo, agenda de 
  assert.ok(Date.parse(after.migo.nextAt)>Date.now()+50*60_000,'a próxima rodada só depois de 1 hora');
 });
 
-test('MIGO registrando: primeiro uma OP só, OK no BOM × OP só do que saiu inteiro, e trava sem confirmação',async t=>{
+test('MIGO registrando: falta e OK vão para o BOM × OP antes da MB51, segue a fila e trava sem confirmação',async t=>{
  const f=await fixture(t),features=['migo-sim','migo-post'];
  const ops=['19000009001','19000009002'];
  const row=(id,material)=>({id,material,description:'Peça sintética',unit:'PCS',classification:'C',required:4,consumption:Object.fromEntries(ops.map(op=>[op,0]))});
- await storage.save(f.db,{id:'consumo:bc12-reg',name:'BC12S01 teste',revision:'9000',source:'Teste',ops,version:'new',rows:[row('1','10000001-00'),row('2','10000002-00'),row('3','10000003-00')]});
+ await storage.save(f.db,{id:'consumo:bc12-reg',name:'BC12S01 teste',revision:'9000',source:'Teste',ops,version:'new',rows:[row('1','10000001-00'),row('2','10000002-00'),row('3','10000003-00'),row('4','10000004-00')]});
  for(const op of ops)await storage.updateOpStatus(f.db,'consumo:bc12-reg',op,'waiting');
  const {token}=await f.pair(2);
  await f.native('poll',{features:['migo-sim']},token);
  assert.equal((await f.api({action:'start',depot:'MIGO',post:true,op:ops[0]})).status,409,'conector anterior não registra');
  await f.native('poll',{features},token);
- assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,409,'o primeiro registro é de uma OP só');
  assert.equal((await f.api({action:'migo-schedule',enabled:true,post:true})).status,409,'automático só depois do primeiro documento');
  assert.equal((await f.api({action:'start',depot:'MIGO',post:true,op:'19000007777'})).status,409,'OP fora de Aguardando Warehouse');
+ // OK manual antigo num item que a MIGO ainda pede: precisa voltar a ficar em falta.
+ await storage.updateManualChecks(f.db,'consumo:bc12-reg',[ops[0]+'|10000003-00|PCS'],true);
  assert.equal((await f.api({action:'start',depot:'MIGO',post:true,op:ops[0]})).status,202);
  const job=(await (await f.native('poll',{features},token)).json()).job;
  assert.equal(job.post,true);assert.deepEqual(job.migo,[{op:ops[0],depot:'7000'}]);
  const line=(n,material,state,consumed)=>({line:n,material,description:'X',proposed:'4',consumed,unit:'PCS',state});
- const done=await f.native('complete',{id:job.id,rows:[{op:ops[0],status:'posted',document:'4900000001',message:'Documento',lines:[line(1,'10000001-00','ok',4),line(2,'10000002-00','partial',1),line(3,'10000003-00','deficit',0)]}]},token);
+ const done=await f.native('complete',{id:job.id,rows:[{op:ops[0],status:'posted',document:'4900000001',message:'Documento',lines:[line(1,'10000001-00','ok',4),line(2,'10000002-00','partial',1),line(3,'10000003-00','deficit',0),line(5,'10000099-00','deficit',0)]}]},token);
  assert.equal(done.status,200);
  let state=await (await f.api(undefined)).json();
- assert.match(state.activity[0].message,/1 de 1 OPs registradas, 2 itens com falta\. 1 itens com OK/);
+ assert.match(state.activity[0].message,/1 de 1 OPs registradas, 3 itens com falta\. BOM × OP atualizado: 3 em falta, 2 com OK/);
  assert.ok(state.migoProvenAt);
  const marks=await storage.listManualChecks(f.db,'consumo:bc12-reg');
  assert.ok(JSON.stringify(marks).includes(ops[0]+'|10000001-00|PCS'));
+ assert.ok(JSON.stringify(marks).includes(ops[0]+'|10000004-00|PCS'),'o que a MIGO não pede mais ganha OK');
+ assert.ok(!JSON.stringify(marks).includes(ops[1]),'só a OP em questão');
+ const open=await (await handler.fetch(f.req('/api/migo-open?id=consumo:bc12-reg'),{DB:f.db,ASSETS:{fetch:async()=>new Response('')}})).json();
+ assert.deepEqual(open.orders[ops[0]].items.map(i=>[i.material,i.missing,i.inBom]),[['10000002-00',3,true],['10000003-00',4,true],['10000099-00',4,false]]);
+ assert.equal(open.orders[ops[0]].document,'4900000001');
  assert.ok(!JSON.stringify(marks).includes('10000002-00')&&!JSON.stringify(marks).includes('10000003-00'),'parcial e sem saldo ficam como estão');
  assert.equal((await (await f.native('poll',{features},token)).json()).job.depot,'7000','depois do registro atualiza os depósitos');
  await f.api({action:'cancel'});
 
  assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,202,'agora pode registrar todas');
+ // Rodada cortada pelo tempo: a OP que sobrou entra antes da MB51 e dos depósitos.
+ const cut=(await (await f.native('poll',{features},token)).json()).job;
+ assert.equal(cut.migo.length,2);
+ await f.native('complete',{id:cut.id,rows:[{op:ops[0],status:'empty',lines:[]}]},token);
+ const cont=(await (await f.native('poll',{features},token)).json()).job;
+ assert.equal(cont.depot,'MIGO');assert.equal(cont.post,true);assert.deepEqual(cont.migo.map(o=>o.op),[ops[1]]);
+ await f.native('complete',{id:cont.id,rows:[{op:ops[1],status:'error',halted:true,message:'x',lines:[]}]},token);
+ assert.equal((await (await f.native('poll',{features},token)).json()).job.depot,'7000');
+ await f.api({action:'cancel'});
+ assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,202);
  const second=(await (await f.native('poll',{features},token)).json()).job;
  await f.native('complete',{id:second.id,rows:[{op:ops[0],status:'empty',lines:[]},{op:ops[1],status:'posted',document:'',lines:[line(1,'10000001-00','ok',4)]}]},token);
  state=await (await f.api(undefined)).json();

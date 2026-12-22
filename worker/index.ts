@@ -10,6 +10,7 @@ import {isScrapReminderCron,runScrapReminders,scrapReminderPreview,type Reminder
 import {chassisRoute} from './chassis';
 import {chassisLabelsRoute} from './chassis-labels';
 import {partFlagsRoute} from './part-flags';
+import {migoOpenRoute} from './migo-open';
 import {inventoryCountsRoute} from './inventory-counts';
 import {opItemsRoute} from './op-items';
 import {bomQuantityRoute} from './bom-quantity';
@@ -143,6 +144,7 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
    if(path==='/api/chassis')return await chassisRoute(req,env.DB,role);
    if(path==='/api/chassis-labels')return await chassisLabelsRoute(req,env.DB,role);
    if(path==='/api/part-flags')return await partFlagsRoute(req,env.DB,role);
+   if(path==='/api/migo-open')return await migoOpenRoute(req,env.DB);
    if(path==='/api/inventory-counts')return await inventoryCountsRoute(req,env.DB,role);
    if(path==='/api/op-items')return await opItemsRoute(req,env.DB,role);
    if(path==='/api/bom-quantity')return await bomQuantityRoute(req,env.DB,role);
