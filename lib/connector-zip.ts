@@ -8,6 +8,9 @@ export function connectorZip(files:Record<string,string>):Uint8Array{
   let bytes:Uint8Array;
   if(name==='Apoio-SAP.exe')bytes=Uint8Array.from(atob(text),value=>value.charCodeAt(0));
   else if(name.endsWith('.vbs'))bytes=utf16(text.replace(/\r?\n/g,'\r\n'));
+  // PowerShell 5.1 só lê acentos em UTF-8 com BOM; .cmd/.ps1 com quebra de linha do Windows.
+  else if(name.endsWith('.ps1'))bytes=encoder.encode('\ufeff'+text.replace(/^\ufeff/,'').replace(/\r?\n/g,'\r\n'));
+  else if(name.endsWith('.cmd'))bytes=encoder.encode(text.replace(/\r?\n/g,'\r\n'));
   else bytes=encoder.encode(text);
   const label=encoder.encode(name),checksum=crc(bytes),header=new Uint8Array(30+label.length),view=new DataView(header.buffer);
   view.setUint32(0,0x04034b50,true);view.setUint16(4,20,true);view.setUint16(6,0x800,true);view.setUint16(12,0x21,true);view.setUint32(14,checksum,true);view.setUint32(18,bytes.length,true);view.setUint32(22,bytes.length,true);view.setUint16(26,label.length,true);header.set(label,30);

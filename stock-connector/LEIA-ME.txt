@@ -11,3 +11,14 @@ O conector usa as rotinas de leitura MB51 e MB52 do T-800 Automático. A MB51 l�
 Os relatórios SAP exportados ficam em %LOCALAPPDATA%\WBYD-Atualizar-Saldos\exportacoes. Use Abrir exportações na janela do conector. Os relatórios validados também ficam disponíveis para download na aba do site.
 
 O código de conexão vale por dez minutos e só pode ser usado uma vez. O conector fica ligado ao site por até oito horas. Se o Windows ou o SAP bloquear a execução de scripts, contate o suporte do seu ambiente de trabalho.
+
+MODO AUTOMÁTICO (sem ninguém no computador)
+
+6. Abra Configurar-Automatico.cmd e escolha:
+   1) Configurar login automático do SAP: informe o nome da conexão (igual à lista do SAP Logon), o mandante, o usuário e a senha. A senha fica criptografada pelo Windows só para o seu usuário neste computador. Ela não fica nesta pasta nem vai para o site.
+   2) Testar login agora: o SAP abre e entra sozinho.
+   3) Abrir o conector sozinho ao entrar no Windows.
+7. Conecte o conector ao site uma vez com o código. A conexão fica salva e se renova sozinha enquanto a janela estiver aberta (até 30 dias). Depois disso, ou se você apagar, gere um código novo.
+8. No site, em Atualizar saldos > Atualização automática, escolha 5 horas e clique em Ativar automático.
+
+Antes de cada consulta, o conector confere se há uma sessão SAP logada. Se não houver, ele abre o SAP Logon e faz o login sozinho. O computador precisa ficar ligado, com o seu usuário do Windows conectado. Se a senha do SAP vencer, o robô para e avisa: troque a senha manualmente e rode a opção 1 de novo.

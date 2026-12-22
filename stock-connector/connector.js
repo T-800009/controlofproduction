@@ -1,6 +1,6 @@
 (function(){
  // Windows JScript COM dispatch supports indexed property setters.
- var PORTAL="https://controlofproduction.wesleyoriginal31.workers.dev",fs,shell,appDir,dataDir,token="",timer=null,job=null,polling=false;
+ var PORTAL="https://controlofproduction.ribero731.workers.dev",fs,shell,appDir,dataDir,token="",timer=null,job=null,polling=false;
  var allowed={"7000":true,"7001":true,"2000":true,"1500":true,"MB51":true,"SAP":true};
  function el(id){return document.getElementById(id);}
  function status(message){el("status").innerText=String(message);}
@@ -8,6 +8,38 @@
  function write(path,text){var f=fs.CreateTextFile(path,true,true);f.Write(text);f.Close();}
  function read(path){var f=fs.OpenTextFile(path,1,false,-1),text=f.ReadAll();f.Close();return text;}
  function remove(path){try{if(fs.FileExists(path))fs.DeleteFile(path,true);}catch(ignore){}}
+ // Conexao com o site guardada criptografada pelo Windows (DPAPI, so este usuario).
+ // O token passa por variavel de ambiente, nunca pela linha de comando.
+ function tokenFile(){return dataDir+"\\site-token.dat";}
+ function powershell(script,vars){
+  var env=shell.Environment("PROCESS"),key,out="";
+  for(key in vars)if(Object.prototype.hasOwnProperty.call(vars,key))env(key)=vars[key];
+  try{var exec=shell.Exec('powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "'+script+'"');out=exec.StdOut.ReadAll();}
+  finally{for(key in vars)if(Object.prototype.hasOwnProperty.call(vars,key))try{env.Remove(key);}catch(ignore){}}
+  return String(out).replace(/\s+$/,"");
+ }
+ function saveToken(value){try{powershell("Add-Type -AssemblyName System.Security;$b=[Text.Encoding]::ASCII.GetBytes($env:WBYD_T);[IO.File]::WriteAllBytes($env:WBYD_F,[Security.Cryptography.ProtectedData]::Protect($b,$null,'CurrentUser'))",{WBYD_T:value,WBYD_F:tokenFile()});}catch(ignore){}}
+ function loadToken(){
+  if(!fs.FileExists(tokenFile()))return "";
+  try{var value=powershell("Add-Type -AssemblyName System.Security;[Text.Encoding]::ASCII.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($env:WBYD_F),$null,'CurrentUser'))",{WBYD_F:tokenFile()});return /^[a-f0-9]{64}$/.test(value)?value:"";}catch(ignore){return "";}
+ }
+ function cscriptHost(){
+  var root=shell.ExpandEnvironmentStrings("%SystemRoot%"),host=root+"\\System32\\cscript.exe";
+  if(el("host").value==="32"&&fs.FileExists(root+"\\SysWOW64\\cscript.exe"))host=root+"\\SysWOW64\\cscript.exe";
+  if(el("host").value==="64"&&fs.FileExists(root+"\\Sysnative\\cscript.exe"))host=root+"\\Sysnative\\cscript.exe";
+  return host;
+ }
+ // Login automatico: abre o SAP e entra com o login salvo em Configurar-Automatico.cmd.
+ // Sem login salvo, segue como antes (usa a sessao que estiver aberta).
+ function autoLogin(){
+  if(!fs.FileExists(dataDir+"\\sap-login.xml")||!fs.FileExists(appDir+"\\sap-login.vbs"))return "";
+  status("Conferindo a sessao SAP (abre e faz login se precisar)...");
+  var code=shell.Run(quote(cscriptHost())+" //nologo "+quote(appDir+"\\sap-login.vbs"),0,true);
+  if(code===0||code===2)return "";
+  var message="O login automatico do SAP falhou.";
+  try{var lines=read(dataDir+"\\sap-login.log").split(/\r?\n/),i;for(i=lines.length-1;i>=0;i--)if(lines[i]){message=lines[i].split(" | ").slice(2).join(" | ")||message;break;}}catch(ignore){}
+  return message;
+ }
  function post(path,data,credential){
   if(path.indexOf("/api/stock-updater/agent/")!==0)throw new Error("Pedido nao permitido.");
   var http=new ActiveXObject("WinHttp.WinHttpRequest.5.1");http.SetTimeouts(10000,10000,20000,60000);
@@ -19,10 +51,10 @@
  function connect(){
   var code=el("code").value.replace(/^\s+|\s+$/g,"");if(!/^[a-f0-9]{64}$/.test(code)){status("Cole o codigo completo gerado em Atualizar saldos no site.");return;}
   el("connect").disabled=true;
-  try{var result=post("/api/stock-updater/agent/pair",{code:code,protocol:2});if(!/^[a-f0-9]{64}$/.test(result.token))throw new Error("Resposta de conexao incompleta.");token=result.token;el("code").value="";el("setup").className="hidden";status("Windows conectado. Controle as consultas pela aba Atualizar saldos do site.");if(timer)clearInterval(timer);timer=setInterval(poll,10000);poll();}
+  try{var result=post("/api/stock-updater/agent/pair",{code:code,protocol:2});if(!/^[a-f0-9]{64}$/.test(result.token))throw new Error("Resposta de conexao incompleta.");token=result.token;saveToken(token);el("code").value="";el("setup").className="hidden";status("Windows conectado. Controle as consultas pela aba Atualizar saldos do site.");if(timer)clearInterval(timer);timer=setInterval(poll,10000);poll();}
   catch(e){status(e.message);}finally{el("connect").disabled=false;}
  }
- function disconnected(message){token="";if(timer)clearInterval(timer);timer=null;el("setup").className="";status(message);}
+ function disconnected(message){token="";remove(tokenFile());if(timer)clearInterval(timer);timer=null;el("setup").className="";status(message);}
  function poll(){
   if(!token||polling||job)return;polling=true;
   try{var result=post("/api/stock-updater/agent/poll",{},token);if(result.job)run(result.job);}
@@ -38,6 +70,7 @@
    if(Object.prototype.toString.call(request.orders)!=="[object Array]"||!request.orders.length||request.orders.length>2500){fail(request.id,"A lista de OPs da COOIS esta vazia ou invalida.");return;}
    for(var i=0;i<request.orders.length;i++)if(!/^\d{8,16}$/.test(request.orders[i])){fail(request.id,"A lista da COOIS contem uma OP invalida.");return;}
   }
+  var loginError=autoLogin();if(loginError){fail(request.id,loginError);return;}
   var input=dataDir+"\\"+request.id+".req",output=input+".result",progress=input+".status",cancel=input+".cancel";
   var params={action:"mb52",depot:request.depot,plant:"BR02",variant:variant,output:output,status:progress,cancel:cancel,exportDir:dataDir+"\\exportacoes",diagnostic:dataDir+"\\diagnostico-sap.txt"},lines=[],key;
   if(checkSAP)params.action="check";
@@ -45,9 +78,7 @@
   for(key in params)if(Object.prototype.hasOwnProperty.call(params,key))lines.push(key+"="+String(params[key]).replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"));
   try{
    if(mb51)write(params.ordersFile,request.orders.join("\r\n"));
-   write(input,lines.join("\r\n"));var root=shell.ExpandEnvironmentStrings("%SystemRoot%"),host=root+"\\System32\\cscript.exe";
-   if(el("host").value==="32"&&fs.FileExists(root+"\\SysWOW64\\cscript.exe"))host=root+"\\SysWOW64\\cscript.exe";
-   if(el("host").value==="64"&&fs.FileExists(root+"\\Sysnative\\cscript.exe"))host=root+"\\Sysnative\\cscript.exe";
+   write(input,lines.join("\r\n"));var host=cscriptHost();
    var process=shell.Exec(quote(host)+" //nologo "+quote(appDir+"\\worker.vbs")+" "+quote(input));
    job={id:request.id,depot:request.depot,input:input,output:output,progress:progress,cancel:cancel,process:process,started:Date.now(),lastSent:0,timedOut:false,orders:request.orders,ordersFile:params.ordersFile,decimal:el("decimal51").value};
    status(jobLabel()+"...");job.timer=setInterval(check,1000);
@@ -94,6 +125,13 @@
   dataDir=shell.ExpandEnvironmentStrings("%LOCALAPPDATA%")+"\\WBYD-Atualizar-Saldos";if(!fs.FolderExists(dataDir))fs.CreateFolder(dataDir);if(!fs.FolderExists(dataDir+"\\exportacoes"))fs.CreateFolder(dataDir+"\\exportacoes");
   window.resizeTo(590,720);
  }catch(e){status("Abra Conectar.cmd no Windows depois de extrair todos os arquivos. "+e.message);el("connect").disabled=true;}
+ // Conexao salva neste usuario do Windows: retoma sozinho, sem pedir codigo.
+ function resume(){
+  var saved=loadToken();if(!saved)return;
+  token=saved;el("setup").className="hidden";status("Conexao salva retomada. Aguardando os pedidos do site (o automatico roda pelo intervalo escolhido no site).");
+  if(timer)clearInterval(timer);timer=setInterval(poll,10000);poll();
+ }
+ try{if(fs&&dataDir)resume();}catch(e){status(e.message);}
  window.onbeforeunload=function(){if(job){try{write(job.cancel,"cancel");fail(job.id,"A janela do conector foi fechada durante a consulta.");}catch(ignore){}}token="";};
  window.Connector={connect:connect,openPortal:openPortal,openExports:openExports};
 }());

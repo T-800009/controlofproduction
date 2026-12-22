@@ -199,6 +199,15 @@ O plano grátis do Cloudflare D1 grava até **100 mil linhas por dia**, somando 
 - **O que já está salvo continua valendo:** BOMs e marcações antigas aparecem normalmente. A BOM passa para o formato novo na próxima importação e as marcações, na primeira alteração (custa poucas dezenas de gravações).
 
 
+## Atualizar saldos: modo automático no Windows (MB51-190)
+
+- O ZIP do conector agora aponta para o endereço de onde foi baixado. Antes ele ainda falava com o site antigo (wesleyoriginal31).
+- **Configurar-Automatico.cmd** (no ZIP) salva o login do SAP criptografado pelo Windows (DPAPI, só aquele usuário naquele computador) e coloca o conector para abrir junto com o Windows. A senha nunca vai para o ZIP, para o repositório nem para o site.
+- Antes de cada consulta, o conector roda `sap-login.vbs`. Se não houver sessão SAP logada, ele abre o SAP Logon, abre a conexão salva e faz o login. Ele continua sem derrubar outras sessões e para com aviso se o SAP pedir troca de senha.
+- A conexão do conector com o site fica salva (DPAPI) e se renova a cada contato: 8 h de folga, até 30 dias do pareamento.
+- O intervalo da atualização automática ganhou a opção **5 horas**.
+- Também troquei os links antigos (wesleyoriginal31) dos e-mails do PCP e da Baixa em CC pelo endereço atual.
+
 ## Baixa em CC: 3º aprovador Warehouse Manager ou SCM Manager (MB51-189)
 
 O 3º quadro de aprovação da FO.FI.C.007 agora sai como **Warehouse Manager** por padrão, como pedido pelo Christian. No formulário, o rótulo do 3º aprovador é uma lista: dá para escolher **Warehouse (Warehouse Manager)** ou **SCM (SCM Manager)** em cada baixa, e o PDF sai com o cargo escolhido.

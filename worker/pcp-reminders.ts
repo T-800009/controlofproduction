@@ -6,7 +6,7 @@ import {missingTable,schemaGate} from './schema-gate.ts';
 
 export type ReminderEnv={PCP_SCRAP_EMAIL?:string;PCP_EMAIL_TOKEN?:string;PCP_REMINDER_CRON?:string};
 type Settings={accountId:string;sender:string;fromDate:string;delayHours:number;contacts:Map<string,string>};
-const ORIGIN='https://controlofproduction.wesleyoriginal31.workers.dev';
+const ORIGIN='https://controlofproduction.ribero731.workers.dev';
 const email=(value:unknown):value is string=>typeof value==='string'&&value.length<=254&&/^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i.test(value);
 const identity=(slot:string,name:string)=>JSON.stringify([slot,name.trim().replace(/\s+/g,' ').toLowerCase()]);
 const keyOf=(item:PendingSignature)=>JSON.stringify([item.id,identity(item.slot,item.name)]);

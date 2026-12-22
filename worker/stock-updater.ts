@@ -11,7 +11,10 @@ import {
 import {connectorZip} from '../lib/connector-zip.ts';
 import {CONNECTOR_FILES} from './stock-connector-source';
 
-type Agent={hash:string;expires:number;seen:number;protocol?:number};
+type Agent={hash:string;expires:number;seen:number;protocol?:number;paired?:number};
+/** A conexão do Windows se renova a cada contato (8 h de folga), até 30 dias após o pareamento. */
+const AGENT_WINDOW=8*3600_000,AGENT_MAX=30*24*3600_000;
+function touchAgent(agent:Agent,now=Date.now()){agent.seen=now;agent.expires=Math.max(agent.expires,Math.min((agent.paired??agent.expires-AGENT_WINDOW)+AGENT_MAX,now+AGENT_WINDOW));}
 type State={
   pair?:{hash:string;expires:number};
   agent?:Agent;
@@ -133,7 +136,7 @@ export async function stockUpdaterAgentRoute(req:Request,db:PortalDatabase):Prom
         if(!state.pair||state.pair.expires<=Date.now()||state.pair.hash!==digest)throw new UpdateError('Código inválido, expirado ou já utilizado.',401);
         if(activeStockJob(state.job))throw new UpdateError('Aguarde a consulta atual antes de trocar a conexão.',409);
         delete state.pair;
-        state.agent={hash:tokenHash,expires,seen:Date.now(),protocol:data.protocol===2?2:1};
+        state.agent={hash:tokenHash,expires,seen:Date.now(),paired:Date.now(),protocol:data.protocol===2?2:1};
       });
       return response({token,expiresAt:new Date(expires).toISOString()});
     }
@@ -150,11 +153,11 @@ export async function stockUpdaterAgentRoute(req:Request,db:PortalDatabase):Prom
         agent=agentOf(state,digest);
       }
       if(state.job?.status!=='queued'||!activeStockJob(state.job)){
-        if(Date.now()-agent.seen>=30_000)await mutate(db,next=>{agentOf(next,digest).seen=Date.now();});
+        if(Date.now()-agent.seen>=30_000)await mutate(db,next=>{touchAgent(agentOf(next,digest));});
         return response({job:null});
       }
       const claimed=await mutate(db,next=>{
-        agentOf(next,digest).seen=Date.now();
+        touchAgent(agentOf(next,digest));
         const job=next.job;
         if(job?.status!=='queued'||!activeStockJob(job))return null;
         next.job={...job,status:'running',agentHash:digest,updatedAt:nowText(),message:`Executando ${label(job.depot)} no Windows…`};
@@ -256,7 +259,8 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
     if(access.role!=='admin'||access.via!=='password')throw new UpdateError('Somente o administrador pode atualizar os saldos pelo SAP.',403);
     const url=new URL(req.url);
     if(req.method==='GET'){
-      if(url.pathname.endsWith('/connector'))return new Response(connectorZip(CONNECTOR_FILES) as unknown as BodyInit,{
+      // O conector baixado fala com o endereço de onde foi baixado (o site atual).
+      if(url.pathname.endsWith('/connector'))return new Response(connectorZip({...CONNECTOR_FILES,'connector.js':CONNECTOR_FILES['connector.js'].replace(/var PORTAL="https:\/\/[^"]+"/,'var PORTAL='+JSON.stringify(url.origin))}) as unknown as BodyInit,{
         headers:{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="Atualizar-Saldos-Windows.zip"','Cache-Control':'no-store'},
       });
       const report=url.searchParams.get('report');
@@ -291,7 +295,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
     if(data.action==='schedule'){
       if(typeof data.enabled!=='boolean')throw new UpdateError('Informe se a rotina automática deve ficar ativa.');
       const hours=data.hours as StockScheduleHours;
-      if(data.enabled&&!STOCK_SCHEDULE_HOURS.includes(hours))throw new UpdateError('Escolha 1, 2 ou 4 horas.');
+      if(data.enabled&&!STOCK_SCHEDULE_HOURS.includes(hours))throw new UpdateError('Escolha 1, 2, 4 ou 5 horas.');
       return response(await mutate(db,state=>{
         if(data.enabled){
           if(!state.coois?.orders.length)throw new UpdateError('Carregue a COOIS antes de ativar a rotina da MB51.',409);

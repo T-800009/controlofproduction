@@ -401,7 +401,7 @@ const itemReferences = (items: ScrapItem[], field: "op" | "vin") =>
 type MigrationRow = { kind: DocKind; number: string; status: string; versions: number; state: "new" | "replace" | "same" | "conflict" };
 const MIGRATION_STATE: Record<MigrationRow["state"], string> = { new: "Novo aqui", replace: "Substitui a cópia importada", same: "Já trazido", conflict: "Conflito: fica como está" };
 function MigrateDialog({ open, onOpenChange, onDone }: { open: boolean; onOpenChange: (open: boolean) => void; onDone: () => void }) {
-  const [origin, setOrigin] = useState("https://controlofproduction.wesleyoriginal31.workers.dev");
+  const [origin, setOrigin] = useState("https://controlofproduction.ribero731.workers.dev");
   const [password, setPassword] = useState("");
   const [rows, setRows] = useState<MigrationRow[] | null>(null);
   const [busy, setBusy] = useState(false);

@@ -164,7 +164,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
     <section className="sap-updater-panel sap-updater-setup" aria-label="Atualização automática">
       <h2>Atualização automática</h2>
       <p>O conector Windows atualiza a MB51 da COOIS e a MB52 dos depósitos 7000, 7001, 2000 e 1500 em sequência.</p>
-      <p>Para executar sozinho, mantenha o Windows com o conector ligado e o SAP aberto. O pareamento atual dura até 8 horas.</p>
+      <p>Para executar sozinho, deixe o computador ligado com o conector aberto. Com <b>Configurar-Automatico.cmd</b> (no ZIP do conector), o próprio conector abre o SAP e faz o login antes de cada lote. A conexão fica salva no Windows e se renova enquanto o conector estiver aberto (até 30 dias).</p>
       <div className="sap-updater-buttons">
         <label>Intervalo <select value={selectedHours} onChange={e=>setScheduleHours(Number(e.target.value) as StockScheduleHours)}>
           {STOCK_SCHEDULE_HOURS.map(hours=><option key={hours} value={hours}>{hours} {hours===1?'hora':'horas'}</option>)}

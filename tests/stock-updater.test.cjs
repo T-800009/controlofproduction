@@ -252,3 +252,27 @@ test('an MB51 snapshot older than 12 hours gives way to the Google sheet, and is
  const fallback=await read();
  assert.equal(fallback.status,200);assert.equal(fallback.headers.get('X-Source-Format'),'portal-mb51','Google down: the old snapshot is still better than nothing');
 });
+
+test('conector baixado aponta para o site atual e traz o modo automático',async t=>{
+ const f=await fixture(t);
+ const download=await stockUpdaterRoute(f.req('/api/stock-updater/connector'),f.db,admin);
+ const bytes=Buffer.from(await download.arrayBuffer()),text=bytes.toString('latin1');
+ assert.ok(text.includes('var PORTAL='+JSON.stringify(origin)),'PORTAL trocado pela origem');
+ assert.ok(!text.includes('wesleyoriginal31'));
+ for(const name of ['Configurar-Automatico.cmd','Configurar-Automatico.ps1','sap-login.vbs'])assert.ok(text.includes(name),name);
+ assert.ok(text.includes('\xef\xbb\xbf# WBYD'),'ps1 com BOM UTF-8');
+ assert.ok(!/sap-login\.xml"?\s*,\s*"[^"]/.test(text)&&!text.includes('sap-login.xml":'),'o pacote não leva login salvo');
+});
+
+test('a conexão do Windows se renova enquanto o conector consulta, até 30 dias',async t=>{
+ const f=await fixture(t);const {token}=await f.pair(2);
+ const load=async()=>JSON.parse((await f.db.prepare('SELECT payload FROM stock_updater_state WHERE id=1').first()).payload);
+ const save=async state=>f.db.prepare('UPDATE stock_updater_state SET payload=? WHERE id=1').bind(JSON.stringify(state)).run();
+ let state=await load();const now=Date.now();
+ state.agent.paired=now-10*3600_000;state.agent.expires=now+60_000;state.agent.seen=now-60_000;await save(state);
+ assert.equal((await f.native('poll',{},token)).status,200);
+ state=await load();assert.ok(state.agent.expires>now+7*3600_000,'renovou 8 h');
+ state.agent.paired=now-30*24*3600_000+60_000;state.agent.expires=now+30_000;state.agent.seen=now-60_000;await save(state);
+ await f.native('poll',{},token);
+ state=await load();assert.ok(state.agent.expires<=now+90_000,'não passa de 30 dias do pareamento');
+});
