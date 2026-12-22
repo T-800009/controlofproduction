@@ -10,6 +10,16 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-199 — MIGO: verde consome, vermelho só desmarca
+
+- Depois do **Verificar**, o robô lê o farol da coluna **Status** linha por linha, rolando a lista inteira. Linha **vermelha** (ou amarela) é desmarcada e fica em falta; linha **verde** é registrada.
+- Antes ele dependia da lista de mensagens do SAP, que só mostra as primeiras linhas: numa OP com muitas faltas, desistia e ia para a próxima, deixando os verdes sem consumir.
+- **Não há mais consumo parcial.** Se a linha pede 10 e só há 6, ela fica vermelha e não é consumida.
+- O registro continua exigindo o "Documento está O.K." do SAP. Se o ícone do farol for desconhecido, o robô testa os grupos no Verificar para descobrir qual é o verde.
+- Precisa do conector novo no Windows.
+
+---
+
 # MB51-181 — MB51 unificada, "Marcar tudo como OK" de volta e visual clássico
 
 - **MB51 unificada no BOM × OP.** O site junta todas as MB51 que conhece: o arquivo do botão **Adicionar MB51**, o retrato do conector SAP e a aba MB51 do Google Sheets. Lançamento do SAP não muda (estorno é outro documento), então a união é sempre a visão mais completa. O mesmo Doc.material + Item + ano conta uma vez só, mesmo vindo em formatos diferentes (ex.: 4901995370 e 4901995370.0).

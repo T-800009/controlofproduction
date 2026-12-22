@@ -1,7 +1,7 @@
 Option Explicit
 Dim fs, req, outputPath, statusPath, cancelPath, errorCode, workerStage, book, excel, stream, exportTrace, selfCheckPath, readCopyPath
-Const M_MAT = 0, M_TEXT = 1, M_QTY = 2, M_UNIT = 3, M_STATE = 4, M_MSG = 5, M_TICK = 6, M_NUM = 7, M_POST = 8
-Dim migoL(400, 8), migoCount, migoDecimal, migoNote, migoStage, migoMode, migoFails
+Const M_MAT = 0, M_TEXT = 1, M_QTY = 2, M_UNIT = 3, M_STATE = 4, M_MSG = 5, M_TICK = 6, M_NUM = 7, M_POST = 8, M_LIGHT = 9
+Dim migoL(400, 9), migoSeen, migoCols, migoCount, migoDecimal, migoNote, migoStage, migoMode, migoFails
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set req = CreateObject("Scripting.Dictionary")
 Set book = Nothing
@@ -1711,8 +1711,8 @@ End Sub
 ' ============================================================================
 ' MIGO · CONSUMO (saída 261 para ordem)
 ' Um roteiro só para os dois modos: abre a MIGO uma vez, digita a OP, preenche
-' o depósito, marca OK e clica em VERIFICAR. O próprio SAP diz o que falta: o
-' robô baixa a quantidade para o que existe (ou desmarca) e verifica de novo.
+' o depósito, marca OK e clica em VERIFICAR. O farol da coluna Status decide:
+' linha verde é consumida, linha vermelha é desmarcada e fica em falta.
 '   migo-sim : para aí. Nada é lançado.
 '   migo-post: só depois de o Verificar responder O.K. chama MigoPost, o único
 '              lugar deste arquivo que aperta Registrar.
@@ -1738,22 +1738,37 @@ Sub MigoStop(code, message)
     Err.Raise vbObjectError + 140, "T800", message
 End Sub
 ' Coluna pelo nome técnico da célula ou, se a célula não existir, pelo título.
+' Guarda a posição achada e só confere que ela ainda é a mesma coluna.
 Function MigoColumn(table, field, titles)
-    Dim i, name, title
+    Dim i, title
     MigoColumn = -1
+    If migoCols.Exists(field) Then
+        i = migoCols(field)
+        If i < table.Columns.Count Then
+            If MigoIsField(table, i, field) Then MigoColumn = i: Exit Function
+            For Each title In titles
+                If MigoTitle(table, i) = title Then MigoColumn = i: Exit Function
+            Next
+        End If
+        migoCols.Remove field
+    End If
     For i = 0 To table.Columns.Count - 1
-        name = ""
-        On Error Resume Next
-        name = UCase(CStr(table.GetCell(CLng(0), CLng(i)).Name))
-        Err.Clear
-        On Error GoTo 0
-        If name <> "" And Right(name, Len(field) + 1) = "-" & field Then MigoColumn = i: Exit Function
+        If MigoIsField(table, i, field) Then MigoColumn = i: migoCols(field) = i: Exit Function
     Next
     For i = 0 To table.Columns.Count - 1
         For Each title In titles
-            If MigoTitle(table, i) = title Then MigoColumn = i: Exit Function
+            If MigoTitle(table, i) = title Then MigoColumn = i: migoCols(field) = i: Exit Function
         Next
     Next
+End Function
+Function MigoIsField(table, i, field)
+    Dim name
+    name = "": MigoIsField = False
+    On Error Resume Next
+    name = UCase(CStr(table.GetCell(CLng(0), CLng(i)).Name))
+    Err.Clear
+    On Error GoTo 0
+    If name <> "" Then MigoIsField = (Right(name, Len(field) + 1) = "-" & field)
 End Function
 Function MigoTitle(table, i)
     MigoTitle = ""
@@ -1787,6 +1802,7 @@ Function MigoCol(table, which)
         Case "unit": MigoCol = MigoColumn(table, "ERFME", Array("umr", "eun"))
         Case "mat": MigoCol = MigoColumn(table, "MATNR", Array("material"))
         Case "receiver": MigoCol = MigoColumn(table, "WEMPF", Array("recebedor", "goods recipient"))
+        Case "light": MigoCol = MigoColumn(table, "STATUS_ICON", Array("status"))
         Case "depot": MigoCol = MigoColumn(table, "LGOBE", Array("depósito", "sloc", "stor. location"))
     End Select
 End Function
@@ -2011,14 +2027,6 @@ Sub MigoLearnDecimal(value)
     If p = 0 Then Exit Sub
     If InStr(s, Mid(s, p, 1)) = p And (Len(s) - p <> 3 Or Left(s, p - 1) = "0") Then migoDecimal = Mid(s, p, 1)
 End Sub
-' Texto para digitar no SAP; vazio quando não dá para escrever sem dúvida.
-Function MigoFormat(number)
-    Dim whole, frac
-    whole = Fix(number): frac = CLng(Round((number - whole) * 1000, 0))
-    If frac = 0 Then MigoFormat = CStr(CLng(whole)): Exit Function
-    If migoDecimal = "" Then MigoFormat = "": Exit Function
-    MigoFormat = CStr(CLng(whole)) & migoDecimal & Right("000" & CStr(frac), 3)
-End Function
 ' Rola até a linha e confere que ela é a mesma que foi lida.
 Function MigoSeek(session, index, ByRef row)
     Dim table, top
@@ -2035,30 +2043,20 @@ Function MigoSeek(session, index, ByRef row)
     If MigoCellText(table, row, MigoCol(table, "text")) <> migoL(index, M_TEXT) Then MigoStop "MIGO_LAYOUT", "A linha " & (index + 1) & " da MIGO mudou durante a conferência."
     Set MigoSeek = table
 End Function
-Sub MigoUntick(session, index, state, message)
-    Dim table, row
+Sub MigoSetTick(session, index, wanted)
+    Dim table, row, col
     Set table = MigoSeek(session, index, row)
-    table.GetCell(CLng(row), CLng(MigoCol(table, "ok"))).Selected = False
+    col = CLng(MigoCol(table, "ok"))
+    If CBool(table.GetCell(CLng(row), col).Selected) <> wanted Then table.GetCell(CLng(row), col).Selected = wanted
     Set table = MigoTable(session)
-    If table.GetCell(CLng(row), CLng(MigoCol(table, "ok"))).Selected Then MigoStop "MIGO_LAYOUT", "Não consegui desmarcar a linha " & (index + 1) & "."
+    If CBool(table.GetCell(CLng(row), col).Selected) <> wanted Then MigoStop "MIGO_LAYOUT", "Não consegui mudar o OK da linha " & (index + 1) & "."
+End Sub
+Sub MigoUntick(session, index, state, message)
+    MigoSetTick session, index, False
     migoL(index, M_TICK) = False
     migoL(index, M_POST) = 0
     migoL(index, M_STATE) = state
     migoL(index, M_MSG) = message
-End Sub
-Sub MigoSetQuantity(session, index, number, text)
-    Dim table, row, back
-    Set table = MigoSeek(session, index, row)
-    table.GetCell(CLng(row), CLng(MigoCol(table, "qty"))).Text = text
-    session.findById("wnd[0]").sendVKey 0
-    WaitReady session
-    Set table = MigoSeek(session, index, row)
-    back = MigoNumber(MigoCellText(table, row, MigoCol(table, "qty")), migoDecimal)
-    If IsNull(back) Then MigoStop "MIGO_LAYOUT", "Não consegui conferir a quantidade digitada na linha " & (index + 1) & "."
-    If Abs(back - number) > 0.0005 Then MigoStop "MIGO_LAYOUT", "O SAP mostrou " & back & " na linha " & (index + 1) & ", e não " & number & "."
-    migoL(index, M_POST) = number
-    migoL(index, M_STATE) = "partial"
-    migoL(index, M_MSG) = "Só há saldo para " & text & " de " & migoL(index, M_QTY)
 End Sub
 ' Lê todas as linhas, preenche o depósito e o Recebedor (número da OP) e marca OK.
 Sub MigoLoad(session, op, depot)
@@ -2089,7 +2087,7 @@ Sub MigoLoad(session, op, depot)
                 migoL(i, M_TEXT) = MigoCellText(table, r, cText)
                 migoL(i, M_QTY) = MigoCellText(table, r, cQty)
                 migoL(i, M_UNIT) = MigoCellText(table, r, cUnit)
-                migoL(i, M_STATE) = "unknown": migoL(i, M_MSG) = "": migoL(i, M_TICK) = False: migoL(i, M_POST) = 0
+                migoL(i, M_STATE) = "unknown": migoL(i, M_MSG) = "": migoL(i, M_TICK) = False: migoL(i, M_POST) = 0: migoL(i, M_LIGHT) = ""
                 MigoLearnDecimal migoL(i, M_QTY)
                 written = False
                 On Error Resume Next
@@ -2149,9 +2147,10 @@ Function MigoTicked()
         If migoL(i, M_TICK) Then MigoTicked = MigoTicked + 1
     Next
 End Function
-' True só quando o SAP confirma o documento, sem lista de mensagens aberta.
+' Aperta Verificar e fecha a lista de mensagens. True SÓ quando a barra do SAP
+' confirma o documento e nenhuma lista ficou aberta.
 Function MigoVerify(session, ByRef text)
-    Dim button, re, popup
+    Dim button, re
     MigoVerify = False
     Set button = MigoButton(session, Array("verificar", "check"))
     If button Is Nothing Then MigoStop "MIGO_LAYOUT", "Não encontrei o botão Verificar. " & MigoLayoutText(session)
@@ -2175,82 +2174,139 @@ Function MigoVerify(session, ByRef text)
     re.Pattern = "(^|[^a-z])o\.?\s?k\.?([^a-z]|$)|(^|[^a-z])corret|sem erro"
     MigoVerify = (MigoBarType(session) = "S" And re.Test(text))
 End Function
-' Déficit por material nas mensagens. Quantidade ilegível => -1 (tira a linha).
-Function MigoDeficits(text)
-    Dim found, part, lower, re, m, amount, material
-    Set found = CreateObject("Scripting.Dictionary")
-    For Each part In Split(text, "|")
-        lower = LCase(part)
-        If InStr(lower, "déficit") > 0 Or InStr(lower, "deficit") > 0 Or InStr(lower, "insuficiente") > 0 Then
-            Set re = New RegExp
-            re.Pattern = "([0-9][0-9.,]*)\s+([A-Za-z0-9]{1,3})\s*:?\s+(\d{8}-\d{2})"
-            If re.Test(part) Then
-                Set m = re.Execute(part)(0)
-                material = m.SubMatches(2)
-                amount = MigoNumber(m.SubMatches(0), migoDecimal)
-                If IsNull(amount) Then amount = -1
-                If amount > 0 Then
-                    If Not MigoUnitIs(material, m.SubMatches(1)) Then amount = -1
-                Else
-                    amount = -1
-                End If
-            Else
-                re.Pattern = "\d{8}-\d{2}"
-                material = ""
-                If re.Test(part) Then material = re.Execute(part)(0).Value
-                amount = -1
-            End If
-            If material <> "" Then
-                If Not found.Exists(material) Then
-                    found.Add material, amount
-                ElseIf amount < 0 Or found(material) < 0 Then
-                    found(material) = -1
-                ElseIf amount > found(material) Then
-                    found(material) = amount
-                End If
-            End If
+' Farol da coluna Status: "red", "green", "yellow", "" (sem farol) ou "?desenho"
+' quando o SAP mostra um ícone que o robô ainda não conhece.
+Function MigoLight(table, row, col)
+    Dim cell, sig, part, hits, color, words, i
+    MigoLight = "": sig = ""
+    If col < 0 Then Exit Function
+    On Error Resume Next
+    Set cell = table.GetCell(CLng(row), CLng(col))
+    sig = sig & Trim(CStr(cell.Text)) & "|"
+    sig = sig & Trim(CStr(cell.IconName)) & "|"
+    sig = sig & Trim(CStr(cell.Tooltip))
+    Err.Clear
+    On Error GoTo 0
+    sig = UCase(sig)
+    If Replace(sig, "|", "") = "" Then Exit Function
+    If migoSeen.Exists(sig) Then MigoLight = migoSeen(sig): Exit Function
+    hits = 0
+    For Each part In Array("red;@0A;@5C;TL_R;LEDR;LED_RED;RED_LIGHT;VERMELH", "green;@08;@5B;TL_G;LEDG;LED_GREEN;GREEN_LIGHT;VERDE", "yellow;@09;@5D;TL_Y;LEDY;LED_YELLOW;YELLOW_LIGHT;AMAREL")
+        words = Split(part, ";")
+        For i = 1 To UBound(words)
+            If InStr(sig, words(i)) > 0 Then hits = hits + 1: color = words(0): Exit For
+        Next
+    Next
+    If hits = 1 Then MigoLight = color Else MigoLight = "?" & sig
+End Function
+' Lê o farol de cada linha marcada, rolando a lista inteira.
+Sub MigoLights(session)
+    Dim i, table, row
+    For i = 0 To migoCount - 1
+        If migoL(i, M_TICK) Then
+            Set table = MigoSeek(session, i, row)
+            migoL(i, M_LIGHT) = MigoLight(table, row, MigoCol(table, "light"))
         End If
     Next
-    Set MigoDeficits = found
-End Function
-Function MigoUnitIs(material, unit)
-    Dim i
-    MigoUnitIs = True
-    For i = 0 To migoCount - 1
-        If migoL(i, M_MAT) = material And UCase(migoL(i, M_UNIT)) <> UCase(unit) Then MigoUnitIs = False
+End Sub
+' Motivo da falta: o trecho da mensagem do SAP que cita o material, se veio.
+Function MigoReason(text, material, light)
+    Dim part, lower
+    If light = "yellow" Then MigoReason = "Aviso amarelo na MIGO." Else MigoReason = "Vermelho na MIGO."
+    If material = "" Then Exit Function
+    For Each part In Split(text, "|")
+        If InStr(part, material) > 0 Then
+            lower = LCase(part)
+            If InStr(lower, "déficit") > 0 Or InStr(lower, "deficit") > 0 Or InStr(lower, "insuficiente") > 0 Then
+                MigoReason = "Sem saldo no depósito."
+            Else
+                MigoReason = Left(Trim(part), 200)
+            End If
+            Exit Function
+        End If
     Next
 End Function
-' Tira o que falta, da última linha do material para a primeira.
-Function MigoReduce(session, found)
-    Dim material, missing, i, remain, text
-    MigoReduce = False
-    For Each material In found.Keys
-        missing = found(material)
-        For i = migoCount - 1 To 0 Step -1
-            If missing <> 0 And migoL(i, M_TICK) And migoL(i, M_MAT) = material Then
-                MigoReduce = True
-                text = ""
-                If missing > 0 And Not IsNull(migoL(i, M_POST)) Then
-                    remain = Round(migoL(i, M_POST) - missing, 3)
-                    If remain > 0 Then text = MigoFormat(remain)
+' Ícone desconhecido: marca só as linhas de um tipo de cada vez e pergunta ao
+' SAP. O tipo que o Verificar aceita sozinho é o verde; os outros saem.
+Function MigoLearn(session, ByRef text)
+    Dim kinds, kind, other, i, reasons
+    MigoLearn = False
+    reasons = text
+    Set kinds = CreateObject("Scripting.Dictionary")
+    For i = 0 To migoCount - 1
+        If migoL(i, M_TICK) Then kinds(CStr(migoL(i, M_LIGHT))) = True
+    Next
+    If kinds.Count < 2 Or kinds.Count > 4 Then Exit Function
+    For Each kind In kinds.Keys
+        CheckCancel
+        For i = 0 To migoCount - 1
+            If migoL(i, M_TICK) Then MigoSetTick session, i, (CStr(migoL(i, M_LIGHT)) = kind)
+        Next
+        If MigoVerify(session, text) Then
+            For Each other In kinds.Keys
+                If Left(other, 1) = "?" Then
+                    If other = kind Then migoSeen(Mid(other, 2)) = "green" Else migoSeen(Mid(other, 2)) = "red"
                 End If
-                If text <> "" Then
-                    MigoSetQuantity session, i, remain, text
-                    missing = 0
-                Else
-                    If missing > 0 Then
-                        If IsNull(migoL(i, M_POST)) Then
-                            missing = -1
-                        ElseIf remain > 0 Then
-                            missing = 0
-                        Else
-                            missing = Round(missing - migoL(i, M_POST), 3)
-                        End If
-                    End If
-                    MigoUntick session, i, "deficit", "Sem saldo no depósito."
+            Next
+            For i = 0 To migoCount - 1
+                If migoL(i, M_TICK) And CStr(migoL(i, M_LIGHT)) <> kind Then MigoUntick session, i, "deficit", MigoReason(reasons, migoL(i, M_MAT), "red")
+            Next
+            ' Desmarcar de novo mexe na tela; quem libera o registro é um Verificar novo.
+            MigoLearn = MigoVerify(session, text)
+            Exit Function
+        End If
+    Next
+End Function
+' Verifica, desmarca o que ficou vermelho e verifica de novo, até o SAP
+' responder que o documento está O.K. só com as linhas verdes.
+Function MigoFilter(session, op, ByRef text)
+    Dim attempt, i, changed, unknown, light, reason
+    MigoFilter = False
+    For attempt = 1 To 60
+        If MigoTicked() = 0 Then Exit Function
+        CheckCancel
+        Status "MIGO: OP " & op & ", conferindo " & MigoTicked() & " de " & migoCount & " linhas", 0, 0
+        If MigoVerify(session, text) Then MigoFilter = True: Exit Function
+        MigoLights session
+        changed = False: unknown = False
+        For i = 0 To migoCount - 1
+            light = migoL(i, M_LIGHT)
+            If migoL(i, M_TICK) Then
+                If light = "red" Or light = "yellow" Then
+                    reason = MigoReason(text, migoL(i, M_MAT), light)
+                    ' Outro motivo (bloqueio, lote, aviso) aparece por escrito no site; o resto é falta de saldo.
+                    If reason = "Sem saldo no depósito." Or reason = "Vermelho na MIGO." Then MigoUntick session, i, "deficit", reason Else MigoUntick session, i, "error", reason
+                    changed = True
+                ElseIf Left(light, 1) = "?" Then
+                    unknown = True
                 End If
             End If
         Next
+        ' Sem farol legível: usa as mensagens de déficit que citam o material.
+        If Not changed Then
+            For i = 0 To migoCount - 1
+                If migoL(i, M_TICK) And migoL(i, M_LIGHT) <> "green" Then
+                    If MigoReason(text, migoL(i, M_MAT), "") = "Sem saldo no depósito." Then MigoUntick session, i, "deficit", "Sem saldo no depósito.": changed = True
+                End If
+            Next
+        End If
+        If Not changed Then
+            If unknown Then MigoFilter = MigoLearn(session, text)
+            Exit Function
+        End If
+    Next
+End Function
+' Faróis lidos, para ajuste, quando o robô não conseguiu decidir.
+Function MigoLightText()
+    Dim i, seen, key
+    Set seen = CreateObject("Scripting.Dictionary")
+    For i = 0 To migoCount - 1
+        key = CStr(migoL(i, M_LIGHT))
+        If Not seen.Exists(key) Then seen(key) = i + 1
+    Next
+    MigoLightText = " || Faróis: "
+    For Each key In seen.Keys
+        MigoLightText = MigoLightText & "linha " & seen(key) & "=[" & key & "]; "
     Next
 End Function
 ' ÚNICO lugar que lança no SAP. Devolve o número do documento de material.
@@ -2319,7 +2375,7 @@ Function MigoResultJson(op, status, message, document)
     MigoResultJson = "{""op"":" & Q(op) & ",""status"":" & Q(status) & ",""document"":" & Q(document) & ",""message"":" & Q(Left(message, 1500)) & ",""lines"":[" & lines & "]}"
 End Function
 Function ConsumeMigo(session, op, depot, diagnose)
-    Dim order, text, extra, verified, attempt, found, i, document
+    Dim order, text, extra, verified, i, document
     migoStage = "preparar a tela"
     MigoReady session
     migoCount = 0
@@ -2351,18 +2407,8 @@ Function ConsumeMigo(session, op, depot, diagnose)
     End If
     MigoLoad session, op, depot
     text = MigoBar(session)
-    verified = False
     migoStage = "verificar"
-    For attempt = 1 To 10
-        If MigoTicked() = 0 Then Exit For
-        CheckCancel
-        Status "MIGO: OP " & op & ", conferindo " & MigoTicked() & " de " & migoCount & " linhas", 0, 0
-        verified = MigoVerify(session, text)
-        If verified Then Exit For
-        Set found = MigoDeficits(text)
-        If found.Count = 0 Then Exit For
-        If Not MigoReduce(session, found) Then Exit For
-    Next
+    verified = MigoFilter(session, op, text)
     If diagnose Then text = text & " || " & MigoLayoutText(session)
     If migoNote <> "" Then text = text & " || " & migoNote
     If MigoTicked() = 0 Then
@@ -2370,7 +2416,7 @@ Function ConsumeMigo(session, op, depot, diagnose)
         Exit Function
     End If
     If Not verified Then
-        ConsumeMigo = MigoResultJson(op, "error", "O SAP não confirmou o documento no Verificar; nada foi registrado nesta OP. " & text, "")
+        ConsumeMigo = MigoResultJson(op, "error", "O SAP não confirmou o documento no Verificar; nada foi registrado nesta OP. " & text & MigoLightText(), "")
         Exit Function
     End If
     migoStage = "conferir depósito e Recebedor"
@@ -2439,6 +2485,8 @@ Sub RunMigo(session, mode)
     workerStage = mode
     migoDecimal = ""
     migoFails = 0
+    Set migoSeen = CreateObject("Scripting.Dictionary")
+    Set migoCols = CreateObject("Scripting.Dictionary")
     Set f = fs.OpenTextFile(Param("ordersFile", ""), 1, False, -1)
     list = Split(Replace(f.ReadAll, vbCr, ""), vbLf)
     f.Close
