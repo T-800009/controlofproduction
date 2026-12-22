@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Activity,ArrowUpRight,Boxes,CheckCircle2,Copy,Download,FileSpreadsheet,ListChecks,Monitor,RefreshCw,Upload} from 'lucide-react';
 import {requestJson} from '@/lib/api';
 import MigoSimulation from './migo-simulation';
+import ShortageEmail from './shortage-email';
 import {readChassisLabelOrders} from '@/lib/automatic-client';
 import {clearAutomaticCache} from '@/lib/automatic-worker-client';
 import {readWorkbook} from '@/lib/xlsx-read';
@@ -15,7 +16,7 @@ const REPORTS=['MB51',...UPDATER_DEPOTS] as const;
 const DEPOT_NAMES={7000:'Produção BC12',7001:'Produção BC10 / BC22',2000:'Warehouse',1500:'Conferência'};
 const formatNumber=(value:number)=>value.toLocaleString('pt-BR');
 const formatDate=(value:string)=>new Date(value).toLocaleString('pt-BR');
-const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':`Depósito ${report} · MB52`;
+const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':report==='EMAIL'?'E-mail de faltas':`Depósito ${report} · MB52`;
 
 type Props={depot:string;model:string;onNavigate:(module:string)=>void};
 
@@ -55,7 +56,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
   const pending=useRef(false),revision=useRef(0),fileInput=useRef<HTMLInputElement>(null),agentExpiry=useRef<string|null>(null);
   const active=activeStockJob(status?.job);
   const activity=status?.activity||[];
-  const latest=activity.find(job=>job.status==='complete'&&job.depot!=='SAP');
+  const latest=activity.find(job=>job.status==='complete'&&job.depot!=='SAP'&&job.depot!=='EMAIL');
   const connected=!!status?.connected,fullConnector=connected&&(status?.protocol||1)>=2;
   const canRun=connected&&!active&&!busy;
   const canReadMb51=canRun&&fullConnector&&!!status?.coois?.count;
@@ -182,10 +183,11 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
       </p>
     </section>
     <MigoSimulation status={status} busy={busy} change={change} connected={connected}/>
+    <ShortageEmail status={status} busy={busy} change={change} connected={connected}/>
     {status?.job&&<section className={'sap-updater-panel sap-updater-progress '+status.job.status} role="status">
       {active?<RefreshCw size={20} className="spin"/>:status.job.status==='complete'?<CheckCircle2 size={20}/>:<Activity size={20}/>}
       <div><strong>{reportLabel(status.job.depot)} · {active?'Em andamento':status.job.status==='complete'?'Concluída':'Interrompida'}</strong>
-      <p>{status.job.message}</p>{!!status.remaining?.length&&<small>Na sequência: {status.remaining.join(' → ')}</small>}</div>
+      <p>{status.job.message}</p>{!!status.remaining?.length&&<small>Na sequência: {status.remaining.map(report=>report==='EMAIL'?'E-mail':report).join(' → ')}</small>}</div>
       {active&&<button type="button" disabled={busy||status.job.status==='saving'} onClick={()=>void change({action:'cancel'})}>Cancelar atualização</button>}
     </section>}
     <div className="sap-updater-toolbar">

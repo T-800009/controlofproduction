@@ -10,7 +10,7 @@ import { Moon, Sun } from "lucide-react";
 export type Theme = "light" | "dark";
 const STORAGE_KEY = "wbyd:theme";
 const COOKIE = "wbyd_theme";
-const META_COLORS: Record<Theme, string> = { light: "#ffffff", dark: "#141922" };
+const META_COLORS: Record<Theme, string> = { light: "#ffffff", dark: "#0f1115" };
 
 function savedTheme(): Theme | null {
   try {

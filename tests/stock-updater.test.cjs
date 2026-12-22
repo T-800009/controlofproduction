@@ -6,7 +6,7 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
 const {build}=require(require.resolve('esbuild',{paths:[require.resolve('wrangler')]}));
 let stockUpdaterRoute,stockUpdaterAgentRoute,storage,handler,connectorZip,CONNECTOR_FILES,readAutomatic,readConsumptionMany,readPcpMigos,pcpOperation,scrapSchema,runScrapReminders,scrapReminderPreview;
 before(async()=>{
- await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
+ await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts','lib/shortage-email.ts','lib/email-recipients.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
  ({stockUpdaterRoute,stockUpdaterAgentRoute,activeMb51Orders,migoOrders,migoResults}=require(temp+'/worker/stock-updater.cjs'));storage=require(temp+'/worker/storage.cjs');handler=require(temp+'/worker/index.cjs').default;
  ({connectorZip}=require(temp+'/lib/connector-zip.cjs'));({CONNECTOR_FILES}=require(temp+'/worker/stock-connector-source.cjs'));({readAutomatic,readConsumptionMany,readPcpMigos}=require(temp+'/lib/automatic-client.cjs'));
  ({pcpOperation}=require(temp+'/lib/pcp-operations.cjs'));({scrapSchema}=require(temp+'/worker/scrap-forms.cjs'));
@@ -396,4 +396,104 @@ test('pacote do conector: Registrar só existe em MigoPost, no modo de registro 
  assert.ok(!/MigoCol\(table, "qty"\)\)\)\.Text = /.test(migo),'não altera a quantidade proposta pela MIGO');
  assert.ok(migo.includes('light = "red" Or light = "yellow"'));
  assert.ok(flow.includes('verified = MigoFilter(session, op, text)'));
+});
+
+const mb51Head=['Data de lançamento','Documento material','Item doc.material','Centro','Depósito','Ordem','Material','Texto breve material','Quantidade em UM básica','UM básica','Tipo de movimento'];
+test('e-mail de faltas: destinatários conferidos, sai no fim da rodada, compara BOM × OP com a MIGO e não repete',async t=>{
+ const f=await fixture(t),features=['migo-sim','migo-post','email'],ops=['19000009001','19000009002'];
+ const row=(id,material)=>({id,material,description:'Peça '+id,unit:'PCS',classification:'C',required:4,consumption:Object.fromEntries(ops.map(op=>[op,0]))});
+ await storage.save(f.db,{id:'consumo:bc12-mail',name:'BC12S01 teste',revision:'9000',source:'Teste',ops,version:'new',rows:[row('1','10000001-00'),row('2','10000002-00'),row('3','10000003-00'),row('4','10000004-00')]});
+ for(const op of ops)await storage.updateOpStatus(f.db,'consumo:bc12-mail',op,'waiting');
+ const {token}=await f.pair(2),poll=async list=>(await (await f.native('poll',{features:list||features},token)).json()).job,status=async()=>(await f.api(undefined)).json();
+ await f.api({action:'coois',name:'COOIS',orders:ops});
+ await poll(['migo-sim','migo-post']);
+
+ assert.equal((await f.api({action:'email',enabled:true,to:'',cc:''})).status,400,'ligar sem destinatário');
+ assert.equal((await f.api({action:'email',enabled:true,to:'nome sem arroba',cc:''})).status,400);
+ const outside=await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:'fora@exemplo.com'});
+ assert.equal(outside.status,422);assert.match((await outside.json()).error,/fora@exemplo\.com/);
+ const saved=await (await f.api({action:'email',enabled:true,to:'PCP@byd.com; pcp@byd.com',cc:'warehouse@br.byd.com, pcp@byd.com'})).json();
+ assert.deepEqual([saved.email.to,saved.email.cc],[['pcp@byd.com'],['warehouse@br.byd.com']]);
+ assert.equal((await f.api({action:'email-test'})).status,409,'conector antigo não envia');
+ await poll();
+ assert.equal((await f.api({action:'email-test'})).status,202);
+ const trial=await poll();
+ assert.deepEqual([trial.depot,trial.email.self,trial.email.to,trial.email.cc],['EMAIL',true,[],[]]);assert.match(trial.email.subject,/^\[Teste\]/);
+ assert.equal((await f.native('complete',{id:trial.id,rows:[{note:''}]},token)).status,200);
+ assert.equal((await status()).email.last,undefined,'o teste não conta como envio da rodada');
+
+ const line=(n,material,state,consumed)=>({line:n,material,description:'Peça '+n,proposed:4,consumed,unit:'PCS',state});
+ const move=(op,material,doc)=>['2026-12-22',doc,1,'BR02','7000',op,material,'Peça',-4,'PCS','261'];
+ const stock=(depot,rows)=>[matrix()[0],...rows.map(([material,quantity])=>[material,'Peça','BR02',depot,'PCS',quantity,1])];
+ // Rodada: OP 1 registra a peça 1; faltam a 2 (há no 2000), a 3 (sem saldo) e a 99 (fora da BOM). A OP 2 dá erro.
+ async function round({fail51=false,posted=true}={}){
+  assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,202);
+  const migo=await poll();assert.equal(migo.depot,'MIGO');
+  const lines=[...(posted?[line(1,'10000001-00','ok',4)]:[]),line(2,'10000002-00','deficit',0),line(3,'10000003-00','deficit',0),line(5,'10000099-00','deficit',0)];
+  await f.native('complete',{id:migo.id,rows:[{op:ops[0],status:posted?'posted':'checked',...(posted?{document:'4900000001'}:{}),lines},{op:ops[1],status:'error',message:'Tela diferente || Colunas',lines:[]}]},token);
+  const mb=await poll();assert.equal(mb.depot,'MB51');
+  if(fail51)await f.native('fail',{id:mb.id,error:'SAP parado'},token);
+  else{
+   assert.equal((await f.native('complete',{id:mb.id,rows:[mb51Head,move(ops[0],'10000001-00','4900000001')]},token)).status,200);
+   for(const [depot,rows] of [['7000',[['10000001-00',0],['10000002-00',1]]],['7001',[['10000001-00',9]]],['2000',[['10000002-00',50]]],['1500',[['10000001-00',1]]]]){
+    const job=await poll();assert.equal(job.depot,depot);assert.equal((await f.native('complete',{id:job.id,rows:stock(depot,rows)},token)).status,200);
+   }
+  }
+  return poll();
+ }
+ const mail=await round();
+ assert.equal(mail.depot,'EMAIL','o e-mail é o último da fila');
+ assert.deepEqual([mail.email.self,mail.email.to,mail.email.cc],[false,['pcp@byd.com'],['warehouse@br.byd.com']]);
+ assert.match(mail.email.subject,/^Faltas na MIGO: 3 materiais em 1 OP · /);
+ const html=mail.email.html;
+ assert.match(html,/Transferir 3 do 2000/,'falta 4, há 1 no 7000');
+ assert.match(html,/Sem saldo no 2000/);
+ assert.match(html,/10000099-00[\s\S]*não está na BOM do site/);
+ assert.match(html,/O BOM × OP espera mais 4 PCS; a MIGO não pede este item/,'a peça 4 está na BOM e a MIGO não pede');
+ assert.match(html,/19000009002[\s\S]*Tela diferente/);assert.ok(!html.includes('Colunas'),'sem texto técnico');
+ assert.ok(!html.includes('<script'));
+ assert.equal((await f.native('complete',{id:mail.id,rows:[{note:'<b>ok</b>'}]},token)).status,200);
+ let now=await status();
+ assert.equal(now.email.last.status,'sent');assert.match(now.email.last.message,/2 pessoas/);assert.equal(JSON.stringify(now).includes('signature'),false);
+
+ assert.equal(await round({posted:false}),null,'nada registrado e a mesma falta: não envia outro');
+ now=await status();assert.equal(now.email.last.status,'skipped');assert.equal(now.job.status,'complete');
+
+ const late=await round({fail51:true});
+ assert.equal(late.depot,'EMAIL','a MB51 falhou e o e-mail ainda sai');
+ assert.match(late.email.html,/MB51, Depósito 7000, Depósito 7001, Depósito 2000, Depósito 1500/);
+ await f.api({action:'cancel'});
+ assert.equal((await status()).email.last.status,'failed');
+
+ // Simulação, OP avulsa e e-mail desligado não enviam nada.
+ const queue=async()=>JSON.parse((await f.db.prepare('SELECT payload FROM stock_updater_state WHERE id=1').first()).payload).queue.map(job=>job.depot);
+ await f.api({action:'start',depot:'MIGO'});assert.ok(!(await queue()).includes('EMAIL'));await f.api({action:'cancel'});
+ await f.api({action:'start',depot:'MIGO',post:true,op:ops[0]});assert.ok(!(await queue()).includes('EMAIL'));await f.api({action:'cancel'});
+ await f.api({action:'start',depot:'MIGO',post:true});assert.equal((await queue()).at(-1),'EMAIL');
+ await f.api({action:'cancel'});assert.equal((await queue()).length,0,'cancelar limpa a fila, com o e-mail');
+ await f.api({action:'email',enabled:false,to:'pcp@byd.com',cc:''});
+ await f.api({action:'start',depot:'MIGO',post:true});assert.ok(!(await queue()).includes('EMAIL'));
+ const preview=await (await stockUpdaterRoute(f.req('/api/stock-updater?report=EMAIL'),f.db,admin)).json();
+ assert.equal(preview.items,3);assert.match(preview.html,/Materiais em falta na MIGO/);
+});
+
+test('e-mail de faltas: o saldo do 2000 é sugerido uma vez só e o texto dos dados é escapado',()=>{
+ const {shortagesOf,shortageEmail}=require(temp+'/lib/shortage-email.cjs');
+ const order=(op,depot)=>({op,depot,bom:'BC',dataset:'consumo:x'}),item=(depot,missing)=>({material:'10000002-00',description:'<img src=x>',unit:'PCS',missing,depot,reason:'Sem saldo',inBom:true});
+ const input={at:'2026-12-22T15:00:00.000Z',site:'https://portal.test',orders:[order('19000009001','7000'),order('19000009002','7001')],open:{'19000009001':{at:'',items:[item('7000',5)]},'19000009002':{at:'',items:[item('7001',5)]}},results:[],pending:{},stock:{7000:{},7001:{},2000:{'1000000200':7,'10000002-00':7}},stale:[]};
+ const found=shortagesOf(input);
+ assert.equal(found.items.reduce((sum,entry)=>sum+entry.transfer,0),7);
+ assert.ok(!shortageEmail(input,found).html.includes('<img src=x>'));
+ const empty=shortageEmail({...input,open:{'19000009001':{at:'',items:[]}}});
+ assert.match(empty.subject,/sem faltas/);
+});
+
+test('conector: o e-mail não passa pelo login do SAP e só aceita destinatários válidos',()=>{
+ const js=CONNECTOR_FILES['connector.js'],vbs=CONNECTOR_FILES['worker.vbs'];
+ assert.match(js,/loginError=email\?"":autoLogin\(\)/);assert.match(js,/"email"\]/);
+ const check=vm.runInNewContext('('+js.slice(js.indexOf('function checkEmail'),js.indexOf(' function jobLabel'))+')');
+ const mail=over=>({subject:'a',html:'<p>',to:['a@byd.com'],cc:[],...over});
+ assert.equal(check(mail({})),'');assert.equal(check(mail({self:true,to:[]})),'');
+ for(const over of [{to:[]},{to:['a@byd.com;b@x.com']},{html:''},{subject:''},{self:true},{to:Array(21).fill('a@byd.com')}])assert.notEqual(check(mail(over)),'',JSON.stringify(over));
+ assert.equal((vbs.match(/mail\.Send\b/g)||[]).length,1);
 });

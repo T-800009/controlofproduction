@@ -5,67 +5,67 @@
   --w-font: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif;
   --w-font-display: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, -apple-system, Arial, sans-serif;
 
-  --w-bg: #f0f3f7;
+  --w-bg: #f5f6f8;
   --w-surface: #ffffff;
-  --w-surface-2: #f4f6f9;
-  --w-surface-3: #e8edf2;
-  --w-topbar: #142032;
+  --w-surface-2: #f5f6f8;
+  --w-surface-3: #eaecf1;
+  --w-topbar: #ffffff;
 
-  --w-ink: 18 32 48;
-  --w-text: #111b26;
-  --w-text-2: #3a4857;
-  --w-text-3: #56657a;
-  --w-border: #d3dbe3;
-  --w-border-strong: #aab7c5;
+  --w-ink: 16 21 28;
+  --w-text: #10151c;
+  --w-text-2: #3b4450;
+  --w-text-3: #5a6472;
+  --w-border: #e4e7ec;
+  --w-border-strong: #bcc3cd;
 
-  --w-strong-bg: #16212e;
+  --w-strong-bg: #10151c;
   --w-strong-fg: #ffffff;
 
-  /* Azul de ação; o vermelho BYD fica só na marca. */
-  --w-brand: #2a6fc9;
-  --w-brand-strong: #1f5cae;
-  --w-brand-rgb: 42 111 201;
-  --w-brand-text: #1d59a6;
+  /* Azul de ação forte; vermelho, verde e âmbar só para situação. O resto é neutro. */
+  --w-brand: #1457ff;
+  --w-brand-strong: #0f45d1;
+  --w-brand-rgb: 20 87 255;
+  --w-brand-text: #0f45d1;
   --w-on-brand: #ffffff;
-  --w-byd: #e32636;
+  --w-byd: #e60023;
   /* Azul-aço claro: só em degradês discretos (sublinhado da aba, barra de uso). */
-  --w-aqua: #5b9be0;
-  --w-aqua-rgb: 91 155 224;
+  --w-aqua: #4d82ff;
+  --w-aqua-rgb: 77 130 255;
 
-  --w-danger: #d63c46;
-  --w-danger-rgb: 214 60 70;
-  --w-danger-text: #b1222d;
-  --w-success: #1f9452;
-  --w-success-rgb: 31 148 82;
-  --w-success-text: #15703d;
-  --w-warning: #d98306;
-  --w-warning-rgb: 217 131 6;
-  --w-warning-text: #9b5900;
-  --w-info: #2a6fc9;
-  --w-info-rgb: 42 111 201;
-  --w-info-text: #1d59a6;
-  --w-status-idle: #6b7c8d;
-  --w-status-idle-rgb: 107 124 141;
-  --w-purple: #6a55d6;
+  --w-danger: #e8112d;
+  --w-danger-rgb: 232 17 45;
+  --w-danger-text: #b80d23;
+  --w-success: #00a65a;
+  --w-success-rgb: 0 166 90;
+  --w-success-text: #00703c;
+  --w-warning: #ff9500;
+  --w-warning-rgb: 255 149 0;
+  --w-warning-text: #8a4b00;
+  --w-info: #1457ff;
+  --w-info-rgb: 20 87 255;
+  --w-info-text: #0f45d1;
+  --w-status-idle: #76818f;
+  --w-status-idle-rgb: 118 129 143;
+  --w-purple: #7a3cff;
 
-  --w-chart-a: #2f6f86;
-  --w-chart-a-rgb: 47 111 134;
-  --w-chart-b: #c99a22;
-  --w-chart-c: #db8a5f;
-  --w-chart-c-rgb: 219 138 95;
-  --w-chart-grid: #dde4eb;
+  --w-chart-a: #0098c7;
+  --w-chart-a-rgb: 0 152 199;
+  --w-chart-b: #ffb000;
+  --w-chart-c: #ff6a3d;
+  --w-chart-c-rgb: 255 106 61;
+  --w-chart-grid: #e4e7ec;
 
-  --w-ring: #3b86e0;
-  --w-shade: 12 24 38;
+  --w-ring: #1457ff;
+  --w-shade: 16 21 28;
   --w-shade-k: 0.35;
-  --w-scroll-thumb: #aebbc8;
-  --w-scroll-track: #e8edf2;
+  --w-scroll-thumb: #c3c9d2;
+  --w-scroll-track: #eaecf1;
 
-  --w-shadow-xs: 0 1px 2px rgb(12 24 38 / 0.06);
-  --w-shadow-sm: 0 1px 2px rgb(12 24 38 / 0.05), 0 4px 12px -4px rgb(12 24 38 / 0.10);
-  --w-shadow-md: 0 10px 28px -12px rgb(12 24 38 / 0.30);
+  --w-shadow-xs: none;
+  --w-shadow-sm: none;
+  --w-shadow-md: 0 12px 32px -12px rgb(16 21 28 / 0.22);
   --w-shadow-lg: 0 30px 70px -24px rgb(12 24 38 / 0.45);
-  --w-radius: 16px;
+  --w-radius: 14px;
 
   --w-glass: var(--w-surface);
   --w-glass-strong: var(--w-surface);
@@ -75,121 +75,134 @@
   --w-glass-shadow: var(--w-shadow-xs);
   --w-blur: none;
   --w-card: var(--w-surface-2);
-  --w-card-edge: var(--w-border);
+  --w-card-edge: transparent;
   --w-card-ring: transparent;
-  --w-head: #edf1f5;
+  --w-head: #ffffff;
 
-  --w-action: #205fae;
-  --w-action-hover: #194f94;
-  --w-button: var(--w-surface);
-  --w-button-hover: var(--w-surface-2);
-  --w-button-edge: #b4c0cd;
-  --w-button-edge-hover: #8aa7c8;
+  --w-action: #1457ff;
+  --w-action-hover: #0f45d1;
+  --w-button: var(--w-surface-3);
+  --w-button-hover: #dde1e9;
+  --w-button-edge: transparent;
+  --w-button-edge-hover: transparent;
   --w-field: #ffffff;
-  --w-field-edge: #b3bfcc;
-  --w-pressed: #e5eefb;
-  --w-pressed-edge: #7ea4d1;
+  --w-field-edge: #a7b0bc;
+  --w-pressed: #e6edff;
+  --w-pressed-edge: transparent;
+  /* Cor cheia para selos e números grandes; -on é o texto por cima dela. */
+  --w-solid-success: #00854a; --w-solid-success-on: #ffffff;
+  --w-solid-warning: #ffb224; --w-solid-warning-on: #2b1a00;
+  --w-solid-danger: #d30f28; --w-solid-danger-on: #ffffff;
+  --w-num-success: #00854a; --w-num-warning: #b85600; --w-num-danger: #d30f28;
 }
 
 /* ---------- 1b. Tema escuro ---------- */
 :root[data-theme="dark"] {
-  --w-bg: #0e141b;
-  --w-surface: #151e2a;
-  --w-surface-2: #1a2533;
-  --w-surface-3: #1f2934;
-  --w-topbar: #0a1017;
+  --w-bg: #0f1115;
+  --w-surface: #171a20;
+  --w-surface-2: #1e222a;
+  --w-surface-3: #292e38;
+  --w-topbar: #0f1115;
 
-  --w-ink: 224 232 241;
-  --w-text: #e8edf3;
-  --w-text-2: #b1bdca;
-  --w-text-3: #9baabd;
-  --w-border: #2e3c4d;
-  --w-border-strong: #374555;
+  --w-ink: 236 240 246;
+  --w-text: #f2f4f7;
+  --w-text-2: #c2c9d3;
+  --w-text-3: #9ba5b3;
+  --w-border: #282d37;
+  --w-border-strong: #434b59;
 
-  --w-strong-bg: #e8edf3;
-  --w-strong-fg: #0e141b;
+  --w-strong-bg: #f2f4f7;
+  --w-strong-fg: #0f1115;
 
-  --w-brand: #4b91e2;
-  --w-brand-strong: #377dd1;
-  --w-brand-rgb: 75 145 226;
-  --w-brand-text: #9fc6f2;
+  --w-brand: #5f8fff;
+  --w-brand-strong: #3f74ff;
+  --w-brand-rgb: 95 143 255;
+  --w-brand-text: #a6c1ff;
   --w-on-brand: #ffffff;
-  --w-aqua: #7ab0ea;
-  --w-aqua-rgb: 122 176 234;
+  --w-aqua: #8fb0ff;
+  --w-aqua-rgb: 143 176 255;
 
-  --w-danger: #ff6b76;
-  --w-danger-rgb: 255 107 118;
-  --w-danger-text: #ffa1a8;
-  --w-success: #45c985;
-  --w-success-rgb: 69 201 133;
-  --w-success-text: #8fe2b6;
-  --w-warning: #f0b44c;
-  --w-warning-rgb: 240 180 76;
-  --w-warning-text: #f7d08a;
-  --w-info: #6aa8f0;
-  --w-info-rgb: 106 168 240;
-  --w-info-text: #a9cdf5;
-  --w-status-idle: #8094a8;
-  --w-status-idle-rgb: 128 148 168;
-  --w-purple: #b5a4f5;
+  --w-danger: #ff4d61;
+  --w-danger-rgb: 255 77 97;
+  --w-danger-text: #ff98a3;
+  --w-success: #1fd67a;
+  --w-success-rgb: 31 214 122;
+  --w-success-text: #74eaad;
+  --w-warning: #ffb224;
+  --w-warning-rgb: 255 178 36;
+  --w-warning-text: #ffd07a;
+  --w-info: #5f8fff;
+  --w-info-rgb: 95 143 255;
+  --w-info-text: #a6c1ff;
+  --w-status-idle: #8b96a5;
+  --w-status-idle-rgb: 139 150 165;
+  --w-purple: #b18cff;
 
-  --w-chart-a: #4fa0bd;
-  --w-chart-a-rgb: 79 160 189;
-  --w-chart-b: #e3b95a;
-  --w-chart-c: #eaa077;
-  --w-chart-c-rgb: 234 160 119;
-  --w-chart-grid: #24303c;
+  --w-chart-a: #2cc3ef;
+  --w-chart-a-rgb: 44 195 239;
+  --w-chart-b: #ffc53d;
+  --w-chart-c: #ff8a5e;
+  --w-chart-c-rgb: 255 138 94;
+  --w-chart-grid: #282d37;
 
-  --w-ring: #6aa8f0;
+  --w-ring: #5f8fff;
   --w-shade: 0 4 10;
   --w-shade-k: 1;
-  --w-scroll-thumb: #3a4858;
-  --w-scroll-track: #131a22;
+  --w-scroll-thumb: #434b59;
+  --w-scroll-track: #171a20;
 
   --w-shadow-xs: none;
-  --w-shadow-sm: 0 1px 0 rgb(255 255 255 / 0.03);
+  --w-shadow-sm: none;
   --w-shadow-md: 0 14px 32px -12px rgb(0 0 0 / 0.6);
   --w-shadow-lg: 0 34px 80px -24px rgb(0 0 0 / 0.75);
 
-  --w-head: #1b2735;
-  --w-action: #265fa9;
-  --w-action-hover: #2a68b9;
-  --w-button: var(--w-surface-2);
-  --w-button-hover: var(--w-surface-3);
-  --w-button-edge: #38485b;
-  --w-button-edge-hover: #536b88;
-  --w-field: #111923;
-  --w-field-edge: #405168;
-  --w-pressed: #213653;
-  --w-pressed-edge: #6eabec;
+  --w-head: #171a20;
+  --w-action: #2563ff;
+  --w-action-hover: #3f74ff;
+  --w-button: var(--w-surface-3);
+  --w-button-hover: #353c48;
+  --w-button-edge: transparent;
+  --w-button-edge-hover: transparent;
+  --w-field: #0f1115;
+  --w-field-edge: #515b6b;
+  --w-pressed: #1c2c57;
+  --w-pressed-edge: transparent;
+  --w-solid-success: #1fd67a; --w-solid-success-on: #04240f;
+  --w-solid-warning: #ffb224; --w-solid-warning-on: #2b1a00;
+  --w-solid-danger: #d30f28; --w-solid-danger-on: #ffffff;
+  --w-num-success: #1fd67a; --w-num-warning: #ffb224; --w-num-danger: #ff6b7b;
 }
 
 /* Quem ainda não escolheu segue o sistema (o portal grava a escolha ao clicar). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --w-bg: #0e141b; --w-surface: #151e2a; --w-surface-2: #1a2533; --w-surface-3: #1f2934; --w-topbar: #0a1017;
-    --w-ink: 224 232 241; --w-text: #e8edf3; --w-text-2: #b1bdca; --w-text-3: #9baabd; --w-border: #2e3c4d; --w-border-strong: #374555;
-    --w-strong-bg: #e8edf3; --w-strong-fg: #0e141b;
-    --w-brand: #4b91e2; --w-brand-strong: #377dd1; --w-brand-rgb: 75 145 226; --w-brand-text: #9fc6f2; --w-on-brand: #ffffff; --w-aqua: #7ab0ea; --w-aqua-rgb: 122 176 234;
-    --w-danger: #ff6b76; --w-danger-rgb: 255 107 118; --w-danger-text: #ffa1a8;
-    --w-success: #45c985; --w-success-rgb: 69 201 133; --w-success-text: #8fe2b6;
-    --w-warning: #f0b44c; --w-warning-rgb: 240 180 76; --w-warning-text: #f7d08a;
-    --w-info: #6aa8f0; --w-info-rgb: 106 168 240; --w-info-text: #a9cdf5;
-    --w-status-idle: #8094a8; --w-status-idle-rgb: 128 148 168; --w-purple: #b5a4f5;
-    --w-chart-a: #4fa0bd; --w-chart-a-rgb: 79 160 189; --w-chart-b: #e3b95a; --w-chart-c: #eaa077; --w-chart-c-rgb: 234 160 119; --w-chart-grid: #24303c;
-    --w-ring: #6aa8f0; --w-shade: 0 4 10; --w-shade-k: 1; --w-scroll-thumb: #3a4858; --w-scroll-track: #131a22;
-    --w-shadow-xs: none; --w-shadow-sm: 0 1px 0 rgb(255 255 255 / 0.03); --w-shadow-md: 0 14px 32px -12px rgb(0 0 0 / 0.6); --w-shadow-lg: 0 34px 80px -24px rgb(0 0 0 / 0.75);
-    --w-head: #1b2735;
-    --w-action: #265fa9;
-    --w-action-hover: #2a68b9;
-    --w-button: var(--w-surface-2);
-    --w-button-hover: var(--w-surface-3);
-    --w-button-edge: #38485b;
-    --w-button-edge-hover: #536b88;
-    --w-field: #111923;
-    --w-field-edge: #405168;
-    --w-pressed: #213653;
-    --w-pressed-edge: #6eabec;
+    --w-bg: #0f1115; --w-surface: #171a20; --w-surface-2: #1e222a; --w-surface-3: #292e38; --w-topbar: #0f1115;
+    --w-ink: 236 240 246; --w-text: #f2f4f7; --w-text-2: #c2c9d3; --w-text-3: #9ba5b3; --w-border: #282d37; --w-border-strong: #434b59;
+    --w-strong-bg: #f2f4f7; --w-strong-fg: #0f1115;
+    --w-brand: #5f8fff; --w-brand-strong: #3f74ff; --w-brand-rgb: 95 143 255; --w-brand-text: #a6c1ff; --w-on-brand: #ffffff; --w-aqua: #8fb0ff; --w-aqua-rgb: 143 176 255;
+    --w-danger: #ff4d61; --w-danger-rgb: 255 77 97; --w-danger-text: #ff98a3;
+    --w-success: #1fd67a; --w-success-rgb: 31 214 122; --w-success-text: #74eaad;
+    --w-warning: #ffb224; --w-warning-rgb: 255 178 36; --w-warning-text: #ffd07a;
+    --w-info: #5f8fff; --w-info-rgb: 95 143 255; --w-info-text: #a6c1ff;
+    --w-status-idle: #8b96a5; --w-status-idle-rgb: 139 150 165; --w-purple: #b18cff;
+    --w-chart-a: #2cc3ef; --w-chart-a-rgb: 44 195 239; --w-chart-b: #ffc53d; --w-chart-c: #ff8a5e; --w-chart-c-rgb: 255 138 94; --w-chart-grid: #282d37;
+    --w-ring: #5f8fff; --w-shade: 0 4 10; --w-shade-k: 1; --w-scroll-thumb: #434b59; --w-scroll-track: #171a20;
+    --w-shadow-xs: none; --w-shadow-sm: none; --w-shadow-md: 0 14px 32px -12px rgb(0 0 0 / 0.6); --w-shadow-lg: 0 34px 80px -24px rgb(0 0 0 / 0.75);
+    --w-head: #171a20;
+    --w-action: #2563ff;
+    --w-action-hover: #3f74ff;
+    --w-button: var(--w-surface-3);
+    --w-button-hover: #353c48;
+    --w-button-edge: transparent;
+    --w-button-edge-hover: transparent;
+    --w-field: #0f1115;
+    --w-field-edge: #515b6b;
+    --w-pressed: #1c2c57;
+    --w-pressed-edge: transparent;
+    --w-solid-success: #1fd67a; --w-solid-success-on: #04240f;
+    --w-solid-warning: #ffb224; --w-solid-warning-on: #2b1a00;
+    --w-solid-danger: #d30f28; --w-solid-danger-on: #ffffff;
+    --w-num-success: #1fd67a; --w-num-warning: #ffb224; --w-num-danger: #ff6b7b;
   }
 }
 

@@ -35,3 +35,12 @@
 .stock-updater-open{white-space:nowrap}
 @media(max-width:870px){.sap-updater-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.sap-updater-status:last-child{grid-column:1/-1}}
 @media(max-width:620px){.sap-updater-summary,.sap-updater-grid{grid-template-columns:minmax(0,1fr)}.sap-updater-other,.sap-updater-progress{align-items:flex-start;flex-wrap:wrap}.sap-updater-other>div{flex-basis:100%}.sap-updater-panel{padding:15px}.sap-updater-toolbar .view-tabs{width:100%}}
+
+/* E-mail de faltas */
+.shortage-email h2{display:flex;align-items:center;gap:9px}
+.shortage-email-on{padding:2px 9px;border-radius:99px;font-size:11.5px;font-weight:700;color:var(--w-success-text);background:rgb(var(--w-success-rgb) / .14)}
+.shortage-email-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 4px}
+.shortage-email-fields label{font-size:12px;font-weight:600;color:var(--w-text-2)}
+.shortage-email-fields input{display:block;width:100%;height:38px;margin-top:5px;padding:0 11px;font-size:13px}
+.shortage-email-preview iframe{display:block;width:100%;height:min(70vh,640px);margin-top:8px;border:1px solid var(--w-border);border-radius:10px;background:#fff}
+@media(max-width:620px){.shortage-email-fields{grid-template-columns:minmax(0,1fr)}}

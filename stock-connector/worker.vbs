@@ -141,6 +141,9 @@ Sub RunJob
         CheckCancel
         Set session = ConnectSAP()
         RunMigo session, action
+    ElseIf action = "email" Then
+        CheckCancel
+        SendOutlook
     ElseIf action = "excel" Then
         ImportExcel
     ElseIf action = "saved-report" Then
@@ -1708,6 +1711,92 @@ Sub ImportExcel
     fs.MoveFile outputPath & ".partial", outputPath
 End Sub
 
+' ============================================================================
+' E-MAIL DE FALTAS: sai pelo Outlook clássico deste usuário, com a conta dele.
+' Destinatários, assunto e corpo vêm prontos do site. self=1 manda só para o
+' próprio usuário (teste). Precisa do Outlook clássico; o "novo Outlook" não
+' aceita automação.
+' ============================================================================
+Sub SendOutlook
+    Dim app, names, mail, f, html, wasOpen, address, missing, i, subject
+    errorCode = "OUTLOOK"
+    workerStage = "Abrir o Outlook"
+    Set f = fs.OpenTextFile(Param("bodyFile", ""), 1, False, -1)
+    html = f.ReadAll
+    f.Close
+    subject = Param("subject", "")
+    Set app = Nothing
+    wasOpen = True
+    On Error Resume Next
+    Set app = GetObject(, "Outlook.Application")
+    Err.Clear
+    If app Is Nothing Then wasOpen = False: Set app = CreateObject("Outlook.Application")
+    Err.Clear
+    On Error GoTo 0
+    If app Is Nothing Then Err.Raise vbObjectError + 150, "T800", "Não consegui abrir o Outlook. É preciso o Outlook clássico instalado e com a sua conta; o novo Outlook não aceita envio automático."
+    Set names = app.GetNamespace("MAPI")
+    If Not wasOpen Then names.Logon "", "", False, False
+    workerStage = "Montar o e-mail"
+    Set mail = app.CreateItem(0)
+    mail.Subject = subject
+    mail.HTMLBody = html
+    If Param("self", "0") = "1" Then
+        OutlookRecipient mail, CStr(names.CurrentUser.Address), 1
+    Else
+        For Each address In Split(Param("to", ""), ";")
+            If Trim(address) <> "" Then OutlookRecipient mail, Trim(address), 1
+        Next
+        For Each address In Split(Param("cc", ""), ";")
+            If Trim(address) <> "" Then OutlookRecipient mail, Trim(address), 2
+        Next
+    End If
+    If mail.Recipients.Count = 0 Then Err.Raise vbObjectError + 151, "T800", "O e-mail está sem destinatário."
+    If Not mail.Recipients.ResolveAll Then
+        missing = ""
+        For i = 1 To mail.Recipients.Count
+            If Not mail.Recipients.Item(i).Resolved Then missing = missing & " " & mail.Recipients.Item(i).Name
+        Next
+        Err.Raise vbObjectError + 152, "T800", "O Outlook não reconheceu:" & missing
+    End If
+    CheckCancel
+    workerStage = "Enviar o e-mail"
+    Status "Enviando o e-mail de faltas pelo Outlook", 0, 0
+    missing = ""
+    On Error Resume Next
+    mail.Send
+    If Err.Number <> 0 Then missing = Err.Description & " (" & Err.Number & ")"
+    Err.Clear
+    On Error GoTo 0
+    If missing <> "" Then Err.Raise vbObjectError + 153, "T800", "O Outlook não deixou enviar: " & missing & ". Se ele abriu uma janela pedindo permissão, clique em Permitir e tente de novo."
+    Set mail = Nothing
+    ' Já foi entregue ao Outlook. Daqui em diante nada pode virar erro, para o site não mandar de novo.
+    SaveText outputPath, "{""ok"":true,""format"":""email"",""note"":" & Q(OutboxNote(names, subject)) & "}"
+End Sub
+Sub OutlookRecipient(mail, address, kind)
+    Dim recipient
+    Set recipient = mail.Recipients.Add(address)
+    recipient.Type = kind
+End Sub
+' Vazio quando saiu da Caixa de saída em até 90 segundos.
+Function OutboxNote(names, subject)
+    Dim i, k, waiting, items
+    OutboxNote = ""
+    On Error Resume Next
+    names.SendAndReceive False
+    Err.Clear
+    For i = 1 To 45
+        waiting = False
+        Set items = Nothing
+        Set items = names.GetDefaultFolder(4).Items
+        For k = 1 To items.Count
+            If CStr(items.Item(k).Subject) = subject Then waiting = True
+        Next
+        If Err.Number <> 0 Then Err.Clear: Exit Function
+        If Not waiting Then Exit Function
+        WScript.Sleep 2000
+    Next
+    OutboxNote = "Ele ainda está na Caixa de saída; o Outlook envia quando conectar."
+End Function
 ' ============================================================================
 ' MIGO · CONSUMO (saída 261 para ordem)
 ' Um roteiro só para os dois modos: abre a MIGO uma vez, digita a OP, preenche

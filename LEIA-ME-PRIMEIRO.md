@@ -10,6 +10,22 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-200 — E-mail automático de faltas e visual novo
+
+**E-mail de faltas (Atualizar saldos → E-mail de faltas, só ADM)**
+- No fim da rodada MIGO → MB51 → depósitos, o site compara o que a MIGO deixou em falta com o BOM × OP (BOM − MB51) e com os saldos, e o conector envia o resultado pelo **Outlook clássico** do computador, com a conta de quem está logado. Nenhum serviço externo.
+- O e-mail traz: o que falta por material, quanto transferir do 2000 (cada unidade sugerida uma vez só), diferenças entre BOM × OP e MIGO, OPs conferidas com o documento e OPs que precisam de conferência.
+- Sai só em rodada completa com registro. Simulação e "Registrar esta OP" não enviam. Se nada foi registrado e a falta não mudou, não envia outro.
+- Se a MB51 ou um depósito falhar, o e-mail ainda sai e diz o que ficou desatualizado. Cancelar limpa a fila inteira.
+- Os destinatários são cadastrados na tela. Endereço fora de byd.com pede confirmação. "Enviar teste para mim" manda só para o próprio usuário do Outlook.
+- Código: `lib/shortage-email.ts` (conteúdo), `worker/shortage-email.ts` (dados), fila em `worker/stock-updater.ts` (tipo EMAIL), `SendOutlook` em `stock-connector/worker.vbs`.
+
+**Visual**
+- `app/visual.css`, carregado por último, com as cores em `app/theme.css`: fundo neutro, sem degradê, brilho ou moldura dupla. Cor forte só para agir (azul) e para situação (verde, âmbar, vermelho).
+- Topo claro no tema claro; PT/EN e sol/lua voltam a ser legíveis. A tela de login segue o mesmo desenho.
+
+---
+
 # MB51-199 — MIGO: verde consome, vermelho só desmarca
 
 - Depois do **Verificar**, o robô lê o farol da coluna **Status** linha por linha, rolando a lista inteira. Linha **vermelha** (ou amarela) é desmarcada e fica em falta; linha **verde** é registrada.
