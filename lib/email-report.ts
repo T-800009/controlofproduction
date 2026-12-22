@@ -21,6 +21,8 @@ export type ReportBlock =
   | { type: "section"; title: string; note?: string }
   | { type: "table"; columns: ReportColumn[]; rows: ReportCell[][]; more?: string }
   | { type: "progress"; rows: { label: string; percent: number | null; value: string; color: string }[] }
+  /** Grade de quadrinhos coloridos (uma OP cada): gráfico que o Outlook mostra sem imagem. */
+  | { type: "tiles"; items: { label: string; mark: string; tone: Tone }[]; perRow?: number }
   | { type: "image"; src: string; alt: string; width: number; height: number }
   | { type: "button"; text: string; href: string; note?: string }
   | { type: "closing"; words?: string; sender: string }
@@ -149,6 +151,31 @@ function progress(block: Extract<ReportBlock, { type: "progress" }>) {
   return row(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px">${rows}</table>`);
 }
 
+/** Cor cheia dos quadrinhos: a mesma leitura do site (verde concluída, âmbar em espera). */
+const TILE: Record<Tone, { bg: string; ink: string }> = {
+  green: { bg: "#00854a", ink: "#ffffff" },
+  amber: { bg: "#ffb224", ink: "#2b1a00" },
+  red: { bg: "#d30f28", ink: "#ffffff" },
+  blue: { bg: "#1457ff", ink: "#ffffff" },
+  gray: { bg: "#e4e8ee", ink: "#3b4450" },
+};
+function tiles(block: Extract<ReportBlock, { type: "tiles" }>) {
+  if (!block.items.length) return "";
+  const perRow = block.perRow || 10,
+    width = Math.floor(REPORT_WIDTH / perRow) - 5;
+  const lines: string[] = [];
+  for (let i = 0; i < block.items.length; i += perRow) {
+    const cells = block.items.slice(i, i + perRow).map((item) => {
+      const t = TILE[item.tone];
+      return `<td width="${width}" align="center" bgcolor="${t.bg}" style="width:${width}px;background:${t.bg};border-radius:8px;padding:8px 2px;color:${t.ink};text-align:center"><b style="font-size:13px;line-height:17px">${esc(item.label)}</b><br><span style="font-size:10.5px;line-height:14px">${esc(item.mark)}</span></td>`;
+    });
+    // Completa a última linha para os quadrinhos não esticarem.
+    while (cells.length < perRow && block.items.length > perRow) cells.push(`<td width="${width}" style="width:${width}px;font-size:0">&nbsp;</td>`);
+    lines.push(`<tr>${cells.join("")}</tr>`);
+  }
+  return row(`<table role="presentation" cellpadding="0" cellspacing="5" style="border-collapse:separate;margin:0 0 14px -5px">${lines.join("")}</table>`);
+}
+
 export function renderReport(blocks: ReportBlock[]) {
   const out: string[] = [];
   for (const block of blocks) {
@@ -165,6 +192,7 @@ export function renderReport(blocks: ReportBlock[]) {
       );
     else if (block.type === "table") out.push(table(block));
     else if (block.type === "progress") out.push(progress(block));
+    else if (block.type === "tiles") out.push(tiles(block));
     else if (block.type === "image")
       // width/height fixos: o Outlook respeita os atributos (o PNG tem o dobro, para ficar nítido).
       out.push(row(`<img src="${esc(block.src)}" width="${block.width}" height="${block.height}" alt="${esc(block.alt)}" style="display:block;width:${block.width}px;max-width:100%;height:auto;border:1px solid ${LINE};border-radius:10px">`, `0 ${PAD}px 16px`));

@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {requestJson} from '@/lib/api';
+import LineFollow from './line-follow';
 import type {MigoOrder,MigoResult,UpdaterStatus} from '@/lib/stock-updater';
 
 const ENDPOINT='/api/stock-updater';
@@ -15,12 +16,12 @@ function lineLabel(state:string,posted:boolean){
 
 /** Consumo automático na MIGO: simular ou registrar as OPs "Aguardando Warehouse". */
 export default function MigoSimulation({status,busy,change,connected}:{status:UpdaterStatus|null;busy:boolean;change:(data:Record<string,unknown>)=>Promise<void>;connected:boolean}){
-  const [round,setRound]=useState<Round>(null),[orders,setOrders]=useState<MigoOrder[]>([]),[picked,setPicked]=useState(''),[error,setError]=useState('');
+  const [round,setRound]=useState<Round>(null),[orders,setOrders]=useState<MigoOrder[]>([]),[picked,setPicked]=useState(''),[error,setError]=useState(''),[reload,setReload]=useState(0);
   const lastJob=status?.reports?.MIGO?.updatedAt||'';
   useEffect(()=>{let alive=true;
     requestJson(ENDPOINT+'?report=MIGO').then((body:{simulation:Round;orders?:MigoOrder[]})=>{if(alive){setRound(body.simulation);setOrders(body.orders||[]);setError('');}},(e:Error)=>{if(alive)setError(e.message);});
     return ()=>{alive=false;};
-  },[lastJob]);
+  },[lastJob,reload]);
   const auto=status?.migo?.enabled?(status.migo.post?'post':'sim'):'off',ready=!!status?.migoReady,proven=!!status?.migoProvenAt,hold=status?.migoHold;
   const running=!!status?.job&&['queued','running','saving'].includes(status.job.status);
   const blocked=busy||!connected||!ready,op=orders.some(order=>order.op===picked)?picked:orders[0]?.op||'';
@@ -30,20 +31,21 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
     void change({action:'start',depot:'MIGO',post:true,op:chosen.op});
   }
   function postAll(){
-    if(!window.confirm(`Registrar no SAP o consumo (261) de ${orders.length} OPs em Aguardando Warehouse?\n\nIsso baixa o estoque de verdade.`))return;
+    if(!window.confirm(`Registrar no SAP o consumo (261) de ${orders.length} OPs?\n\nIsso baixa o estoque de verdade.`))return;
     void change({action:'start',depot:'MIGO',post:true});
   }
   function autoPost(){
-    if(auto!=='post'&&!window.confirm('Registrar sozinho no SAP a cada 1 hora todas as OPs em Aguardando Warehouse?\n\nIsso baixa o estoque sem ninguém confirmar cada OP.'))return;
+    if(auto!=='post'&&!window.confirm(`Registrar sozinho no SAP a cada 1 hora todas as OPs da fila${status?.line?.enabled?' (amarelas e as que estão na linha)':' (amarelas)'}?\n\nIsso baixa o estoque sem ninguém confirmar cada OP.`))return;
     void change({action:'migo-schedule',enabled:auto!=='post',post:true});
   }
   const count=(state:string)=>round?.results.reduce((sum,result)=>sum+result.lines.filter(line=>line.state===state).length,0)||0;
   const posted=round?.results.filter(result=>result.status==='posted').length||0;
   return <section className="sap-updater-panel sap-updater-setup migo-sim" aria-label="Consumo na MIGO">
     <h2>Consumo na MIGO</h2>
-    <p>O robô abre a <b>MIGO</b> uma vez (saída 261 para ordem) e passa por cada OP em <b>Aguardando Warehouse</b> no BOM × OP: <b>BC12 pelo 7000</b> e <b>BC10 pelo 7001</b>. Preenche o <b>Recebedor</b> com o número da OP, consome o que tem saldo, deixa em falta o que não tem e, no fim, grava as faltas no BOM × OP e só depois atualiza a MB51 e os depósitos.</p>
-    {hold&&<div className="notice danger" role="alert"><p><b>Registro sem confirmação em {when(hold.at)}.</b> {hold.message} Confira essa OP na MB51. Até você liberar, o robô não registra mais nada.</p>
-      <button type="button" disabled={busy||running} onClick={()=>void change({action:'migo-release'})}>Já conferi na MB51, liberar</button></div>}
+    <p>O robô abre a <b>MIGO</b> uma vez (saída 261 para ordem) e passa por cada OP em <b>Aguardando Warehouse</b> no BOM × OP: <b>BC12 pelo 7000</b> e <b>BC10 pelo 7001</b>. Preenche o <b>Recebedor</b> com o número da OP, consome o que está verde e desmarca o vermelho. No fim, a OP fica amarela no BOM × OP se faltou algo, ou verde se não faltou nada, e o robô atualiza a MB51 e os depósitos.</p>
+    {hold&&<div className="notice danger" role="alert"><p><b>Registro sem confirmação em {when(hold.at)}.</b> {hold.message} Confira essa OP no SAP. Até você liberar, o robô não registra mais nada.</p>
+      <button type="button" disabled={busy||running} onClick={()=>void change({action:'migo-release'})}>Já conferi no SAP, liberar</button></div>}
+    <LineFollow status={status} busy={busy} change={change} onChanged={()=>setReload(value=>value+1)}/>
     <div className="sap-updater-buttons">
       <button type="button" disabled={blocked||running||!orders.length} onClick={()=>void change({action:'start',depot:'MIGO'})}>Simular todas ({orders.length})</button>
       <button type="button" className="migo-post" disabled={blocked||running||!orders.length||!!hold} onClick={postAll}>Registrar todas ({orders.length})</button>
@@ -52,7 +54,7 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
     </div>
     <div className="sap-updater-buttons">
       <label>OP <select value={op} onChange={e=>setPicked(e.target.value)} disabled={!orders.length}>
-        {orders.length?orders.map(order=><option key={order.op} value={order.op}>{order.op} · {order.bom} · {order.depot}</option>):<option value="">Nenhuma OP aguardando</option>}
+        {orders.length?orders.map(order=><option key={order.op} value={order.op}>{order.op} · {order.bom} · {order.depot}{order.line?order.forecast?' · linha, prevista':' · linha':''}</option>):<option value="">Nenhuma OP aguardando</option>}
       </select></label>
       <button type="button" disabled={blocked||running||!op} onClick={()=>void change({action:'start',depot:'MIGO',op})}>Simular esta OP</button>
       <button type="button" className="migo-post" disabled={blocked||running||!op||!!hold} onClick={postOne}>Registrar esta OP</button>

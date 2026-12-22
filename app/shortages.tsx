@@ -248,6 +248,13 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   void refresh();
   return()=>{seq.current++;refreshing.current=false;};
  },[data.id,depot,sourceReady,syncing]);
+ // Depósitos novos do robô: relê os saldos sem ninguém clicar.
+ const stockSeen=useRef(opStatus.stockAt);
+ useEffect(()=>{
+  if(stockSeen.current===opStatus.stockAt)return;
+  const first=!stockSeen.current;stockSeen.current=opStatus.stockAt;
+  if(!first&&sourceReady&&!syncing)void refresh();
+ },[opStatus.stockAt,sourceReady,syncing]);
  useEffect(()=>{setOp('all');setPage(0)},[data.id]);
  useEffect(()=>setPage(0),[op,cls,search,view,stockFilter]);
 

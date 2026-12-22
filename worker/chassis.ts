@@ -5,7 +5,7 @@
 import type {PortalDatabase} from './database';
 import type {PortalRole} from './auth';
 import {sameOrigin} from './auth';
-import {CHASSIS_LIMITS,DATE,DATE_TIME,SAP_OP,type PackedChassis} from '../lib/chassis';
+import {CHASSIS_LIMITS,DATE,DATE_TIME,SAP_OP,unpack,withManualLinks,type ManualLink,type PackedChassis} from '../lib/chassis';
 import {missingTable,schemaGate} from './schema-gate';
 import {chunkItems,packChunks} from './chunks';
 
@@ -36,7 +36,6 @@ async function readBody(req:Request){
  return JSON.parse(chunks.join('')) as unknown;
 }
 type Stored={file_name:string;total:number;payload:string;imported_at:string};
-type ManualLink={vin:string;op:string;lot:string;model:string;line:string;reason:string;confirmed_at:string};
 async function readManualLinks(db:PortalDatabase){
  await manualSchema.read(db);
  return (await db.prepare('SELECT vin,op,lot,model,line,reason,confirmed_at FROM chassis_manual_links').all<ManualLink>().catch(error=>{if(missingTable(error,'chassis_manual_links'))return {results:[] as ManualLink[]};throw error;})).results;
@@ -47,6 +46,13 @@ async function readStoredRows(db:PortalDatabase){
  const rows:PackedChassis[]=row.payload.startsWith(PARTS)?(await db.prepare('SELECT payload FROM chassis_parts ORDER BY part').all<{payload:string}>()).results.flatMap(part=>chunkItems(part.payload)) as PackedChassis[]:JSON.parse(row.payload);
  if(rows.length!==Number(row.total))throw Error('Controle em atualização. Recarregue e tente novamente.');
  return {row,rows};
+}
+
+/** Controle com os vínculos manuais, para as contas feitas no servidor. */
+export async function readChassisControl(db:PortalDatabase){
+ await schema.read(db);
+ const stored=await readStoredRows(db);
+ return stored?{importedAt:stored.row.imported_at,fileName:stored.row.file_name,rows:withManualLinks(stored.rows.map(unpack),await readManualLinks(db))}:null;
 }
 
 /** GET: qualquer perfil lê (o e-mail do GRÁFICO usa). POST: só o ADM substitui o controle. */

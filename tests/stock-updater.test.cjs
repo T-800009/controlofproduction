@@ -6,7 +6,7 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
 const {build}=require(require.resolve('esbuild',{paths:[require.resolve('wrangler')]}));
 let stockUpdaterRoute,stockUpdaterAgentRoute,storage,handler,connectorZip,CONNECTOR_FILES,readAutomatic,readConsumptionMany,readPcpMigos,pcpOperation,scrapSchema,runScrapReminders,scrapReminderPreview;
 before(async()=>{
- await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts','lib/shortage-email.ts','lib/email-recipients.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
+ await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts','lib/shortage-email.ts','lib/email-recipients.ts','worker/chassis.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
  ({stockUpdaterRoute,stockUpdaterAgentRoute,activeMb51Orders,migoOrders,migoResults}=require(temp+'/worker/stock-updater.cjs'));storage=require(temp+'/worker/storage.cjs');handler=require(temp+'/worker/index.cjs').default;
  ({connectorZip}=require(temp+'/lib/connector-zip.cjs'));({CONNECTOR_FILES}=require(temp+'/worker/stock-connector-source.cjs'));({readAutomatic,readConsumptionMany,readPcpMigos}=require(temp+'/lib/automatic-client.cjs'));
  ({pcpOperation}=require(temp+'/lib/pcp-operations.cjs'));({scrapSchema}=require(temp+'/worker/scrap-forms.cjs'));
@@ -347,6 +347,7 @@ test('MIGO registrando: falta e OK vão para o BOM × OP antes da MB51, segue a 
  let state=await (await f.api(undefined)).json();
  assert.match(state.activity[0].message,/1 de 1 OPs registradas, 3 itens com falta\. BOM × OP atualizado: 3 em falta, 2 com OK/);
  assert.ok(state.migoProvenAt);
+ assert.equal((await storage.listOpStatuses(f.db,'consumo:bc12-reg')).statuses[ops[0]].status,'waiting','com falta continua amarela');
  const marks=await storage.listManualChecks(f.db,'consumo:bc12-reg');
  assert.ok(JSON.stringify(marks).includes(ops[0]+'|10000001-00|PCS'));
  assert.ok(JSON.stringify(marks).includes(ops[0]+'|10000004-00|PCS'),'o que a MIGO não pede mais ganha OK');
@@ -364,13 +365,14 @@ test('MIGO registrando: falta e OK vão para o BOM × OP antes da MB51, segue a 
  assert.equal(cut.migo.length,2);
  await f.native('complete',{id:cut.id,rows:[{op:ops[0],status:'empty',lines:[]}]},token);
  const cont=(await (await f.native('poll',{features},token)).json()).job;
+ assert.equal((await storage.listOpStatuses(f.db,'consumo:bc12-reg')).statuses[ops[0]].status,'complete','a MIGO não pede mais nada: verde');
  assert.equal(cont.depot,'MIGO');assert.equal(cont.post,true);assert.deepEqual(cont.migo.map(o=>o.op),[ops[1]]);
  await f.native('complete',{id:cont.id,rows:[{op:ops[1],status:'error',halted:true,message:'x',lines:[]}]},token);
  assert.equal((await (await f.native('poll',{features},token)).json()).job.depot,'7000');
  await f.api({action:'cancel'});
  assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,202);
  const second=(await (await f.native('poll',{features},token)).json()).job;
- await f.native('complete',{id:second.id,rows:[{op:ops[0],status:'empty',lines:[]},{op:ops[1],status:'posted',document:'',lines:[line(1,'10000001-00','ok',4)]}]},token);
+ await f.native('complete',{id:second.id,rows:[{op:ops[1],status:'posted',document:'',lines:[line(1,'10000001-00','ok',4)]}]},token);
  state=await (await f.api(undefined)).json();
  assert.match(state.migoHold.message,/19000009002/,'registro sem documento não conta como registrado');
  await f.api({action:'cancel'});
@@ -495,10 +497,133 @@ test('e-mail de faltas: o saldo do 2000 é sugerido uma vez só e o texto dos da
 
 test('conector: o e-mail não passa pelo login do SAP e só aceita destinatários válidos',()=>{
  const js=CONNECTOR_FILES['connector.js'],vbs=CONNECTOR_FILES['worker.vbs'];
- assert.match(js,/loginError=email\?"":autoLogin\(\)/);assert.match(js,/"email"\]/);
+ assert.match(js,/loginError=email\?"":autoLogin\(\)/);assert.match(js,/"email","co11n"\]/);
  const check=vm.runInNewContext('('+js.slice(js.indexOf('function checkEmail'),js.indexOf(' function jobLabel'))+')');
  const mail=over=>({subject:'a',html:'<p>',to:['a@byd.com'],cc:[],...over});
  assert.equal(check(mail({})),'');assert.equal(check(mail({self:true,to:[]})),'');
  for(const over of [{to:[]},{to:['a@byd.com;b@x.com']},{html:''},{subject:''},{self:true},{to:Array(21).fill('a@byd.com')}])assert.notEqual(check(mail(over)),'',JSON.stringify(over));
  assert.equal((vbs.match(/mail\.Send\b/g)||[]).length,1);
+});
+
+// Linha com quatro chassis: dois saíram, um entrou e um ainda não. OP explícita no controle (dados fictícios).
+const lineOps=['19000009001','19000009002','19000009003','19000009004'];
+async function lineFixture(f){
+ const row=(id,material)=>({id,material,description:'Peça '+id,unit:'PCS',classification:'C',required:4,consumption:Object.fromEntries(lineOps.map(op=>[op,0]))});
+ await storage.save(f.db,{id:'consumo:bc12-line',name:'BC12S01',revision:'1447',source:'Teste',ops:lineOps,version:'new',rows:[row('1','10000001-00'),row('2','10000002-00')]});
+ const packed=(seq,entry,exit,op)=>[seq,'TESTECHASSI'+seq,'BC12LE','DWB1447','1',entry,exit,op];
+ const env={DB:f.db,PORTAL_MODE:'open',ASSETS:{fetch:async()=>new Response('')}};
+ const {chassisRoute}=require(temp+'/worker/chassis.cjs');
+ const saved=await chassisRoute(f.req('/api/chassis',{fileName:'controle.xlsx',rows:[packed(1,'2026-12-14T08:00','2026-12-16',lineOps[0]),packed(2,'2026-12-15T08:00','2026-12-17',lineOps[1]),packed(3,'2026-12-16T08:00','',lineOps[2]),packed(4,'','',lineOps[3])]}),f.db,'admin');
+ assert.equal(saved.status,200,await saved.clone().text());
+ let reads=0;const coois=async()=>{reads++;return Response.json({valueRanges:[{values:[['Ordem','Texto breve material','Versão de produção'],...lineOps.map(op=>[op,'CHASSIS ELECTRIC BUS BC12S01','1447'])]}]},{headers:{'X-Source-Format':'sheets-api'}});};
+ const get=async query=>(await stockUpdaterRoute(f.req('/api/stock-updater?report='+query),f.db,admin,coois)).json();
+ const post=data=>stockUpdaterRoute(f.req('/api/stock-updater',data),f.db,admin,coois);
+ return {env,get,post,coois,reads:()=>reads};
+}
+test('seguir a linha: a MIGO pega as OPs até o último chassi, pinta amarelo ou verde e começa desligado',async t=>{
+ const f=await fixture(t),line=await lineFixture(f),features=['migo-sim','migo-post'];
+ const {token}=await f.pair(2),poll=async()=>(await (await stockUpdaterAgentRoute(f.req('/api/stock-updater/agent/poll',{features},{Authorization:'Bearer '+token}),f.db,line.coois)).json()).job;
+ await poll();
+ assert.equal((await line.post({action:'line',enabled:true})).status,409,'não liga antes de ler a linha');
+ assert.deepEqual((await line.get('MIGO')).orders,[],'desligado, só entra OP amarela');
+ const seen=await line.get('LINE&fresh=1');
+ assert.equal(seen.snapshot.boms[0].last.op,lineOps[2],'último chassi que entrou');
+ assert.deepEqual(seen.orders.map(order=>[order.op,order.depot]),[[lineOps[0],'7000'],[lineOps[1],'7000'],[lineOps[2],'7000']]);
+ assert.equal((await line.post({action:'start',depot:'MIGO',post:true})).status,409,'ler a linha não põe nada na fila');
+ assert.equal((await line.post({action:'line',enabled:true})).status,200);
+ await storage.updateOpStatus(f.db,'consumo:bc12-line',lineOps[0],'complete');
+ assert.deepEqual((await line.get('MIGO')).orders.map(order=>[order.op,order.line]),[[lineOps[1],true],[lineOps[2],true]],'concluída sai da fila');
+
+ assert.equal((await line.post({action:'start',depot:'MIGO',post:true})).status,202);
+ const job=await poll(),item=(n,material,state,consumed)=>({line:n,material,description:'X',proposed:4,consumed,unit:'PCS',state});
+ assert.deepEqual(job.migo,[{op:lineOps[1],depot:'7000'},{op:lineOps[2],depot:'7000'}]);
+ await f.native('complete',{id:job.id,rows:[{op:lineOps[1],status:'posted',document:'4900000001',lines:[item(1,'10000001-00','ok',4),item(2,'10000002-00','ok',4)]},{op:lineOps[2],status:'posted',document:'4900000002',lines:[item(1,'10000001-00','ok',4),item(2,'10000002-00','deficit',0)]}]},token);
+ const {statuses}=await storage.listOpStatuses(f.db,'consumo:bc12-line');
+ assert.equal(statuses[lineOps[1]].status,'complete','nada em falta: verde');
+ assert.equal(statuses[lineOps[2]].status,'waiting','faltou material: amarela');
+ assert.equal(statuses[lineOps[3]],undefined,'chassi que não entrou fica como está');
+ await line.post({action:'cancel'});
+ assert.deepEqual((await line.get('MIGO')).orders.map(order=>[order.op,!!order.line]),[[lineOps[2],false]],'volta pela marca amarela até completar');
+ assert.equal((await line.post({action:'line',enabled:false})).status,200);
+ assert.equal((await (await line.post({action:'cancel'})).json()).line.enabled,false);
+});
+
+test('CO11N: confere antes de registrar, uma vez por OP, só OP da BOM, e trava sem confirmação',async t=>{
+ const f=await fixture(t),line=await lineFixture(f),{token}=await f.pair(2);
+ const poll=async(features=['migo-sim','migo-post','co11n'])=>(await (await f.native('poll',{features},token)).json()).job;
+ const start=(op,post)=>line.post({action:'start',depot:'CO11N',op,post}),finish=(id,row)=>f.native('complete',{id,rows:[row]},token);
+ await poll(['migo-sim','migo-post']);
+ assert.equal((await start(lineOps[0],false)).status,409,'conector antigo');
+ await poll();
+ assert.equal((await start('19000007777',false)).status,400,'OP fora das BOMs');
+ assert.equal((await start(lineOps[0],true)).status,409,'registrar sem conferir');
+ await line.get('LINE&fresh=1');
+ assert.deepEqual((await line.get('CO11N')).orders.map(order=>order.op),[lineOps[1],lineOps[0]],'só chassi que saiu da linha');
+
+ assert.equal((await start(lineOps[0],false)).status,202);
+ const check=await poll();
+ assert.deepEqual([check.depot,check.post,check.co11n],['CO11N',false,{op:lineOps[0]}]);
+ assert.equal((await finish(check.id,{op:lineOps[1],status:'ready'})).status,400,'resultado de outra OP');
+ assert.equal((await finish(check.id,{op:lineOps[0],status:'ready',message:'Quantidade boa 1.',fields:[{name:'AFRUD-LMNGA',label:'Qtd.',value:'1'}]})).status,200);
+ assert.equal((await start(lineOps[1],true)).status,409,'a conferência vale só para a mesma OP');
+ assert.equal((await start(lineOps[0],true)).status,202);
+ const save=await poll();assert.equal(save.post,true);
+ await finish(save.id,{op:lineOps[0],status:'posted',message:'Confirmação gravada',fields:[]});
+ assert.equal((await start(lineOps[0],true)).status,409,'nunca aponta duas vezes');assert.equal((await start(lineOps[0],false)).status,409);
+ let state=await line.get('CO11N');
+ assert.deepEqual([state.log[0].status,state.orders.map(order=>order.op)],['posted',[lineOps[1]]]);
+
+ await start(lineOps[1],false);await finish((await poll()).id,{op:lineOps[1],status:'ready'});
+ await start(lineOps[1],true);await finish((await poll()).id,{op:lineOps[1],status:'uncertain',message:'Sem resposta'});
+ const status=await (await f.api()).json();
+ assert.match(status.migoHold.message,/CO11N da OP 19000009002/);assert.equal(status.job.status,'complete');
+ await start(lineOps[1],false);await finish((await poll()).id,{op:lineOps[1],status:'ready'});
+ assert.equal((await start(lineOps[1],true)).status,409,'travado até liberar');
+ await line.post({action:'migo-release'});
+ assert.equal((await start(lineOps[1],true)).status,202);
+ await f.native('fail',{id:(await poll()).id,error:'A janela foi fechada',started:true},token);
+ assert.ok((await (await f.api()).json()).migoHold,'queda no meio do apontamento também trava');
+});
+
+test('CO11N no conector: só grava em co11n-post, com OP na tela, quantidade 1 e a mensagem do SAP',()=>{
+ const js=CONNECTOR_FILES['connector.js'],vbs=CONNECTOR_FILES['worker.vbs'];
+ assert.match(js,/request\.post===true\?"co11n-post":"co11n-sim"/);assert.match(js,/if\(co11n&&\(!request\.co11n\|\|!\/\^\\d\{8,16\}\$\/\.test/);
+ const part=vbs.slice(vbs.indexOf('Sub RunCo11n'),vbs.indexOf('MIGO · CONSUMO'));
+ assert.equal((part.match(/button\.press/g)||[]).length,1);
+ const press=part.indexOf('button.press');
+ for(const guard of ['If shown <> op Then','If Not re.Test(shown) Then','If Not post Then Exit Sub','CheckCancel'])assert.ok(part.indexOf(guard)>0&&part.indexOf(guard)<press,guard);
+ assert.ok(!/AFRUD-LMNGA"\)\.Text = /.test(part)&&(part.match(/\.Text = /g)||[]).length===1,'só digita a OP');
+});
+
+test('e-mail de faltas: os gráficos vão no corpo, sem imagem nem anexo',()=>{
+ const {shortageEmail}=require(temp+'/lib/shortage-email.cjs');
+ const cls=(total,done)=>({total,done,pending:total-done,review:0,percent:null});
+ const progress={total:20,done:15,pending:5,review:0,classes:{A:cls(4,2),B:cls(6,5),C:cls(10,8)}};
+ const input={at:'2026-12-22T15:00:00.000Z',site:'https://portal.test',orders:[],open:{},results:[],pending:{},stock:{},stale:[],charts:[{name:'BC12S01 1447',complete:1,waiting:1,notStarted:2,ops:[{op:'19000009001',status:'complete'},{op:'19000009002',status:'waiting',progress}]}]};
+ const {html}=shortageEmail(input);
+ assert.match(html,/Status das OPs · BC12S01 1447/);assert.match(html,/1 concluída, 1 aguardando Warehouse, 2 não iniciadas/);
+ assert.match(html,/9002[\s\S]*75%/);assert.match(html,/A 50% · B 83,3% · C 80%/);
+ assert.ok(!/<img|cid:|<svg/i.test(html));
+});
+
+test('MB51 depois da MIGO: inclui as OPs lançadas fora da COOIS e guarda a leitura das que já foram concluídas',async t=>{
+ const f=await fixture(t),line=await lineFixture(f),{token}=await f.pair(2),poll=async()=>(await (await f.native('poll',{features:['migo-sim','migo-post']},token)).json()).job;
+ const id='consumo:bc12-line',move=(op,doc)=>['2026-12-22',doc,1,'BR02','7000',op,'10000001-00','Peça',-4,'PCS','261'];
+ const until=async depot=>{let job=await poll();while(job&&job.depot!==depot){await f.native('complete',{id:job.id,rows:matrix(job.depot)},token);job=await poll();}return job;};
+ await poll();await f.api({action:'coois',name:'COOIS antiga',orders:[lineOps[3]]});
+ await storage.updateOpStatus(f.db,id,lineOps[0],'waiting');
+ await line.post({action:'start',depot:'MIGO',post:true});
+ const migo=await until('MIGO');
+ await f.native('complete',{id:migo.id,rows:[{op:lineOps[0],status:'posted',document:'4900000001',lines:[{line:1,material:'10000001-00',description:'X',proposed:4,consumed:4,unit:'PCS',state:'ok'}]}]},token);
+ const first=await until('MB51');
+ assert.deepEqual([...first.orders].sort(),[lineOps[0],lineOps[3]]);
+ assert.equal((await f.native('complete',{id:first.id,rows:[mb51Head,move(lineOps[0],'4900000001')]},token)).status,200);
+ assert.equal(await until('nada'),null);
+ // Agora a OP 1 está concluída e fica fora da consulta seguinte.
+ await line.post({action:'start',depot:'MB51'});
+ const second=await until('MB51');assert.deepEqual(second.orders,[lineOps[3]]);
+ assert.equal((await f.native('complete',{id:second.id,rows:[mb51Head,move(lineOps[3],'4900000009')]},token)).status,200);
+ const saved=await storage.read(f.db,'sap:mb51');
+ assert.deepEqual([...saved.ops].sort(),[lineOps[0],lineOps[3]]);
+ assert.deepEqual(saved.rows.map(row=>row.Ordem).sort(),[lineOps[0],lineOps[3]],'o consumo da concluída não some do BOM × OP');
 });

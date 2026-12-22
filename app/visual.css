@@ -189,10 +189,11 @@
 .shell .sap-updater-scope, .shell .sap-updater-code { background: var(--w-surface-2); border-radius: 10px; }
 .shell .sap-updater-buttons label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--w-text-2); }
 .shell .sap-updater-buttons select { height: 34px; padding: 0 9px; font-size: 13px; max-width: 100%; }
-.shell .migo-sim .migo-post:not(:disabled) { background: var(--w-solid-danger); border-color: transparent; color: var(--w-solid-danger-on); }
-.shell .migo-sim .migo-post:hover:not(:disabled) { background: #b30c21; }
+.shell .migo-sim .migo-post:not(:disabled), .shell .co11n .migo-post:not(:disabled) { background: var(--w-solid-danger); border-color: transparent; color: var(--w-solid-danger-on); }
+.shell .migo-sim .migo-post:hover:not(:disabled), .shell .co11n .migo-post:hover:not(:disabled) { background: #b30c21; }
 .shell .migo-sim-op { border: 0; background: var(--w-surface-2); border-radius: 10px; }
 .shell .migo-sim-op.is-posted { background: rgb(var(--w-success-rgb) / .10); }
+.shell .migo-sim-op.is-review { background: rgb(var(--w-warning-rgb) / .12); }
 .shell .migo-sim-op.is-error, .shell .migo-sim-op.is-uncertain { border: 0; background: rgb(var(--w-danger-rgb) / .10); }
 
 /* ---------- Blocos internos das outras abas: um só jeito, sem moldura ---------- */

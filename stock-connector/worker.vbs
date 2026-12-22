@@ -141,6 +141,10 @@ Sub RunJob
         CheckCancel
         Set session = ConnectSAP()
         RunMigo session, action
+    ElseIf action = "co11n-sim" Or action = "co11n-post" Then
+        CheckCancel
+        Set session = ConnectSAP()
+        RunCo11n session, action = "co11n-post"
     ElseIf action = "email" Then
         CheckCancel
         SendOutlook
@@ -1797,6 +1801,146 @@ Function OutboxNote(names, subject)
     Next
     OutboxNote = "Ele ainda está na Caixa de saída; o Outlook envia quando conectar."
 End Function
+' ============================================================================
+' CO11N: apontamento do ônibus, uma OP por vez.
+'   co11n-sim : digita a OP, dá Enter, lê o que o SAP propôs e sai sem gravar.
+'   co11n-post: grava só se a OP continua na tela, a quantidade boa é 1 e o SAP
+'               não mostrou erro, aviso nem pergunta. Sem a mensagem de gravação,
+'               a OP fica "sem confirmação" e o site trava os próximos registros.
+' ============================================================================
+Sub RunCo11n(session, post)
+    Dim op, status, message, fields, number, description, code, sent
+    op = Param("op", "")
+    status = "error": message = "": fields = "": sent = False
+    errorCode = "WORKER_ERROR"
+    On Error Resume Next
+    ConfirmOrder session, op, post, status, message, fields, sent
+    number = Err.Number: description = Err.Description: code = errorCode
+    Err.Clear
+    On Error GoTo 0
+    If number <> 0 Then
+        message = description
+        If sent Then status = "uncertain": Journal op, "CO11N SEM CONFIRMACAO", description Else status = "error"
+        If code = "CANCELLED" And Not sent Then message = "Cancelado antes de gravar."
+    End If
+    ' Sai sem gravar. Se ficou sem confirmação, deixa a tela para você ver.
+    If status <> "uncertain" Then
+        On Error Resume Next
+        MigoLeave session
+        Err.Clear
+        On Error GoTo 0
+    End If
+    SaveText outputPath, "{""ok"":true,""format"":""co11n"",""ops"":[{""op"":" & Q(op) & ",""status"":" & Q(status) & ",""message"":" & Q(Left(message, 1200)) & ",""fields"":[" & fields & "]}]}"
+End Sub
+Sub ConfirmOrder(session, op, post, ByRef status, ByRef message, ByRef fields, ByRef sent)
+    Dim field, quantity, shown, button, bar, kind, i, re, count
+    workerStage = "Abrir a CO11N"
+    Transaction session, "CO11N"
+    Set field = Co11nField(session, "AFRUD-AUFNR")
+    count = 0
+    If field Is Nothing Then
+        Co11nFields SafeControl(session, "wnd[0]/usr"), 0, fields, count
+        status = "review": message = "A CO11N não mostrou o campo Ordem. " & MigoBar(session)
+        Exit Sub
+    End If
+    workerStage = "Digitar a OP"
+    field.Text = op
+    session.findById("wnd[0]").sendVKey 0
+    WScript.Sleep 500
+    WaitReady session
+    status = "review"
+    If Not SafeControl(session, "wnd[1]") Is Nothing Then
+        message = "O SAP abriu uma janela depois da OP: " & Left(PopupText(session), 500)
+        On Error Resume Next
+        session.findById("wnd[1]").sendVKey 12
+        Err.Clear
+        On Error GoTo 0
+        Exit Sub
+    End If
+    bar = MigoBar(session): kind = MigoBarType(session)
+    Co11nFields SafeControl(session, "wnd[0]/usr"), 0, fields, count
+    If kind <> "" And kind <> "S" And kind <> "I" Then message = "O SAP avisou: " & bar: Exit Sub
+    Set field = Co11nField(session, "AFRUD-AUFNR")
+    shown = ""
+    If Not field Is Nothing Then shown = Trim(CStr(field.Text))
+    Do While Left(shown, 1) = "0": shown = Mid(shown, 2): Loop
+    If shown <> op Then message = "A tela não ficou com a OP " & op & ". " & bar: Exit Sub
+    Set re = New RegExp
+    re.IgnoreCase = True
+    re.Pattern = "j[aá] (foi )?(confirmad|apontad)|confirma[cç][aã]o final|already confirmed|finally confirmed"
+    If re.Test(bar) Then message = "O SAP diz que esta OP já tem apontamento: " & bar: Exit Sub
+    Set quantity = Co11nField(session, "AFRUD-LMNGA")
+    shown = ""
+    If Not quantity Is Nothing Then shown = Trim(CStr(quantity.Text))
+    re.Pattern = "^1([.,]0{1,2})?$"
+    If Not re.Test(shown) Then
+        If shown = "" Then message = "O SAP não propôs a quantidade boa; nada foi gravado. " & bar Else message = "A quantidade boa na tela é " & shown & ", e não 1; nada foi gravado. " & bar
+        Exit Sub
+    End If
+    status = "ready"
+    message = "Quantidade boa 1. " & bar
+    If Not post Then Exit Sub
+    workerStage = "Gravar o apontamento"
+    status = "review"
+    Set button = MigoButton(session, Array("gravar", "salvar", "registrar", "save", "post"))
+    If button Is Nothing Then message = "Não encontrei o botão de gravar da CO11N; nada foi gravado. " & MigoBar(session): Exit Sub
+    CheckCancel
+    Journal op, "CO11N GRAVANDO", "quantidade 1"
+    sent = True
+    button.press
+    For i = 1 To 600
+        WScript.Sleep 200
+        If Not session.Busy Then Exit For
+    Next
+    bar = MigoBar(session): kind = MigoBarType(session)
+    If session.Busy Then
+        status = "uncertain": message = "O SAP ficou ocupado por mais de 2 minutos depois de gravar."
+    ElseIf Not SafeControl(session, "wnd[1]") Is Nothing Then
+        status = "uncertain": message = "O SAP abriu uma janela depois de gravar: " & Left(PopupText(session), 500)
+    ElseIf kind = "E" Or kind = "A" Then
+        ' Erro na barra com a tela aberta: o SAP recusou e não gravou.
+        status = "review": message = "O SAP não gravou: " & bar
+    Else
+        re.Pattern = "confirma|gravad|salv|saved"
+        If kind = "S" And re.Test(bar) Then status = "posted": message = bar Else status = "uncertain": message = "Cliquei em gravar, mas o SAP não confirmou. " & bar
+    End If
+    If status = "posted" Then Journal op, "CO11N GRAVADO", bar Else Journal op, "CO11N " & UCase(status), message
+End Sub
+Function Co11nField(session, name)
+    Set Co11nField = MigoNamed(session, name, Array("GuiCTextField", "GuiTextField"))
+End Function
+' Tudo o que a tela mostra preenchido, para conferir no site antes de registrar.
+Sub Co11nFields(control, depth, ByRef list, ByRef count)
+    Dim i, kind, value, name, caption, isContainer
+    If control Is Nothing Then Exit Sub
+    If depth > 10 Or count >= 80 Then Exit Sub
+    On Error Resume Next
+    kind = "": name = "": value = "": caption = ""
+    kind = CStr(control.Type)
+    name = CStr(control.Name)
+    If kind = "GuiTextField" Or kind = "GuiCTextField" Or kind = "GuiComboBox" Then
+        value = Trim(CStr(control.Text))
+    ElseIf kind = "GuiCheckBox" Or kind = "GuiRadioButton" Then
+        If control.Selected Then value = "marcado"
+    End If
+    If value <> "" Then
+        caption = Trim(CStr(control.LeftLabel.Text))
+        If caption = "" Then caption = Trim(CStr(control.Tooltip))
+        If caption = "" And (kind = "GuiCheckBox" Or kind = "GuiRadioButton") Then caption = Trim(CStr(control.Text))
+        If count > 0 Then list = list & ","
+        list = list & "{""name"":" & Q(name) & ",""label"":" & Q(caption) & ",""value"":" & Q(value) & "}"
+        count = count + 1
+    End If
+    Err.Clear
+    isContainer = False
+    isContainer = control.ContainerType
+    If isContainer Then
+        For i = 0 To control.Children.Count - 1
+            Co11nFields control.Children.ElementAt(CLng(i)), depth + 1, list, count
+        Next
+    End If
+    Err.Clear
+End Sub
 ' ============================================================================
 ' MIGO · CONSUMO (saída 261 para ordem)
 ' Um roteiro só para os dois modos: abre a MIGO uma vez, digita a OP, preenche

@@ -227,7 +227,7 @@
 .migo-sim-op tr.is-deficit td,.migo-sim-op tr.is-error td{color:var(--w-danger-text)}
 .migo-sim-op tr.is-ok td:last-child{color:var(--w-success-text)}
 .migo-sim-message{font-size:.75rem;color:var(--w-text-2);white-space:pre-wrap;word-break:break-word}
-:root{--wbyd-css-build:"200"}
+:root{--wbyd-css-build:"202"}
 .migo-sim .migo-post:not(:disabled){background:#b42318;border-color:#b42318;color:#fff}
 .migo-sim-op.is-posted{border-color:rgb(48 164 108 / .7)}
 .migo-sim-op.is-uncertain{border:2px solid #e5484d}

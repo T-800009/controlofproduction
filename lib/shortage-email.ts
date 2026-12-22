@@ -5,10 +5,12 @@
  */
 import {renderReport,type ReportBlock,type ReportCell,type Tone} from './email-report.ts';
 import {opItemMaterialKey} from './op-items.ts';
+import {progressLabel,type OpProgress} from './op-progress.ts';
 import type {MigoOpenOrder,MigoOrder,MigoResult} from './stock-updater.ts';
 
 /** Falta de um material numa OP pelo BOM × OP. pending null = o site não consegue afirmar. */
 export type BomPending={material:string;description:string;unit:string;pending:number|null};
+export type BomChart={name:string;complete:number;waiting:number;notStarted:number;ops:{op:string;status:'complete'|'waiting';progress?:OpProgress}[]};
 export type ShortageInput={
   at:string;
   site:string;
@@ -19,6 +21,8 @@ export type ShortageInput={
   pending:Record<string,Record<string,BomPending>>;
   /** Saldo livre por depósito e material; depósito ausente = sem leitura. */
   stock:Record<string,Record<string,number>>;
+  /** Gráficos: situação de cada OP marcada e consumo por classe das que estão em espera. */
+  charts?:BomChart[];
   /** Relatórios que falharam nesta rodada. */
   stale:string[];
 };
@@ -86,6 +90,28 @@ const TONE:Record<ShortageAction,Tone>={none:'red',transfer:'amber',review:'gray
 const plural=(n:number,one:string,many:string)=>`${n} ${n===1?one:many}`;
 const MAX_ITEMS=80,MAX_DIVERGENCES=40;
 
+const MAX_TILES=60,MAX_BARS=20;
+/** Os gráficos da aba GRÁFICO, desenhados com células: chegam no Outlook sem anexo e sem imagem bloqueada. */
+function chartBlocks(charts:BomChart[]):ReportBlock[]{
+  const blocks:ReportBlock[]=[];
+  for(const chart of charts){
+    const shown=chart.ops.slice(-MAX_TILES),hidden=chart.ops.length-shown.length;
+    blocks.push(
+      {type:'section',title:`Status das OPs · ${chart.name}`,note:[plural(chart.complete,'concluída','concluídas'),`${chart.waiting} aguardando Warehouse`,plural(chart.notStarted,'não iniciada','não iniciadas')].join(', ')+(hidden>0?`. Aqui, as ${shown.length} OPs mais recentes.`:'.')},
+      {type:'tiles',items:shown.map(entry=>({label:entry.op.slice(-4),mark:entry.status==='complete'?'✓ 100%':entry.progress?.total?progressLabel(totalOf(entry.progress)):'Espera',tone:entry.status==='complete'?'green' as Tone:'amber' as Tone}))});
+    const bars=chart.ops.filter(entry=>entry.status==='waiting'&&entry.progress?.total).slice(0,MAX_BARS);
+    if(bars.length)blocks.push(
+      {type:'section',title:`Materiais atendidos por OP · ${chart.name}`,note:'BOM × MB51 e itens com OK, nas OPs aguardando Warehouse.'},
+      {type:'progress',rows:bars.map(({op,progress})=>{
+        const total=totalOf(progress!),percent=total.total?total.done/total.total*100:null;
+        return {label:`OP ${op.slice(-4)}`,percent:percent===null?null:Math.min(percent,total.done===total.total?100:99),color:total.done===total.total?'#00854a':'#ffb224',
+          value:`${progressLabel(total)} · `+(['A','B','C'] as const).map(name=>`${name} ${progressLabel(progress!.classes[name])}`).join(' · ')};
+      })});
+  }
+  return blocks;
+}
+const totalOf=(progress:OpProgress)=>({total:progress.total,done:progress.done,pending:progress.pending,review:progress.review,percent:null});
+
 /** Assunto e corpo. O texto é um relatório: sem saudação e sem pedido em nome de ninguém. */
 export function shortageEmail(input:ShortageInput,found:Shortages=shortagesOf(input)):{subject:string;html:string}{
   const {items,divergences,unconfirmed}=found,count=(action:ShortageAction)=>items.filter(item=>item.action===action).length;
@@ -110,6 +136,7 @@ export function shortageEmail(input:ShortageInput,found:Shortages=shortagesOf(in
         item.ops.length>4?`${item.ops.slice(0,4).join(', ')} e mais ${item.ops.length-4}`:item.ops.join(', '),
         `${fmt(item.own)}\n${item.depot}`,fmt(item.warehouse),{text:item.label,tone:TONE[item.action]}]),
       ...(items.length>MAX_ITEMS?{more:`Mais ${items.length-MAX_ITEMS} materiais no site.`}:{})});
+  blocks.push(...chartBlocks(input.charts||[]));
   if(divergences.length)blocks.push(
     {type:'section',title:'Diferenças entre o BOM × OP e a MIGO',note:'Itens em que a BOM do site e a ordem no SAP não contam a mesma coisa.'},
     {type:'table',columns:[{label:'OP',nowrap:true},{label:'Material',bold:true},{label:'Diferença'}],rows:divergences.slice(0,MAX_DIVERGENCES).map(entry=>[entry.op,`${entry.material}\n${entry.description}`,entry.text]),

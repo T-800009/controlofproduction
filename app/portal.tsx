@@ -96,7 +96,7 @@ export default function Portal(){
  const [anaOrder,setAnaOrder]=useState(''),[reportOrder,setReportOrder]=useState('');
  const assistantOrder=module==='ana'?anaOrder:module==='consumo'?(view==='overview'?op:reportOrder):'';
  const [sapDepot,setSapDepot]=useState('');
- const prepareSeq=useRef(0),fileInput=useRef<HTMLInputElement>(null),active=useRef(''),dataRef=useRef<Dataset|null>(null),requestNo=useRef(0),syncNo=useRef(0),syncingId=useRef<string|null>(null);
+ const prepareSeq=useRef(0),fileInput=useRef<HTMLInputElement>(null),active=useRef(''),dataRef=useRef<Dataset|null>(null),requestNo=useRef(0),syncNo=useRef(0),syncingId=useRef<string|null>(null),mb51Applied=useRef('');
  const id=module==='consumo'?model:module==='saldos'?depot:module;const kind=module==='saldos'?depot:module;const stock=stockModule(depot);active.current=id;dataRef.current=data;
  useEffect(()=>{startLanguage();},[]);
  useEffect(()=>{
@@ -147,7 +147,7 @@ export default function Portal(){
  useEffect(()=>{if(graph&&summary)previousGraph.current=id;else if(previousGraph.current!==id)previousGraph.current='';},[graph,summary,id]);
  const panelData=currentData||((graph||previousGraph.current===id)?summary:null);
  async function load(target=id,forManagement=false):Promise<Dataset|null>{
-  const n=++requestNo.current;
+  const n=++requestNo.current;mb51Applied.current='';
   setSyncReady(false);setSyncError('');setSyncing(false);setError('');setReadAt('');setLoading(true);
   try{
    const d=await api('/api/data?id='+encodeURIComponent(target));
@@ -210,6 +210,16 @@ export default function Portal(){
   try{const d=await fullDataset();if(!d||active.current!==d.id)return;clearAutomaticCache();setSyncReady(false);await sync(d,false);}
   catch(e){toast.error((e as Error).message);}finally{setBusy(false);}
  }
+ // MB51 nova do robô: a BOM aberta relê sozinha, uma vez por leitura gravada, sem limpar a tela.
+ const [pageVisible,setPageVisible]=useState(()=>typeof document==='undefined'||document.visibilityState!=='hidden');
+ useEffect(()=>{const change=()=>setPageVisible(document.visibilityState!=='hidden');document.addEventListener('visibilitychange',change);return()=>document.removeEventListener('visibilitychange',change);},[]);
+ useEffect(()=>{
+  const key=id+'|'+opStatus.mb51At;
+  if(module!=='consumo'||!opStatus.mb51At||!currentData||!pageVisible||busy||loading||syncing||modal||mb51Applied.current===key)return;
+  mb51Applied.current=key;
+  clearAutomaticCache();
+  void sync(currentData,false);
+ },[module,id,opStatus.mb51At,currentData,pageVisible,busy,loading,syncing,modal]);
  async function openRemove(){const d=await fullDataset(true);if(d&&active.current===d.id){setManagementData(d);setModal('remove');}}
  async function acceptOpItems(next:Dataset){
   if(active.current!==next.id)return;

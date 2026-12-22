@@ -3,6 +3,7 @@ import {Activity,ArrowUpRight,Boxes,CheckCircle2,Copy,Download,FileSpreadsheet,L
 import {requestJson} from '@/lib/api';
 import MigoSimulation from './migo-simulation';
 import ShortageEmail from './shortage-email';
+import Co11nPanel from './co11n-panel';
 import {readChassisLabelOrders} from '@/lib/automatic-client';
 import {clearAutomaticCache} from '@/lib/automatic-worker-client';
 import {readWorkbook} from '@/lib/xlsx-read';
@@ -16,7 +17,7 @@ const REPORTS=['MB51',...UPDATER_DEPOTS] as const;
 const DEPOT_NAMES={7000:'Produção BC12',7001:'Produção BC10 / BC22',2000:'Warehouse',1500:'Conferência'};
 const formatNumber=(value:number)=>value.toLocaleString('pt-BR');
 const formatDate=(value:string)=>new Date(value).toLocaleString('pt-BR');
-const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':report==='EMAIL'?'E-mail de faltas':`Depósito ${report} · MB52`;
+const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':report==='EMAIL'?'E-mail de faltas':report==='CO11N'?'Apontamento · CO11N':`Depósito ${report} · MB52`;
 
 type Props={depot:string;model:string;onNavigate:(module:string)=>void};
 
@@ -56,7 +57,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
   const pending=useRef(false),revision=useRef(0),fileInput=useRef<HTMLInputElement>(null),agentExpiry=useRef<string|null>(null);
   const active=activeStockJob(status?.job);
   const activity=status?.activity||[];
-  const latest=activity.find(job=>job.status==='complete'&&job.depot!=='SAP'&&job.depot!=='EMAIL');
+  const latest=activity.find(job=>job.status==='complete'&&job.depot!=='SAP'&&job.depot!=='EMAIL'&&job.depot!=='CO11N');
   const connected=!!status?.connected,fullConnector=connected&&(status?.protocol||1)>=2;
   const canRun=connected&&!active&&!busy;
   const canReadMb51=canRun&&fullConnector&&!!status?.coois?.count;
@@ -183,6 +184,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
       </p>
     </section>
     <MigoSimulation status={status} busy={busy} change={change} connected={connected}/>
+    <Co11nPanel status={status} busy={busy} change={change} connected={connected}/>
     <ShortageEmail status={status} busy={busy} change={change} connected={connected}/>
     {status?.job&&<section className={'sap-updater-panel sap-updater-progress '+status.job.status} role="status">
       {active?<RefreshCw size={20} className="spin"/>:status.job.status==='complete'?<CheckCircle2 size={20}/>:<Activity size={20}/>}
@@ -207,7 +209,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
             <button type="button" className="primary" disabled={!canReadMb51} onClick={()=>void start('MB51')}>Atualizar consumo</button>
             <button type="button" disabled={!model||active||busy} onClick={()=>void loadCoois()}>Ler COOIS da planilha</button>
           </div>
-          <p>Os movimentos entram no BOM × OP quando a COOIS cobre as OPs da BOM.</p>
+          <p>Os movimentos entram sozinhos no BOM × OP, mesmo com a BOM já aberta.</p>
         </section>
         <section className="sap-updater-panel sap-updater-query">
           <header><Boxes size={22}/><div><h2>Saldos · MB52</h2><p>Saldos de utilização livre do centro BR02.</p></div></header>

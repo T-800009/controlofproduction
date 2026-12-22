@@ -25,3 +25,5 @@ Antes de cada consulta, o conector confere se há uma sessão SAP logada. Se nã
 
 E-MAIL DE FALTAS
 Depois da rodada MIGO, MB51 e depósitos, o conector envia o e-mail de faltas pelo Outlook clássico deste computador, com a conta que estiver nele. Cadastre os destinatários no site, em Atualizar saldos > E-mail de faltas, e use Enviar teste para mim antes de ligar. O novo Outlook não aceita envio automático. Se o Outlook perguntar se um programa pode enviar e-mail, clique em Permitir.
+
+CO11N: no site, em Atualizar saldos > Apontamento na CO11N, coloque a OP e clique em Conferir. O robo digita a OP, da Enter e mostra a tela no site sem gravar. Registrar so libera depois da conferencia e grava uma OP por vez. Se a quantidade boa nao for 1, se o SAP der aviso ou abrir uma janela, ele para sem gravar. Cada tentativa fica em migo-registros.log.

@@ -2,12 +2,12 @@ import {useEffect,useRef,useState} from 'react';
 import {responseError,pollRetryMs} from '@/lib/api';
 import {OP_STATUSES,OP_STATUS_LABELS,type OpStatus,type OpStatuses} from '@/lib/op-status';
 
-type StatusPayload={error?:string;revision:number;statuses?:OpStatuses;unchanged?:boolean;canEdit:boolean};
+type StatusPayload={error?:string;revision:number;statuses?:OpStatuses;unchanged?:boolean;canEdit:boolean;mb51At?:string;stockAt?:string};
 
 export function useOpStatuses(dataset:string|null){
  const [states,setStates]=useState<OpStatuses>({}),[canEdit,setCanEdit]=useState(false);
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(''),[error,setError]=useState('');
- const [retryEpoch,setRetryEpoch]=useState(0);
+ const [retryEpoch,setRetryEpoch]=useState(0),[mb51At,setMb51At]=useState(''),[stockAt,setStockAt]=useState('');
  const generation=useRef(0),revision=useRef<number|null>(null),writeInFlight=useRef(false);
  useEffect(()=>{
   const gen=++generation.current;let alive=true,timer:ReturnType<typeof setTimeout>;let failures=0;
@@ -21,7 +21,7 @@ export function useOpStatuses(dataset:string|null){
     const response=await fetch('/api/op-status?'+query,{signal:AbortSignal.timeout(15_000)});
     const payload=await response.json() as StatusPayload;if(!response.ok)throw responseError(response,payload,'Atualize o pacote completo para salvar o status das OPs.');
     if(!alive||gen!==generation.current||writeInFlight.current||revision.current!==startRevision)return;
-    setCanEdit(payload.canEdit===true);revision.current=payload.revision;
+    setCanEdit(payload.canEdit===true);revision.current=payload.revision;setMb51At(payload.mb51At||'');setStockAt(payload.stockAt||'');
     if(!payload.unchanged)setStates(payload.statuses||{});setError('');failures=0;
    }catch(e){failures++;delay=pollRetryMs(e,failures);if(alive&&gen===generation.current){setError((e as Error).message);setCanEdit(false);}}
    finally{if(alive&&gen===generation.current){setLoading(false);timer=setTimeout(poll,delay);}}
@@ -51,7 +51,7 @@ export function useOpStatuses(dataset:string|null){
   }catch(e){if(gen===generation.current)setError((e as Error).message);return false;}
   finally{if(gen===generation.current){writeInFlight.current=false;setSaving('');}}
  }
- return {states,canEdit,loading,saving,error,save,saveMany,retry:()=>setRetryEpoch(value=>value+1)};
+ return {states,canEdit,loading,saving,error,mb51At,stockAt,save,saveMany,retry:()=>setRetryEpoch(value=>value+1)};
 }
 export type OpStatusControls=ReturnType<typeof useOpStatuses>;
 

@@ -30,7 +30,7 @@ export default function ShortageEmail({status,busy,change,connected}:{status:Upd
   }
   return <section className="sap-updater-panel sap-updater-setup shortage-email" aria-label="E-mail de faltas">
     <h2>E-mail de faltas {saved?.enabled&&<span className="shortage-email-on">Ligado</span>}</h2>
-    <p>Depois de registrar na MIGO e atualizar a MB51 e os depósitos, o site compara o <b>BOM × OP</b> com o que a MIGO deixou em falta e envia o resultado pelo <b>Outlook</b> do computador conectado, com a sua conta.</p>
+    <p>Depois de registrar na MIGO e atualizar a MB51 e os depósitos, o site compara o <b>BOM × OP</b> com o que a MIGO deixou em falta e envia o resultado, com os <b>gráficos</b> de status e de materiais atendidos por OP, pelo <b>Outlook</b> do computador conectado, com a sua conta.</p>
     <div className="shortage-email-fields">
       <label>Para<input type="text" inputMode="email" value={toText} placeholder="nome@byd.com; outro@byd.com" onChange={e=>setTo(e.target.value)}/></label>
       <label>Cópia<input type="text" inputMode="email" value={ccText} placeholder="Opcional" onChange={e=>setCc(e.target.value)}/></label>

@@ -43,6 +43,13 @@ export function unpack([seq, vin, model, lot, line, entry, exit, sapOp, exitAt]:
   return { seq, vin, model, lot, line, entry, exit, ...(sapOp ? { sapOp } : {}), ...(exitAt ? { exitAt } : {}) };
 }
 
+export type ManualLink={vin:string;op:string;lot:string;model:string;line:string;reason:string;confirmed_at:string};
+/** Aplica os vínculos OP × VIN confirmados à mão, sem passar por cima do controle. */
+export function withManualLinks(rows:ChassisRow[],links:ManualLink[]=[]){
+ const byVin=new Map(links.map(link=>[link.vin,link]));
+ return rows.map(row=>{const link=byVin.get(row.vin);if(!link||link.lot!==row.lot||link.model!==row.model||link.line!==row.line||row.sapOp&&row.sapOp!==link.op||rows.some(other=>other.vin!==row.vin&&other.sapOp===link.op))return row;return {...row,sapOp:link.op,manualLink:{reason:link.reason,confirmedAt:link.confirmed_at}};});
+}
+
 /** Limites do que o portal aceita guardar (o servidor confere de novo). */
 export const CHASSIS_LIMITS = { rows: 20000, text: 40 };
 export const DATE = /^\d{4}-\d{2}-\d{2}$/;

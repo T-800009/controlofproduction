@@ -1,7 +1,7 @@
 import {stockUpdaterRoute,stockUpdaterAgentRoute} from './stock-updater';
 import {authRoute,accessRoute,loginPage,resolveAccess,requestLang,requestTheme,sameOrigin,type PortalRole,type PasswordEnv} from './auth';
 import {automaticSource,automaticCoois,automaticAnaSource,automaticPostoSheet} from './automatic';
-import {ensureSchema,ensureReadSchema,list,listPlans,updatePlanUnits,read,save,savePostoLayout,removeDataset,updateDatasetMeta,DatasetRemovalError,listManualChecks,manualChecksRevision,manualChecksStatus,updateManualChecks,clearManualChecks,opStatusRevision,listOpStatuses,updateOpStatus,updateOpStatuses,SAP_MB51_ID} from './storage';
+import {ensureSchema,ensureReadSchema,list,listPlans,updatePlanUnits,read,save,savePostoLayout,removeDataset,updateDatasetMeta,DatasetRemovalError,listManualChecks,manualChecksRevision,manualChecksStatus,updateManualChecks,clearManualChecks,opStatusRevision,sapReadTimes,listOpStatuses,updateOpStatus,updateOpStatuses,SAP_MB51_ID} from './storage';
 import {isOpStatus} from '../lib/op-status';
 import {anaNotesRoute} from './ana-notes';
 import {anaExplanationsRoute,type ExplanationAI} from './ana-explanations';
@@ -48,7 +48,7 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
   try{
    if(path==='/api/integracoes/qa/scrap-form')return await qaScrapFormRoute(req,bindings.BYD_QA_SCRAP_DRAFT_PUBLIC_KEY,()=>resolveDatabase(bindings));
    const env={...bindings,DB:await resolveDatabase(bindings)};
-   if(path.startsWith('/api/stock-updater/agent/'))return await stockUpdaterAgentRoute(req,env.DB);
+   if(path.startsWith('/api/stock-updater/agent/'))return await stockUpdaterAgentRoute(req,env.DB,()=>automaticCoois(env));
    // Consulta não edita dados. A devolução do PDF assinado tem permissão própria.
    const access=await resolveAccess(req,env);
    const route=await authRoute(req,env,access);if(route)return route;
@@ -66,7 +66,7 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     return Response.json({error:'Muitas atualizações seguidas deste endereço. Aguarde um minuto e clique em Atualizar dados de novo.',code:'RATE_LIMITED',retryAfter:60},{status:429,headers:{'Cache-Control':'no-store','Retry-After':'60'}});
    }
    if(path==='/api/version')return json({version:PORTAL_VERSION,d1WriteQuotaSafe:true,signedSessionFallback:true,checkPages:true,chunkedEntries:true,readOnlyWithoutPassword:true,adminPasswordForChanges:true,accessModes:['open','closed'],viewLink:true,securityHeaders:true,loginOriginFix:true,viewerRateLimit:true,usagePanel:true,anaEmailTrilingual:true,checkBomsExplanations:true,checkBomsTextRevision:!!bindings.AI,languageToggle:true,chassisControl:true,chassisLabels:true,graficoEmailStartedOps:true,partFlags:true,manualOpItems:true,anyPdfImport:true,formalEmail:true,staleTabGuard:true,attachAnyPdf:true,ccApprovalOnLastPage:true,dossies:true,scrapForms:true,costCenterForms:true,costCenterFromSpreadsheet:true,costCenterMaxItems:300,legacyImport:true,scrapFormSignatureCheck:true,costCenterSheetRead:false,allOpsOk:true,stock7000Projects:true,planBoms:true,bomDelete:true,bomImportWithoutOpColumns:true,bomEditOps:true,stock7000SingleMb51Read:true,databaseProvider:databaseProvider(bindings),tursoSupported:true,databaseErrorCodes:true,revisionOnlyPolling:true,mb51Trace:true,scrapDocumentReconciliation:true,backgroundSourceProcessing:true,stockSources:STOCK_MODULES.map(stock=>({id:stock.id,sheet:stock.sheet})),warehouseClassFilter:true,spacedNavigation:true,operationalStatusChart:true,warehouseConsolidated:true,warehouseSharedBalance:true,opCardsWithoutSapCounts:true,responsiveLayout:true,anaNotesSingleColumn:true,anaOrderCards:true,production7000First:true,productionDepots:{BC12:"7000",BC22:"7001"},stock7001:true,stockUpdater:true,warehouse2000Comparison:true,mb51OrderCoverage:true,automaticSource:true,coois:true,cooisOptional:true,anaCheck:true,anaVisualOverview:true,anaPortugueseDescriptions:true,anaSharedNotes:true,anaAnalystRole:true,anaCooisPendingFlag:true,anaNativeSap:true,anaCostReferences:true,anaCurrencyTotals:true,anaCoverageAudit:true,opStatusAndConsumptionViews:true,anaOptionalMm60:true,anaSources:['KOB1','ZPP009','MM60','COOIS'],physicalFinalization:false,manualOpStatus:true,stockSingleRead:true,stock2000:true,stockHeaderMapping:true,opClassChart:true,mainChartNavigation:true,fullWidthLayout:true,topTableScroll:true,sapOnlyPending:false,neutralTheme:true,excelFormula:false,formulaKeyFallback:true,footerBomUpload:true,multipleBoms:true,autoBomRevision:true,scrap:true,scrapDiagnostics:true,scrapConsumption:true,scrapNetting:true,overageNotShortage:true,sharedAdminChecks:true,viewerReadOnly:true,bulkManualChecks:true,instantSharedChecks:true,refreshIntervalMinutes:0,manualRefreshOnly:true,fixedBomItems:true,performanceOptimized:true});
-   if(path==='/api/stock-updater'||path==='/api/stock-updater/connector')return await stockUpdaterRoute(req,env.DB,access);
+   if(path==='/api/stock-updater'||path==='/api/stock-updater/connector')return await stockUpdaterRoute(req,env.DB,access,()=>automaticCoois(env));
    if(path==='/api/session')return json({role,via:access.via,mode:access.mode,adminConfigured:access.adminConfigured,canEdit:role!=='viewer',canMark:isAdmin,canWriteAna:isAdmin||role==='analyst'});
    if(path==='/api/access')return await accessRoute(req,env,access);
    if(path==='/api/warehouse-returns'){
@@ -310,9 +310,9 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     if(!/^consumo:.{1,190}$/.test(id))return json({error:'BOM inválida.'},400);
     await (req.method==='GET'?ensureReadSchema:ensureSchema)(env.DB);
     if(req.method==='GET'){
-     const revision=await opStatusRevision(env.DB,id);
-     if(url.searchParams.has('revision')&&Number(url.searchParams.get('revision'))===revision)return json({unchanged:true,revision,canEdit:role==='admin'});
-     return json({...await listOpStatuses(env.DB,id),canEdit:role==='admin'});
+     const [revision,sap]=await Promise.all([opStatusRevision(env.DB,id),sapReadTimes(env.DB).catch(()=>({}))]);
+     if(url.searchParams.has('revision')&&Number(url.searchParams.get('revision'))===revision)return json({unchanged:true,revision,canEdit:role==='admin',...sap});
+     return json({...await listOpStatuses(env.DB,id),canEdit:role==='admin',...sap});
     }
     if(req.method!=='POST')return json({error:'Método não permitido.'},405);
     if(role!=='admin')return json({error:'Somente o administrador pode alterar o status das OPs.'},403);

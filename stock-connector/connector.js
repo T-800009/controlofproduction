@@ -1,7 +1,7 @@
 (function(){
  // Windows JScript COM dispatch supports indexed property setters.
  var PORTAL="https://controlofproduction.ribero731.workers.dev",fs,shell,appDir,dataDir,token="",timer=null,job=null,polling=false;
- var allowed={"7000":true,"7001":true,"2000":true,"1500":true,"MB51":true,"SAP":true,"MIGO":true,"EMAIL":true};
+ var allowed={"7000":true,"7001":true,"2000":true,"1500":true,"MB51":true,"SAP":true,"MIGO":true,"EMAIL":true,"CO11N":true};
  function el(id){return document.getElementById(id);}
  function status(message){el("status").innerText=String(message);}
  function quote(value){return '"'+String(value).replace(/"/g,'')+'"';}
@@ -57,13 +57,15 @@
  function disconnected(message){token="";remove(tokenFile());if(timer)clearInterval(timer);timer=null;el("setup").className="";status(message);}
  function poll(){
   if(!token||polling||job)return;polling=true;
-  try{var result=post("/api/stock-updater/agent/poll",{features:["migo-sim","migo-post","email"]},token);if(result.job)run(result.job);}
+  try{var result=post("/api/stock-updater/agent/poll",{features:["migo-sim","migo-post","email","co11n"]},token);if(result.job)run(result.job);}
   catch(e){if(e.httpStatus===401)disconnected(e.message);else status("Nao foi possivel consultar os pedidos. Nova tentativa em instantes. "+e.message);}
   finally{polling=false;}
  }
  function run(request){
   if(!request||!/^[a-f0-9-]{36}$/.test(request.id)||!Object.prototype.hasOwnProperty.call(allowed,request.depot)||request.plant!=="BR02"){status("O site enviou um pedido de consulta invalido.");return;}
-  var mb51=request.depot==="MB51",checkSAP=request.depot==="SAP",migo=request.depot==="MIGO",email=request.depot==="EMAIL";
+  var mb51=request.depot==="MB51",checkSAP=request.depot==="SAP",migo=request.depot==="MIGO",email=request.depot==="EMAIL",co11n=request.depot==="CO11N";
+  // CO11N: uma OP por pedido; so grava quando o site pede post:true.
+  if(co11n&&(!request.co11n||!/^\d{8,16}$/.test(request.co11n.op))){fail(request.id,"A OP da CO11N e invalida.");return;}
   // MIGO: so registra quando o site pede post:true; sem isso, vai ate o Verificar.
   if(migo){
    if(Object.prototype.toString.call(request.migo)!=="[object Array]"||!request.migo.length||request.migo.length>100){fail(request.id,"A lista de OPs da MIGO esta vazia ou invalida.");return;}
@@ -72,7 +74,7 @@
   // E-mail: sai pelo Outlook deste usuario. O site manda destinatarios, assunto e corpo prontos.
   if(email){var mailError=checkEmail(request.email);if(mailError){fail(request.id,mailError);return;}}
   var variant=el(mb51?"variant51":"variant").value.replace(/^\s+|\s+$/g,"");
-  if(!checkSAP&&!migo&&!email&&!/^[A-Za-z0-9_\/ -]{0,40}$/.test(variant)){fail(request.id,"Confira a variante do relatorio SAP.");return;}
+  if(!checkSAP&&!migo&&!email&&!co11n&&!/^[A-Za-z0-9_\/ -]{0,40}$/.test(variant)){fail(request.id,"Confira a variante do relatorio SAP.");return;}
   if(mb51){
    if(Object.prototype.toString.call(request.orders)!=="[object Array]"||!request.orders.length||request.orders.length>2500){fail(request.id,"A lista de OPs da COOIS esta vazia ou invalida.");return;}
    for(var i=0;i<request.orders.length;i++)if(!/^\d{8,16}$/.test(request.orders[i])){fail(request.id,"A lista da COOIS contem uma OP invalida.");return;}
@@ -82,6 +84,7 @@
   var params={action:"mb52",depot:request.depot,plant:"BR02",variant:variant,output:output,status:progress,cancel:cancel,exportDir:dataDir+"\\exportacoes",diagnostic:dataDir+"\\diagnostico-sap.txt"},lines=[],key;
   if(checkSAP)params.action="check";
   if(migo){params.action=request.post===true?"migo-post":"migo-sim";params.ordersFile=input+".orders";params.journal=dataDir+"\\migo-registros.log";}
+  if(co11n){params.action=request.post===true?"co11n-post":"co11n-sim";params.op=request.co11n.op;params.journal=dataDir+"\\migo-registros.log";}
   if(email){params.action="email";params.bodyFile=input+".html";params.subject=request.email.subject;params.to=(request.email.to||[]).join(";");params.cc=(request.email.cc||[]).join(";");params.self=request.email.self===true?"1":"0";}
   if(mb51){params.action="mb51";params.ordersFile=input+".orders";params.exe=appDir+"\\Apoio-SAP.exe";}
   for(key in params)if(Object.prototype.hasOwnProperty.call(params,key))lines.push(key+"="+String(params[key]).replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"));
@@ -103,19 +106,19 @@
   for(i=0;i<list.length;i++)if(!address.test(list[i]))return "Destinatario invalido no e-mail.";
   return "";
  }
- function jobLabel(){return job.depot==="EMAIL"?"Enviando o e-mail de faltas pelo Outlook":job.depot==="MIGO"?(job.post?"Consumindo na MIGO":"Simulando a MIGO (sem registrar)"):job.depot==="SAP"?"Testando a sessao SAP":job.depot==="MB51"?"Consultando MB51 das OPs da COOIS":"Consultando MB52 do deposito "+job.depot;}
+ function jobLabel(){return job.depot==="CO11N"?(job.post?"Apontando a OP na CO11N":"Conferindo a OP na CO11N (sem gravar)"):job.depot==="EMAIL"?"Enviando o e-mail de faltas pelo Outlook":job.depot==="MIGO"?(job.post?"Consumindo na MIGO":"Simulando a MIGO (sem registrar)"):job.depot==="SAP"?"Testando a sessao SAP":job.depot==="MB51"?"Consultando MB51 das OPs da COOIS":"Consultando MB52 do deposito "+job.depot;}
  // started: o robo da MIGO chegou a rodar em modo de registro e nao disse como terminou.
  function fail(id,message,started){try{post("/api/stock-updater/agent/fail",{id:id,error:message,started:!!started},token);}catch(ignore){}status(message);}
  function cleanup(){if(!job)return;clearInterval(job.timer);remove(job.input);remove(job.output);remove(job.progress);remove(job.cancel);if(job.ordersFile)remove(job.ordersFile);job=null;}
  function complete(id,rows,attempt){
   if(!job||job.id!==id)return;
-  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail de faltas enviado.":job.depot+": "+result.rows+" linhas atualizadas no site.");cleanup();}
+  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail de faltas enviado.":job.depot==="CO11N"?"CO11N concluida. Veja o resultado no site.":job.depot+": "+result.rows+" linhas atualizadas no site.");cleanup();}
   catch(e){if(attempt<2&&(!e.httpStatus||e.httpStatus>=500||e.httpStatus===409)){status("Conferindo a confirmacao do site...");setTimeout(function(){complete(id,rows,attempt+1);},5000);return;}fail(id,"Nao foi possivel concluir o envio. "+e.message,job&&job.post);cleanup();}
  }
  function check(){
   if(!job)return;
   try{
-   var limit=job.depot==="MIGO"?60:job.depot==="EMAIL"?5:20;
+   var limit=job.depot==="MIGO"?60:job.depot==="EMAIL"?5:job.depot==="CO11N"?10:20;
    if(!job.timedOut&&Date.now()-job.started>limit*60000){job.timedOut=true;write(job.cancel,"cancel");fail(job.id,job.depot==="EMAIL"?"O Outlook nao respondeu em 5 minutos. Veja se ele abriu uma janela pedindo permissao.":"A consulta demorou mais de "+limit+" minutos. Confira a janela do SAP.",job.post);if(job.depot==="EMAIL")try{job.process.Terminate();}catch(ignore){}}
    if(job.process.Status!==0){
     clearInterval(job.timer);if(job.timedOut){cleanup();return;}
@@ -123,6 +126,7 @@
     var result=JSON.parse(read(job.output));if(!result.ok){job.post=false;throw new Error(result.error||"A consulta SAP nao foi concluida.");}
     if(job.depot==="SAP"){complete(job.id,[],0);return;}
     if(job.depot==="EMAIL"){complete(job.id,[{note:String(result.note||"")}],0);return;}
+    if(job.depot==="CO11N"){if(result.format!=="co11n"||Object.prototype.toString.call(result.ops)!=="[object Array]")throw new Error("O robo nao devolveu o resultado da CO11N.");complete(job.id,result.ops,0);return;}
     if(job.depot==="MIGO"){if(result.format!=="migo"||Object.prototype.toString.call(result.ops)!=="[object Array]")throw new Error("O robo nao devolveu a simulacao da MIGO.");status("Enviando o resultado da MIGO de "+result.ops.length+" OPs ao site...");complete(job.id,result.ops,0);return;}
     if(result.source!==job.depot||(result.format!=="sap-workbook"&&result.format!=="sap-text"))throw new Error("O SAP retornou um relatorio diferente do solicitado.");
     var raw=result.format==="sap-text"?window.T800Core.sapText(result.text):result.rows;

@@ -10,6 +10,31 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-202 — Seguir a linha, CO11N, gráficos no e-mail e MB51 direto no BOM × OP
+
+**E-mail de faltas com gráficos**
+- O e-mail automático leva o status de cada OP e os materiais atendidos por OP (com A, B e C), de até 4 BOMs da rodada. São células coloridas no corpo da mensagem, sem imagem nem anexo, para o Outlook não bloquear.
+
+**MB51 do robô no BOM × OP**
+- Quando o robô grava uma MB51 nova, o BOM × OP aberto se atualiza sozinho, sem apagar a tela. Os depósitos da aba de faltas também.
+- A consulta inclui as OPs que a MIGO acabou de lançar, mesmo que a COOIS do robô esteja desatualizada.
+- As OPs que saem da consulta (concluídas) mantêm a última leitura, até 30 mil linhas.
+
+**MIGO seguindo a linha (Atualizar saldos → Consumo na MIGO)**
+- O servidor cruza o controle de produção importado com a COOIS e acha, em cada BOM BC12/BC10, o último chassi que entrou na linha com OP. As OPs até ele entram na fila da MIGO, junto com as amarelas.
+- Começa desligado: primeiro "Ler a linha agora" mostra as OPs, depois "Seguir a linha" liga. A lista depende do último controle importado no BOM × VIN.
+- Vínculo previsto entra na MIGO, marcado como "prevista". Na CO11N, nunca.
+- Depois do registro, a OP fica amarela se faltou algo e verde se não faltou nada. OP que a MIGO mostra vazia espera 24 h para ser consultada de novo.
+
+**Apontamento na CO11N (Atualizar saldos, só ADM)**
+- Uma OP por vez, só OP de BOM do site. "Conferir" digita a OP, dá Enter e mostra os campos sem gravar. "Registrar" libera depois da conferência da mesma OP, por 24 h.
+- O robô só grava com a OP na tela, quantidade boa 1 e nenhum aviso, erro ou janela do SAP. Só a mensagem de confirmação conta como apontada. Sem ela, todos os registros travam até alguém conferir e liberar.
+- Uma OP apontada pelo robô não é apontada de novo.
+- Código: `lib/line-orders.ts`, `worker/line-orders.ts`, `worker/co11n.ts`, `app/line-follow.tsx`, `app/co11n-panel.tsx` e `RunCo11n` em `stock-connector/worker.vbs`.
+- Precisa do conector novo no Windows.
+
+---
+
 # MB51-201 — MIGO: Recebedor é sempre a OP
 
 - Depois de preencher, o robô relê **todas** as linhas, marcadas ou não. O **Recebedor** tem que ser o número da OP e o **Depósito**, o da rodada. A linha errada é preenchida de novo e volta para o consumo.

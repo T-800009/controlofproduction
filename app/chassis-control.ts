@@ -1,13 +1,7 @@
 import { requestJson } from "@/lib/api";
 import { readWorkbook } from "@/lib/xlsx-read";
 import { normalize } from "@/lib/materials";
-import { pack, readChassisWorkbook, unpack, type ChassisControl, type ChassisRow, type PackedChassis } from "@/lib/chassis";
-
-type ManualLink={vin:string;op:string;lot:string;model:string;line:string;reason:string;confirmed_at:string};
-function withManualLinks(rows:ChassisRow[],links:ManualLink[]=[]){
- const byVin=new Map(links.map(link=>[link.vin,link]));
- return rows.map(row=>{const link=byVin.get(row.vin);if(!link||link.lot!==row.lot||link.model!==row.model||link.line!==row.line||row.sapOp&&row.sapOp!==link.op||rows.some(other=>other.vin!==row.vin&&other.sapOp===link.op))return row;return {...row,sapOp:link.op,manualLink:{reason:link.reason,confirmedAt:link.confirmed_at}};});
-}
+import { pack, readChassisWorkbook, unpack, withManualLinks, type ChassisControl, type ChassisRow, type PackedChassis } from "@/lib/chassis";
 
 /** Controle de produção do Rogério guardado no portal (GET /api/chassis: todos leem; só o ADM importa). */
 export type ControlState = { state: "loading" | "ready" | "error"; canImport: boolean; data: ChassisControl | null; error?: string };

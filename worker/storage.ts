@@ -189,6 +189,12 @@ export async function clearManualChecks(db:PortalDatabase,dataset:string){
   bump
  ]);
 }
+/** Última MB51 e último depósito da rodada (1500) gravados pelo robô: o BOM × OP aberto relê sozinho quando mudam. */
+export async function sapReadTimes(db:PortalDatabase):Promise<{mb51At:string;stockAt:string}>{
+ const rows=await db.prepare('SELECT id,updated_at FROM datasets WHERE id IN (?,?)').bind(SAP_MB51_ID,'1500').all<{id:string;updated_at:string}>();
+ const at=(id:string)=>rows.results.find(row=>row.id===id)?.updated_at||'';
+ return {mb51At:at(SAP_MB51_ID),stockAt:at('1500')};
+}
 export async function opStatusRevision(db:PortalDatabase,dataset:string){
  const row=await db.prepare('SELECT revision FROM op_status_state WHERE dataset=?').bind(dataset).first<{revision:number}>();
  return Number(row?.revision||0);
