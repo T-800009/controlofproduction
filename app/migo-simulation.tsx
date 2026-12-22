@@ -41,7 +41,7 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
   const posted=round?.results.filter(result=>result.status==='posted').length||0;
   return <section className="sap-updater-panel sap-updater-setup migo-sim" aria-label="Consumo na MIGO">
     <h2>Consumo na MIGO</h2>
-    <p>O robô abre a <b>MIGO</b> uma vez (saída 261 para ordem) e passa por cada OP em <b>Aguardando Warehouse</b> no BOM × OP: <b>BC12 pelo 7000</b> e <b>BC10 pelo 7001</b>. Consome o que tem saldo, deixa em falta o que não tem e, no fim, atualiza a MB51 e os depósitos.</p>
+    <p>O robô abre a <b>MIGO</b> uma vez (saída 261 para ordem) e passa por cada OP em <b>Aguardando Warehouse</b> no BOM × OP: <b>BC12 pelo 7000</b> e <b>BC10 pelo 7001</b>. Preenche o <b>Recebedor</b> com o número da OP, consome o que tem saldo, deixa em falta o que não tem e, no fim, atualiza a MB51 e os depósitos.</p>
     {hold&&<div className="notice danger" role="alert"><p><b>Registro sem confirmação em {when(hold.at)}.</b> {hold.message} Confira essa OP na MB51. Até você liberar, o robô não registra mais nada.</p>
       <button type="button" disabled={busy||running} onClick={()=>void change({action:'migo-release'})}>Já conferi na MB51, liberar</button></div>}
     <div className="sap-updater-buttons">

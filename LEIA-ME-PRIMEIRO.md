@@ -205,6 +205,7 @@ Em **Atualizar saldos → Consumo na MIGO**. Entram só as OPs em **Aguardando W
 
 - O robô abre a MIGO uma vez e troca a OP no mesmo campo. OP sem itens: digita a próxima. Só sai no fim da rodada.
 - O próprio SAP decide o que tem saldo: o robô marca tudo, clica em Verificar, lê os déficits, reduz ou desmarca as linhas e verifica de novo. Sem a confirmação do SAP, não registra.
+- O **Recebedor** de cada linha recebe o número da OP. Linha marcada sem a OP no Recebedor impede o registro (MB51-197).
 - **Registrar** fica num lugar só do código (`MigoPost`) e exige o modo de registro, movimento 261, o título com a OP certa e um depósito único.
 - O primeiro registro é de uma OP só. Com o documento confirmado, liberam **Registrar todas** e **a cada 1 hora**.
 - Material que saiu inteiro ganha OK manual no BOM × OP; parcial e sem saldo ficam como estão. Depois rodam MB51 (se houver COOIS) e depósitos.

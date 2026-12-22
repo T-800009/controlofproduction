@@ -1786,6 +1786,7 @@ Function MigoCol(table, which)
         Case "qty": MigoCol = MigoColumn(table, "ERFMG", Array("qtd.em umr", "qtd. em umr", "qty in une"))
         Case "unit": MigoCol = MigoColumn(table, "ERFME", Array("umr", "eun"))
         Case "mat": MigoCol = MigoColumn(table, "MATNR", Array("material"))
+        Case "receiver": MigoCol = MigoColumn(table, "WEMPF", Array("recebedor", "goods recipient"))
         Case "depot": MigoCol = MigoColumn(table, "LGOBE", Array("depósito", "sloc", "stor. location"))
     End Select
 End Function
@@ -2057,14 +2058,15 @@ Sub MigoSetQuantity(session, index, number, text)
     migoL(index, M_STATE) = "partial"
     migoL(index, M_MSG) = "Só há saldo para " & text & " de " & migoL(index, M_QTY)
 End Sub
-' Lê todas as linhas, preenche o depósito e marca OK.
-Sub MigoLoad(session, depot)
-    Dim table, cText, cOk, cQty, cUnit, cMat, cDepot, total, visible, top, r, before, cell, i, written
+' Lê todas as linhas, preenche o depósito e o Recebedor (número da OP) e marca OK.
+Sub MigoLoad(session, op, depot)
+    Dim table, cText, cOk, cQty, cUnit, cMat, cDepot, cReceiver, missing, total, visible, top, r, before, cell, i, written
     migoCount = 0
     Set table = MigoTable(session)
     cText = MigoCol(table, "text"): cOk = MigoCol(table, "ok"): cQty = MigoCol(table, "qty")
     cUnit = MigoCol(table, "unit"): cMat = MigoCol(table, "mat"): cDepot = MigoCol(table, "depot")
-    If cOk < 0 Or cMat < 0 Or cDepot < 0 Then MigoStop "MIGO_LAYOUT", "Faltam as colunas OK, Material ou Depósito na MIGO. " & MigoLayoutText(session)
+    cReceiver = MigoCol(table, "receiver")
+    If cOk < 0 Or cMat < 0 Or cDepot < 0 Or cReceiver < 0 Then MigoStop "MIGO_LAYOUT", "Faltam as colunas OK, Material, Depósito ou Recebedor na MIGO. " & MigoLayoutText(session)
     total = table.RowCount
     Do While migoCount < total And migoCount < 400
         CheckCancel
@@ -2092,6 +2094,14 @@ Sub MigoLoad(session, depot)
                 Set cell = table.GetCell(CLng(r), CLng(cDepot))
                 If cell.Changeable Then cell.Text = depot: written = (Err.Number = 0)
                 Err.Clear
+                missing = "o depósito " & depot
+                If written Then
+                    missing = "o Recebedor"
+                    written = False
+                    Set cell = table.GetCell(CLng(r), CLng(cReceiver))
+                    If cell.Changeable Then cell.Text = op: written = (Err.Number = 0)
+                    Err.Clear
+                End If
                 If written Then
                     Set cell = table.GetCell(CLng(r), CLng(cOk))
                     cell.Selected = True
@@ -2101,7 +2111,7 @@ Sub MigoLoad(session, depot)
                 On Error GoTo 0
                 If Not migoL(i, M_TICK) Then
                     migoL(i, M_STATE) = "error"
-                    If written Then migoL(i, M_MSG) = "A MIGO não deixou marcar OK." Else migoL(i, M_MSG) = "A MIGO não deixou preencher o depósito " & depot & "."
+                    If written Then migoL(i, M_MSG) = "A MIGO não deixou marcar OK." Else migoL(i, M_MSG) = "A MIGO não deixou preencher " & missing & "."
                 End If
                 migoCount = migoCount + 1
             End If
@@ -2115,8 +2125,8 @@ Sub MigoLoad(session, depot)
         If migoL(i, M_TICK) Then migoL(i, M_POST) = migoL(i, M_NUM)
     Next
 End Sub
-' O depósito das linhas marcadas precisa ser um só na tela.
-Sub MigoSameDepot(session)
+' Linhas marcadas: um depósito só e o Recebedor com o número da OP.
+Sub MigoSameDepot(session, op)
     Dim i, table, row, name, first
     first = ""
     For i = 0 To migoCount - 1
@@ -2124,6 +2134,7 @@ Sub MigoSameDepot(session)
             Set table = MigoSeek(session, i, row)
             name = MigoCellText(table, row, MigoCol(table, "depot"))
             If name = "" Then MigoStop "MIGO_DEPOT", "A linha " & (i + 1) & " ficou sem depósito na MIGO."
+            If MigoCellText(table, row, MigoCol(table, "receiver")) <> op Then MigoStop "MIGO_DEPOT", "A linha " & (i + 1) & " ficou sem a OP no Recebedor; nada foi registrado."
             If first = "" Then first = name
             If name <> first Then MigoStop "MIGO_DEPOT", "A MIGO mostrou depósitos diferentes: " & first & " e " & name & "."
         End If
@@ -2333,7 +2344,7 @@ Function ConsumeMigo(session, op, depot, diagnose)
         ConsumeMigo = MigoResultJson(op, "error", "A MIGO mostrou itens, mas o título não é desta OP: " & CStr(session.findById("wnd[0]").Text), "")
         Exit Function
     End If
-    MigoLoad session, depot
+    MigoLoad session, op, depot
     text = MigoBar(session)
     verified = False
     migoStage = "verificar"
@@ -2357,8 +2368,8 @@ Function ConsumeMigo(session, op, depot, diagnose)
         ConsumeMigo = MigoResultJson(op, "error", "O SAP não confirmou o documento no Verificar; nada foi registrado nesta OP. " & text, "")
         Exit Function
     End If
-    migoStage = "conferir o depósito"
-    MigoSameDepot session
+    migoStage = "conferir depósito e Recebedor"
+    MigoSameDepot session, op
     For i = 0 To migoCount - 1
         If migoL(i, M_TICK) And migoL(i, M_STATE) = "unknown" Then migoL(i, M_STATE) = "ok"
     Next

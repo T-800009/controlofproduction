@@ -374,5 +374,6 @@ test('pacote do conector: Registrar só existe em MigoPost, no modo de registro 
  assert.ok(post.includes('Array("registrar"')&&post.includes('If migoMode <> "migo-post"'));
  const flow=migo.slice(migo.indexOf('Function ConsumeMigo'),migo.indexOf('Function SafeConsumeMigo'));
  assert.ok(flow.lastIndexOf('MigoVerify(session')<flow.indexOf('MigoPost(session'));
+ assert.ok(flow.indexOf('MigoSameDepot session, op')<flow.indexOf('MigoPost(session'),'Recebedor conferido antes de registrar');
  assert.equal((migo.match(/Transaction session, "MIGO"/g)||[]).length,1,'a MIGO abre num lugar só');
 });
