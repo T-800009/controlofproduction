@@ -2,11 +2,14 @@ import type {PortalDatabase} from './database';
 import {schemaGate} from './schema-gate.ts';
 import {sameOrigin,type Access} from './auth';
 import {allowRequest} from './rate-limit';
-import {ensureSchema,list,listOpStatuses,read,save,saveSapMb51,SAP_MB51_ID} from './storage';
+import {ensureSchema,list,listOpStatuses,read,save,saveSapMb51,updateManualChecks,SAP_MB51_ID} from './storage';
+import {consolidateBomRows} from '../lib/report';
+import {opItemMaterialKey,rowAppliesToOp} from '../lib/op-items';
+import {manualCheckKey} from '../lib/warehouse';
 import {stockModule} from '../lib/stock-modules.ts';
 import {
   activeStockJob,sapMb51Rows,sapOrders,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
-  STOCK_SCHEDULE_HOURS,migoDepot,type MigoLine,type MigoOrder,type MigoResult,type MigoSchedule,type SapReport,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
+  STOCK_SCHEDULE_HOURS,migoDepot,type MigoLine,type MigoHold,type MigoOrder,type MigoResult,type MigoSchedule,type SapReport,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
 } from '../lib/stock-updater.ts';
 import {connectorZip} from '../lib/connector-zip.ts';
 import {CONNECTOR_FILES} from './stock-connector-source';
@@ -25,6 +28,8 @@ type State={
   reports?:Partial<Record<SapReport,StockJob>>;
   schedule?:StockSchedule;
   migo?:MigoSchedule;
+  migoProvenAt?:string;
+  migoHold?:MigoHold;
 };
 class UpdateError extends Error {
   constructor(message:string,readonly status=400){super(message);}
@@ -39,7 +44,7 @@ const response=(value:unknown,status=200)=>Response.json(value,{status,headers:{
 const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
 const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),n=>n.toString(16).padStart(2,'0')).join('');
 const nowText=()=>new Date().toISOString();
-const label=(report:SapReport)=>report==='SAP'?'a conexão SAP':report==='MB51'?'a MB51':report==='MIGO'?'a simulação da MIGO':`a MB52 do depósito ${report}`;
+const label=(report:SapReport)=>report==='SAP'?'a conexão SAP':report==='MB51'?'a MB51':report==='MIGO'?'a MIGO':`a MB52 do depósito ${report}`;
 const datasetId=(report:SapReport)=>report==='MB51'?SAP_MB51_ID:report;
 const cleanText=(value:unknown,max:number)=>String(value??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,max);
 
@@ -62,6 +67,13 @@ function summary(job:StockJob){
   const {orders,version,agentHash,...publicJob}=job;
   return publicJob;
 }
+/** Registro que o Windows começou e nunca respondeu também trava os próximos. */
+function holdOf(state:State,now=Date.now()):MigoHold|undefined{
+  if(state.migoHold)return state.migoHold;
+  const job=state.job;
+  if(job?.post&&['running','saving'].includes(job.status)&&!activeStockJob(job,now))return {at:job.updatedAt,message:'O Windows não respondeu depois de começar a registrar.'};
+  return undefined;
+}
 function publicState(state:State):UpdaterStatus{
   const now=Date.now(),agent=state.agent;
   const connected=!!agent&&agent.expires>now&&now-agent.seen<45_000;
@@ -74,7 +86,7 @@ function publicState(state:State):UpdaterStatus{
     lastSeen:agent?new Date(agent.seen).toISOString():null,protocol:agent?.protocol||1,job,
     coois:state.coois?{name:state.coois.name,count:state.coois.orders.length,updatedAt:state.coois.updatedAt}:undefined,
     remaining:activeStockJob(job)?state.queue?.map(next=>next.depot):[],
-    activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoReady:!!state.agent?.migo,
+    activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),
   };
 }
 function finishJob(state:State,job:StockJob,status:'complete'|'failed',message:string,rows?:number){
@@ -147,12 +159,12 @@ export async function stockUpdaterAgentRoute(req:Request,db:PortalDatabase):Prom
     if(action==='poll'){
       let {state}=await current(db);
       let agent=agentOf(state,digest);
-      // O conector novo avisa que sabe simular a MIGO; o antigo não recebe esse pedido.
+      // O conector novo avisa que sabe fazer a MIGO na mesma tela; os antigos não recebem esse pedido.
       const pollData=await body(req).catch(()=>({} as Record<string,unknown>));
-      const migoReady=Array.isArray(pollData.features)&&pollData.features.includes('migo-sim');
+      const migoReady=Array.isArray(pollData.features)&&pollData.features.includes('migo-post');
       if(migoReady!==!!agent.migo){await mutate(db,next=>{agentOf(next,digest).migo=migoReady;});({state}=await current(db));agent=agentOf(state,digest);}
       if(!scheduleDue(state)&&migoDue(state)){
-        await startReports(db,migoRound(state),digest,'migo');
+        await startReports(db,migoRound(state),digest,'migo',{post:!!state.migo?.post});
         ({state}=await current(db));
         agent=agentOf(state,digest);
       }
@@ -171,7 +183,7 @@ export async function stockUpdaterAgentRoute(req:Request,db:PortalDatabase):Prom
         const job=next.job;
         if(job?.status!=='queued'||!activeStockJob(job))return null;
         next.job={...job,status:'running',agentHash:digest,updatedAt:nowText(),message:`Executando ${label(job.depot)} no Windows…`};
-        return {id:job.id,depot:job.depot,plant:'BR02',...(job.orders?{orders:job.orders}:{}),...(job.migo?{migo:job.migo.map(({op,depot})=>({op,depot}))}:{})};
+        return {id:job.id,depot:job.depot,plant:'BR02',...(job.orders?{orders:job.orders}:{}),...(job.migo?{migo:job.migo.map(({op,depot})=>({op,depot})),post:job.post===true}:{})};
       });
       return response({job:claimed});
     }
@@ -181,6 +193,7 @@ export async function stockUpdaterAgentRoute(req:Request,db:PortalDatabase):Prom
         const job=runningJob(state,data.id,digest);
         if(job.status==='saving')throw new UpdateError('Os relatórios estão sendo gravados. Aguarde.',409);
         state.agent!.seen=Date.now();
+        if(action==='fail'&&job.post&&data.started===true)state.migoHold={at:nowText(),message:cleanText(data.error||'O registro parou no meio.',300)};
         if(action==='fail')finishJob(state,job,'failed',cleanText(data.error||'A consulta não foi concluída no SAP.',500));
         else{
           job.message=cleanText(data.message||`Consultando ${label(job.depot)}…`,240);
@@ -197,7 +210,7 @@ export async function stockUpdaterAgentRoute(req:Request,db:PortalDatabase):Prom
 const migoSchema=schemaGate(db=>db.prepare('CREATE TABLE IF NOT EXISTS migo_simulations(id TEXT PRIMARY KEY NOT NULL,created_at TEXT NOT NULL,payload TEXT NOT NULL)').run());
 const num=(value:unknown)=>{const n=typeof value==='number'?value:Number(String(value??'').trim().replace(/\./g,'').replace(',','.'));return Number.isFinite(n)?n:null;};
 /** Confere o que o Windows mandou: só OPs pedidas, textos curtos, nunca mais de 400 linhas por OP. */
-export function migoResults(raw:unknown,orders:MigoOrder[]):MigoResult[]{
+export function migoResults(raw:unknown,orders:MigoOrder[],post=false):MigoResult[]{
   if(!Array.isArray(raw))throw new UpdateError('O Windows não enviou o resultado da simulação da MIGO.');
   const asked=new Map(orders.map(order=>[order.op,order]));
   return raw.slice(0,orders.length).map((entry:any)=>{
@@ -205,27 +218,54 @@ export function migoResults(raw:unknown,orders:MigoOrder[]):MigoResult[]{
     if(!order)throw new UpdateError('A simulação da MIGO trouxe uma OP que não foi pedida.');
     const lines=(Array.isArray(entry.lines)?entry.lines:[]).slice(0,400).map((line:any,index:number):MigoLine=>({
       line:Number.isInteger(line?.line)?line.line:index+1,material:cleanText(line?.material||'',40),description:cleanText(line?.description||'',120),
-      proposed:num(line?.proposed),unit:cleanText(line?.unit||'',8),depot:cleanText(line?.depot||order.depot,8),
-      state:['ok','deficit','error'].includes(line?.state)?line.state:'unknown',message:cleanText(line?.message||'',300),
+      proposed:num(line?.proposed),consumed:num(line?.consumed),unit:cleanText(line?.unit||'',8),depot:cleanText(line?.depot||order.depot,8),
+      state:['ok','partial','deficit','error'].includes(line?.state)?line.state:'unknown',message:cleanText(line?.message||'',300),
     }));
-    const status=entry?.status==='checked'||entry?.status==='empty'?entry.status:'error';
-    return {op:order.op,depot:order.depot,bom:order.bom,status,message:cleanText(entry?.message||'',500),lines};
+    const document=/^\d{10}$/.test(String(entry?.document||''))?String(entry.document):'';
+    let status:MigoResult['status']=['checked','empty','uncertain'].includes(entry?.status)?entry.status:'error';
+    // Só conta como registrado com o documento do SAP e num pedido de registro.
+    if(entry?.status==='posted')status=post&&document?'posted':'uncertain';
+    return {op:order.op,depot:order.depot,bom:order.bom,status,...(document?{document}:{}),message:cleanText(entry?.message||'',500),lines};
   });
 }
-async function completeMigo(db:PortalDatabase,state:State,job:StockJob,data:{id?:unknown;rows?:unknown},digest:string){
-  const results=migoResults(data.rows,job.migo||[]);
+/** OK manual no BOM × OP para o material que a MIGO registrou por inteiro nesta OP. O que faltou fica como está. */
+async function markPosted(db:PortalDatabase,results:MigoResult[],orders:MigoOrder[]){
+  let marked=0;
+  for(const result of results){
+    if(result.status!=='posted')continue;
+    const dataset=orders.find(order=>order.op===result.op)?.dataset;
+    const bom=dataset?await read(db,dataset):null;
+    if(!dataset||!bom)continue;
+    const open=new Set(result.lines.filter(line=>line.state!=='ok').map(line=>line.material));
+    const done=new Set(result.lines.filter(line=>line.state==='ok'&&line.material&&!open.has(line.material)).map(line=>opItemMaterialKey(line.material)));
+    const keys=consolidateBomRows(bom.rows.filter(row=>rowAppliesToOp(row,result.op)).map(row=>({...row,applicableOps:undefined})),[result.op])
+      .filter(row=>done.has(opItemMaterialKey(row.material))&&String(row.unit??'').trim()).map(row=>manualCheckKey({...row,op:result.op}));
+    if(keys.length){await updateManualChecks(db,dataset,keys,true);marked+=keys.length;}
+  }
+  return marked;
+}
+async function completeMigo(db:PortalDatabase,job:StockJob,data:{id?:unknown;rows?:unknown},digest:string){
+  const post=job.post===true,results=migoResults(data.rows,job.migo||[],post);
   await migoSchema.write(db);
   const createdAt=nowText();
-  await db.prepare('INSERT OR REPLACE INTO migo_simulations(id,created_at,payload) VALUES(?,?,?)').bind(job.id,createdAt,JSON.stringify({id:job.id,createdAt,results})).run();
-  // Guarda as últimas 48 simulações (2 dias de rodadas de 1 hora).
-  await db.prepare('DELETE FROM migo_simulations WHERE id NOT IN (SELECT id FROM migo_simulations ORDER BY created_at DESC LIMIT 48)').run();
-  const lines=results.reduce((sum,result)=>sum+result.lines.length,0),deficit=results.reduce((sum,result)=>sum+result.lines.filter(line=>line.state==='deficit').length,0);
+  // O resultado é gravado antes de qualquer marcação: é a prova do que o SAP registrou.
+  await db.prepare('INSERT OR REPLACE INTO migo_simulations(id,created_at,payload) VALUES(?,?,?)').bind(job.id,createdAt,JSON.stringify({id:job.id,createdAt,post,results})).run();
+  // Simulações: as últimas 48. Rodadas com registro: as últimas 1.000.
+  await db.prepare("DELETE FROM migo_simulations WHERE id NOT IN (SELECT id FROM migo_simulations WHERE payload NOT LIKE '%\"post\":true%' ORDER BY created_at DESC LIMIT 48) AND id NOT IN (SELECT id FROM migo_simulations WHERE payload LIKE '%\"post\":true%' ORDER BY created_at DESC LIMIT 1000)").run();
+  const posted=results.filter(result=>result.status==='posted'),uncertain=results.find(result=>result.status==='uncertain');
+  let marks='';
+  if(posted.length)try{await ensureSchema(db);marks=` ${await markPosted(db,results,job.migo||[])} itens com OK no BOM × OP.`;}
+  catch(error){marks=' O OK no BOM × OP não foi gravado: '+cleanText((error as Error).message,120);}
+  const lines=results.reduce((sum,result)=>sum+result.lines.length,0);
+  const missing=results.reduce((sum,result)=>sum+result.lines.filter(line=>line.state==='deficit'||line.state==='partial').length,0);
   await mutate(db,next=>{
     const active=runningJob(next,data.id,digest);
-    finishJob(next,active,'complete',`Simulação da MIGO: ${results.length} OPs, ${lines} linhas, ${deficit} sem saldo. Nada foi registrado.`,lines);
+    if(posted.length&&!next.migoProvenAt)next.migoProvenAt=createdAt;
+    if(uncertain)next.migoHold={at:createdAt,message:cleanText(`OP ${uncertain.op}: ${uncertain.message}`,300)};
+    finishJob(next,active,'complete',post?`MIGO: ${posted.length} de ${results.length} OPs registradas, ${missing} itens com falta.${marks}${uncertain?' Uma OP ficou sem confirmação.':''}`
+      :`Simulação da MIGO: ${results.length} OPs, ${lines} linhas, ${missing} com falta. Nada foi registrado.`,lines);
     next.agent!.seen=Date.now();
   });
-  void state;
   return response({ok:true,rows:lines,updatedAt:createdAt});
 }
 export async function latestMigoSimulation(db:PortalDatabase){
@@ -241,7 +281,7 @@ async function completeJob(db:PortalDatabase,data:{id?:unknown;rows?:unknown},di
   const job=runningJob(state,data.id,digest);
   if(job.status==='saving')throw new UpdateError('Os relatórios estão sendo gravados. Aguarde.',409);
   const report=job.depot;
-  if(report==='MIGO')return completeMigo(db,state,job,data,digest);
+  if(report==='MIGO')return completeMigo(db,job,data,digest);
   const rows=report==='SAP'?[]:report==='MB51'?sapMb51Rows(data.rows,job.orders||[]):stockUpdaterRows(data.rows,report);
   await mutate(db,next=>{
     const active=runningJob(next,data.id,digest);
@@ -277,7 +317,7 @@ async function completeJob(db:PortalDatabase,data:{id?:unknown;rows?:unknown},di
 /** Rodada completa: MIGO e, depois dela, MB51 (se houver COOIS) e os depósitos. */
 const migoRound=(state:State):SapReport[]=>['MIGO',...(state.coois?.orders.length?['MB51' as const]:[]),...UPDATER_DEPOTS];
 function migoDue(state:State){
-  return Boolean(state.migo?.enabled&&Date.parse(state.migo.nextAt)<=Date.now()&&!activeStockJob(state.job)&&state.agent?.migo);
+  return Boolean(state.migo?.enabled&&Date.parse(state.migo.nextAt)<=Date.now()&&!activeStockJob(state.job)&&state.agent?.migo&&!(state.migo.post&&holdOf(state)));
 }
 /** OPs marcadas "Aguardando Warehouse" no BOM × OP, com o depósito de consumo pelo modelo da BOM (BC12 → 7000, BC10 → 7001). */
 export async function migoOrders(db:PortalDatabase):Promise<{orders:MigoOrder[];skipped:number}>{
@@ -289,7 +329,7 @@ export async function migoOrders(db:PortalDatabase):Promise<{orders:MigoOrder[];
     for(const op of bom.ops as string[]){
       if(!/^\d{8,16}$/.test(op)||statuses[op]?.status!=='waiting'||seen.has(op))continue;
       seen.add(op);
-      if(depot)orders.push({op,depot,bom:cleanText(`${bom.name} ${bom.revision}`,80)});else skipped++;
+      if(depot)orders.push({op,depot,bom:cleanText(`${bom.name} ${bom.revision}`,80),dataset:bom.id});else skipped++;
     }
   }
   orders.sort((a,b)=>a.op.localeCompare(b.op));
@@ -316,9 +356,10 @@ export async function activeMb51Orders(db:PortalDatabase,coois:string[]):Promise
   const inCoois=coois.filter(op=>active.has(op));
   return {orders:(inCoois.length?inCoois:[...active].sort()).slice(0,2500),basis:'active'};
 }
-async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent?:string,kind:'stock'|'migo'='stock'){
+async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent?:string,kind:'stock'|'migo'='stock',options:{post?:boolean;op?:string}={}){
   await ensureSchema(db);
-  const migo=reports.includes('MIGO')?await migoOrders(db):null;
+  const migo=reports.includes('MIGO')?await migoOrders(db):null,post=options.post===true;
+  if(migo&&options.op)migo.orders=migo.orders.filter(order=>order.op===options.op);
   const mb51=reports.includes('MB51')?await activeMb51Orders(db,(await current(db)).state.coois?.orders||[]):null;
   const versions=await Promise.all(reports.map(report=>db.prepare('SELECT generation FROM datasets WHERE id=?').bind(datasetId(report)).first<{generation:string}>()));
   return mutate(db,state=>{
@@ -331,19 +372,24 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
     if(reports.some(report=>!updaterDepot(report))&&(state.agent!.protocol||1)<2)throw new UpdateError('Baixe a versão atual do conector Windows para usar a MB51 e testar o SAP.',409);
     if(reports.includes('MB51')&&!state.coois?.orders.length)throw new UpdateError('Carregue a COOIS para selecionar as OPs da MB51.',409);
     if(reports.includes('MIGO')){
-      if(!state.agent?.migo)throw new UpdateError('Baixe o conector Windows atual para simular a MIGO.',409);
+      if(!state.agent?.migo)throw new UpdateError('Baixe o conector Windows atual para usar a MIGO.',409);
+      if(post){
+        const hold=holdOf(state);
+        if(hold)throw new UpdateError('Há um registro sem confirmação. Confira a MB51 e libere antes de registrar de novo. '+hold.message,409);
+        if(!state.migoProvenAt&&migo!.orders.length>1)throw new UpdateError('O primeiro registro é de uma OP só. Escolha a OP e registre; depois as outras são liberadas.',409);
+      }
       if(!migo?.orders.length){
         if(scheduledAgent&&state.migo)state.migo={...state.migo,lastQueuedAt:nowText(),nextAt:new Date(Date.now()+3600_000).toISOString()};
         if(scheduledAgent)return publicState(state);
-        throw new UpdateError('Nenhuma OP de BC12 ou BC10 está em “Aguardando Warehouse” no BOM × OP.',409);
+        throw new UpdateError(options.op?`A OP ${options.op} não está em “Aguardando Warehouse” em uma BOM de BC12 ou BC10.`:'Nenhuma OP de BC12 ou BC10 está em “Aguardando Warehouse” no BOM × OP.',409);
       }
     }
     const jobs=reports.map((report,index):StockJob=>({
       id:crypto.randomUUID(),depot:report,status:'queued',createdAt:nowText(),updatedAt:nowText(),
-      message:report==='MIGO'?`Aguardando o Windows simular a MIGO de ${migo!.orders.length} OPs (sem registrar)…`:report==='MB51'&&mb51?.basis==='active'?`Aguardando o Windows executar a MB51 de ${mb51.orders.length} OPs em andamento…`:`Aguardando o Windows executar ${label(report)}…`,
+      message:report==='MIGO'?`Aguardando o Windows ${post?'consumir e registrar':'simular (sem registrar)'} ${migo!.orders.length} ${migo!.orders.length===1?'OP':'OPs'} na MIGO…`:report==='MB51'&&mb51?.basis==='active'?`Aguardando o Windows executar a MB51 de ${mb51.orders.length} OPs em andamento…`:`Aguardando o Windows executar ${label(report)}…`,
       version:versions[index]?.generation||(report==='MB51'?'new':'seed'),
       ...(report==='MB51'?{orders:mb51?.orders.length?mb51.orders:state.coois!.orders}:{}),
-      ...(report==='MIGO'?{migo:migo!.orders}:{}),
+      ...(report==='MIGO'?{migo:migo!.orders,post}:{}),
     }));
     state.job=jobs[0];
     state.queue=jobs.slice(1);
@@ -364,7 +410,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
         headers:{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="Atualizar-Saldos-Windows.zip"','Cache-Control':'no-store'},
       });
       const report=url.searchParams.get('report');
-      if(report==='MIGO')return response({simulation:await latestMigoSimulation(db)});
+      if(report==='MIGO')return response({simulation:await latestMigoSimulation(db),orders:(await migoOrders(db)).orders.map(({op,depot,bom})=>({op,depot,bom}))});
       if(report==='MB51'||updaterDepot(report)){
         const snapshot=await read(db,datasetId(report));
         if(!snapshot?.stockJobId)throw new UpdateError('Este relatório ainda não foi atualizado pelo SAP.',404);
@@ -408,14 +454,28 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
     if(data.action==='migo-schedule'){
       if(typeof data.enabled!=='boolean')throw new UpdateError('Informe se a simulação automática deve ficar ativa.');
       return response(await mutate(db,state=>{
-        if(data.enabled){if(!state.migo?.enabled)state.migo={enabled:true,nextAt:nowText()};}
+        const post=data.post===true;
+        if(data.enabled&&post&&!state.migoProvenAt)throw new UpdateError('Registre uma OP primeiro. Depois do primeiro documento confirmado, o automático é liberado.',409);
+        if(data.enabled&&post&&holdOf(state))throw new UpdateError('Há um registro sem confirmação. Confira a MB51 e libere antes.',409);
+        if(data.enabled)state.migo={enabled:true,post,nextAt:state.migo?.enabled?state.migo.nextAt:nowText()};
         else delete state.migo;
+        return publicState(state);
+      }));
+    }
+    if(data.action==='migo-release'){
+      return response(await mutate(db,state=>{
+        if(activeStockJob(state.job))throw new UpdateError('Aguarde a consulta atual.',409);
+        if(state.job?.post&&['running','saving'].includes(state.job.status))finishJob(state,state.job,'failed','Registro sem resposta do Windows, conferido pelo administrador.');
+        delete state.migoHold;
         return publicState(state);
       }));
     }
     if(data.action==='start'){
       const report=data.depot;
-      if(report==='MIGO')return response(await startReports(db,migoRound((await current(db)).state)),202);
+      if(report==='MIGO'){
+        if(data.op!==undefined&&(typeof data.op!=='string'||!/^\d{8,16}$/.test(data.op)))throw new UpdateError('OP inválida.');
+        return response(await startReports(db,migoRound((await current(db)).state),undefined,'migo',{post:data.post===true,op:data.op as string|undefined}),202);
+      }
       if(report!=='MB51'&&report!=='SAP'&&!updaterDepot(report))throw new UpdateError('Depósito inválido.');
       return response(await startReports(db,[report]),202);
     }
@@ -423,6 +483,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       return response(await mutate(db,state=>{
         const job=state.job;
         if(job?.status==='saving'&&activeStockJob(job))throw new UpdateError('Os relatórios estão sendo gravados. Aguarde.',409);
+        if(job?.post&&job.status==='running'&&activeStockJob(job))state.migoHold={at:nowText(),message:'O registro foi interrompido pelo site com o robô rodando.'};
         if(job&&activeStockJob(job))finishJob(state,job,'failed',data.action==='disconnect'?'Conexão encerrada pelo administrador.':'Atualização cancelada. Os relatórios já gravados continuam disponíveis.');
         if(data.action==='disconnect'){
           delete state.agent;

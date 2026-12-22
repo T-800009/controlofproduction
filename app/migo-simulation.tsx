@@ -1,41 +1,75 @@
 import {useEffect,useState} from 'react';
 import {requestJson} from '@/lib/api';
-import type {MigoResult,UpdaterStatus} from '@/lib/stock-updater';
+import type {MigoOrder,MigoResult,UpdaterStatus} from '@/lib/stock-updater';
 
 const ENDPOINT='/api/stock-updater';
-type Simulation={id:string;createdAt:string;results:MigoResult[]}|null;
+type Round={id:string;createdAt:string;post?:boolean;results:MigoResult[]}|null;
 const when=(value:string)=>new Date(value).toLocaleString('pt-BR');
-const STATE_LABEL:Record<string,string>={ok:'Com saldo · seria consumido',deficit:'Sem saldo suficiente',error:'Erro no Verificar',unknown:'Sem confirmação'};
+const RESULT_LABEL:Record<MigoResult['status'],string>={posted:'registrada',checked:'conferida, nada registrado',empty:'sem itens em aberto na MIGO',error:'erro, nada registrado',uncertain:'SEM CONFIRMAÇÃO do SAP'};
+function lineLabel(state:string,posted:boolean){
+  if(state==='ok')return posted?'Consumido':'Com saldo';
+  if(state==='partial')return posted?'Consumido em parte':'Saldo só para uma parte';
+  if(state==='deficit')return 'Sem saldo';
+  return state==='error'?'Erro nesta linha':'Sem confirmação';
+}
 
-/** MIGO automática em modo SIMULAÇÃO: o robô vai até o Verificar e nunca registra. */
+/** Consumo automático na MIGO: simular ou registrar as OPs "Aguardando Warehouse". */
 export default function MigoSimulation({status,busy,change,connected}:{status:UpdaterStatus|null;busy:boolean;change:(data:Record<string,unknown>)=>Promise<void>;connected:boolean}){
-  const [simulation,setSimulation]=useState<Simulation>(null),[error,setError]=useState('');
+  const [round,setRound]=useState<Round>(null),[orders,setOrders]=useState<MigoOrder[]>([]),[picked,setPicked]=useState(''),[error,setError]=useState('');
   const lastJob=status?.reports?.MIGO?.updatedAt||'';
   useEffect(()=>{let alive=true;
-    requestJson(ENDPOINT+'?report=MIGO').then((body:{simulation:Simulation})=>{if(alive)setSimulation(body.simulation);},(e:Error)=>{if(alive)setError(e.message);});
+    requestJson(ENDPOINT+'?report=MIGO').then((body:{simulation:Round;orders?:MigoOrder[]})=>{if(alive){setRound(body.simulation);setOrders(body.orders||[]);setError('');}},(e:Error)=>{if(alive)setError(e.message);});
     return ()=>{alive=false;};
   },[lastJob]);
-  const enabled=!!status?.migo?.enabled,ready=!!status?.migoReady;
-  const totals=simulation?.results.reduce((sum,result)=>{for(const line of result.lines)sum[line.state]=(sum[line.state]||0)+1;return sum;},{} as Record<string,number>)||{};
-  return <section className="sap-updater-panel sap-updater-setup migo-sim" aria-label="MIGO automática (simulação)">
-    <h2>MIGO automática · modo simulação</h2>
-    <p>O robô abre a <b>MIGO</b> (saída 261 para ordem) de cada OP em <b>Aguardando Warehouse</b> no BOM × OP: <b>BC12 pelo depósito 7000</b> e <b>BC10 pelo 7001</b>. Ele marca OK, clica em <b>Verificar</b> e passa para a próxima OP na mesma tela, <b>sem registrar</b>. No fim, atualiza a MB51 e os depósitos. Nada é lançado no SAP neste modo.</p>
+  const auto=status?.migo?.enabled?(status.migo.post?'post':'sim'):'off',ready=!!status?.migoReady,proven=!!status?.migoProvenAt,hold=status?.migoHold;
+  const running=!!status?.job&&['queued','running','saving'].includes(status.job.status);
+  const blocked=busy||!connected||!ready,op=orders.some(order=>order.op===picked)?picked:orders[0]?.op||'';
+  const chosen=orders.find(order=>order.op===op);
+  function postOne(){
+    if(!chosen||!window.confirm(`Registrar no SAP o consumo (261) da OP ${chosen.op}, depósito ${chosen.depot}?\n\nIsso baixa o estoque de verdade. Para desfazer, só com estorno (262).`))return;
+    void change({action:'start',depot:'MIGO',post:true,op:chosen.op});
+  }
+  function postAll(){
+    if(!window.confirm(`Registrar no SAP o consumo (261) de ${orders.length} OPs em Aguardando Warehouse?\n\nIsso baixa o estoque de verdade.`))return;
+    void change({action:'start',depot:'MIGO',post:true});
+  }
+  function autoPost(){
+    if(auto!=='post'&&!window.confirm('Registrar sozinho no SAP a cada 1 hora todas as OPs em Aguardando Warehouse?\n\nIsso baixa o estoque sem ninguém confirmar cada OP.'))return;
+    void change({action:'migo-schedule',enabled:auto!=='post',post:true});
+  }
+  const count=(state:string)=>round?.results.reduce((sum,result)=>sum+result.lines.filter(line=>line.state===state).length,0)||0;
+  const posted=round?.results.filter(result=>result.status==='posted').length||0;
+  return <section className="sap-updater-panel sap-updater-setup migo-sim" aria-label="Consumo na MIGO">
+    <h2>Consumo na MIGO</h2>
+    <p>O robô abre a <b>MIGO</b> uma vez (saída 261 para ordem) e passa por cada OP em <b>Aguardando Warehouse</b> no BOM × OP: <b>BC12 pelo 7000</b> e <b>BC10 pelo 7001</b>. Consome o que tem saldo, deixa em falta o que não tem e, no fim, atualiza a MB51 e os depósitos.</p>
+    {hold&&<div className="notice danger" role="alert"><p><b>Registro sem confirmação em {when(hold.at)}.</b> {hold.message} Confira essa OP na MB51. Até você liberar, o robô não registra mais nada.</p>
+      <button type="button" disabled={busy||running} onClick={()=>void change({action:'migo-release'})}>Já conferi na MB51, liberar</button></div>}
     <div className="sap-updater-buttons">
-      <button type="button" disabled={busy||!connected||!ready} onClick={()=>void change({action:'migo-schedule',enabled:!enabled})}>{enabled?'Pausar simulação a cada 1 hora':'Simular a cada 1 hora'}</button>
-      <button type="button" disabled={busy||!connected||!ready||!!status?.job&&['queued','running','saving'].includes(status.job.status)} onClick={()=>void change({action:'start',depot:'MIGO'})}>Simular agora</button>
+      <label>OP <select value={op} onChange={e=>setPicked(e.target.value)} disabled={!orders.length}>
+        {orders.length?orders.map(order=><option key={order.op} value={order.op}>{order.op} · {order.bom} · {order.depot}</option>):<option value="">Nenhuma OP aguardando</option>}
+      </select></label>
+      <button type="button" disabled={blocked||running||!op} onClick={()=>void change({action:'start',depot:'MIGO',op})}>Simular esta OP</button>
+      <button type="button" className="migo-post" disabled={blocked||running||!op||!!hold} onClick={postOne}>Registrar esta OP</button>
     </div>
-    <p role="status">{!connected?'Aguardando conexão do Windows.':!ready?'Baixe o conector Windows atual para simular a MIGO.':enabled?`Ativo a cada 1 hora · próxima a partir de ${when(status!.migo!.nextAt)}.`:'Simulação automática pausada.'}
-      {status?.migo?.lastQueuedAt&&` Última rodada agendada em ${when(status.migo.lastQueuedAt)}.`}</p>
+    <div className="sap-updater-buttons">
+      <button type="button" disabled={blocked||running||!orders.length} onClick={()=>void change({action:'start',depot:'MIGO'})}>Simular todas ({orders.length})</button>
+      <button type="button" className="migo-post" disabled={blocked||running||!orders.length||!proven||!!hold} onClick={postAll}>Registrar todas ({orders.length})</button>
+      <button type="button" className="migo-post" disabled={busy||auto!=='post'&&(blocked||!proven||!!hold)} onClick={autoPost}>{auto==='post'?'Pausar registro automático':'Registrar a cada 1 hora'}</button>
+      {auto==='sim'&&<button type="button" disabled={busy} onClick={()=>void change({action:'migo-schedule',enabled:false})}>Pausar simulação de 1 hora</button>}
+    </div>
+    {!proven&&<p>“Registrar todas” e “a cada 1 hora” são liberados depois que a primeira OP sair com o documento do SAP.</p>}
+    <p role="status">{!connected?'Aguardando conexão do Windows.':!ready?'Baixe o conector Windows atual para usar a MIGO.':auto==='off'?'Automático desligado.':`${auto==='post'?'Registrando':'Simulando'} a cada 1 hora · próxima a partir de ${when(status!.migo!.nextAt)}.`}
+      {status?.migo?.lastQueuedAt&&` Última rodada automática em ${when(status.migo.lastQueuedAt)}.`}</p>
     {error&&<p className="notice danger" role="alert">{error}</p>}
-    {simulation&&<>
-      <p className="migo-sim-summary">Última simulação em <b>{when(simulation.createdAt)}</b>: {simulation.results.length} OPs · <span className="ok">{totals.ok||0} com saldo</span> · <span className="deficit">{totals.deficit||0} sem saldo</span>{totals.error?<> · <span className="deficit">{totals.error} com erro</span></>:null}{totals.unknown?<> · {totals.unknown} sem confirmação</>:null}</p>
-      {simulation.results.map(result=><details key={result.op} className={'migo-sim-op is-'+result.status}>
-        <summary><b>OP {result.op}</b> · {result.bom} · depósito {result.depot} · {result.status==='checked'?`${result.lines.length} linhas verificadas`:result.status==='empty'?'sem itens em aberto na MIGO':'erro'}</summary>
+    {round&&<>
+      <p className="migo-sim-summary">{round.post?'Último registro':'Última simulação'} em <b>{when(round.createdAt)}</b>: {round.results.length} OPs{round.post?` · ${posted} registradas`:' · nada registrado'} · <span className="ok">{count('ok')} com saldo</span> · <span className="deficit">{count('partial')} em parte · {count('deficit')} sem saldo</span></p>
+      {round.results.map(result=><details key={result.op} className={'migo-sim-op is-'+result.status}>
+        <summary><b>OP {result.op}</b> · {result.bom} · depósito {result.depot} · {RESULT_LABEL[result.status]}{result.document?` · documento ${result.document}`:''}</summary>
         {result.message&&<p className="migo-sim-message">{result.message}</p>}
-        {result.lines.length>0&&<table><thead><tr><th>#</th><th>Material</th><th className="num">Qtd. proposta</th><th>Situação</th></tr></thead>
-          <tbody>{result.lines.map(line=><tr key={line.line} className={'is-'+line.state}><td>{line.line}</td><td><b>{line.material||'—'}</b> <small>{line.description}</small></td><td className="num">{line.proposed??'—'} {line.unit}</td><td>{STATE_LABEL[line.state]}</td></tr>)}</tbody></table>}
+        {result.lines.length>0&&<table><thead><tr><th>#</th><th>Material</th><th className="num">Pedido</th><th className="num">{result.status==='posted'?'Consumido':'Daria para consumir'}</th><th>Situação</th></tr></thead>
+          <tbody>{result.lines.map(line=><tr key={line.line} className={'is-'+line.state}><td>{line.line}</td><td><b>{line.material||'—'}</b> <small>{line.description}</small></td><td className="num">{line.proposed??'—'} {line.unit}</td><td className="num">{['ok','partial','deficit'].includes(line.state)?line.consumed??'—':'—'}</td><td title={line.message||undefined}>{lineLabel(line.state,result.status==='posted')}</td></tr>)}</tbody></table>}
       </details>)}
     </>}
-    {!simulation&&!error&&<p>Nenhuma simulação ainda.</p>}
+    {!round&&!error&&<p>Nenhuma rodada ainda.</p>}
   </section>;
 }

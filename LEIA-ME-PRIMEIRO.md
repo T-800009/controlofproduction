@@ -199,6 +199,18 @@ O plano grátis do Cloudflare D1 grava até **100 mil linhas por dia**, somando 
 - **O que já está salvo continua valendo:** BOMs e marcações antigas aparecem normalmente. A BOM passa para o formato novo na próxima importação e as marcações, na primeira alteração (custa poucas dezenas de gravações).
 
 
+## Consumo na MIGO: simular e registrar (MB51-196)
+
+Em **Atualizar saldos → Consumo na MIGO**. Entram só as OPs em **Aguardando Warehouse** (BC12 pelo 7000, BC10 pelo 7001).
+
+- O robô abre a MIGO uma vez e troca a OP no mesmo campo. OP sem itens: digita a próxima. Só sai no fim da rodada.
+- O próprio SAP decide o que tem saldo: o robô marca tudo, clica em Verificar, lê os déficits, reduz ou desmarca as linhas e verifica de novo. Sem a confirmação do SAP, não registra.
+- **Registrar** fica num lugar só do código (`MigoPost`) e exige o modo de registro, movimento 261, o título com a OP certa e um depósito único.
+- O primeiro registro é de uma OP só. Com o documento confirmado, liberam **Registrar todas** e **a cada 1 hora**.
+- Material que saiu inteiro ganha OK manual no BOM × OP; parcial e sem saldo ficam como estão. Depois rodam MB51 (se houver COOIS) e depósitos.
+- Se o SAP não confirmar o documento, ou o Windows cair no meio, nenhum outro registro roda até o ADM conferir a MB51 e clicar em liberar.
+- Diário no Windows: `%LOCALAPPDATA%\WBYD-Atualizar-Saldos\migo-registros.log`.
+
 ## MIGO automática em modo simulação (MB51-192)
 
 Em **Atualizar saldos**, o painel **MIGO automática · modo simulação** liga a rodada de **1 em 1 hora** (ou **Simular agora**). Em cada rodada:

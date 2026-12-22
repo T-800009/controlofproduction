@@ -302,9 +302,9 @@ test('MIGO em simulação: OP em andamento com depósito pelo modelo, agenda de 
 
  const {token}=await f.pair(2);
  assert.equal((await f.api({action:'start',depot:'MIGO'})).status,409,'conector antigo não recebe MIGO');
- await f.native('poll',{features:['migo-sim']},token);
+ await f.native('poll',{features:['migo-sim','migo-post']},token);
  assert.equal((await (await f.api({action:'migo-schedule',enabled:true})).json()).migo.enabled,true);
- const polled=await (await f.native('poll',{features:['migo-sim']},token)).json();
+ const polled=await (await f.native('poll',{features:['migo-sim','migo-post']},token)).json();
  assert.equal(polled.job.depot,'MIGO');
  assert.deepEqual(polled.job.migo.map(o=>o.op),['19000009001','19000009101']);
  const ops=[{op:'19000009001',status:'checked',message:'Verificar: déficit 18144330-00',lines:[{line:1,material:'18144330-00',description:'PARAFUSO',proposed:'4',unit:'PCS',state:'deficit',message:''},{line:2,material:'18144331-00',description:'PORCA',proposed:'1.234,5',unit:'PCS',state:'ok'}]},{op:'19000009101',status:'empty',message:'Sem itens',lines:[]}];
@@ -318,16 +318,61 @@ test('MIGO em simulação: OP em andamento com depósito pelo modelo, agenda de 
  assert.equal(sim.simulation.results[0].lines[1].proposed,1234.5);
  assert.equal(sim.simulation.results[0].lines[0].state,'deficit');
  assert.equal(sim.simulation.results[0].depot,'7000');
- const next=await (await f.native('poll',{features:['migo-sim']},token)).json();
+ const next=await (await f.native('poll',{features:['migo-sim','migo-post']},token)).json();
  assert.equal(next.job.depot,'7000','depois da MIGO atualiza os depósitos');
  const after=await (await f.api(undefined)).json();
  assert.ok(Date.parse(after.migo.nextAt)>Date.now()+50*60_000,'a próxima rodada só depois de 1 hora');
 });
 
-test('pacote do conector: a simulação da MIGO não tem caminho para Registrar',()=>{
- const vbs=CONNECTOR_FILES['worker.vbs'],start=vbs.indexOf('MIGO · SIMULAÇÃO'),migo=vbs.slice(start);
- assert.ok(start>0);
- assert.ok(!/btn\[11\]|sendVKey 11|tbar\[0\]\/btn\[11\]/.test(migo),'sem Ctrl+S / Registrar');
- assert.match(migo,/InStr\(label, "registr"\) = 0/);
+test('MIGO registrando: primeiro uma OP só, OK no BOM × OP só do que saiu inteiro, e trava sem confirmação',async t=>{
+ const f=await fixture(t),features=['migo-sim','migo-post'];
+ const ops=['19000009001','19000009002'];
+ const row=(id,material)=>({id,material,description:'Peça sintética',unit:'PCS',classification:'C',required:4,consumption:Object.fromEntries(ops.map(op=>[op,0]))});
+ await storage.save(f.db,{id:'consumo:bc12-reg',name:'BC12S01 teste',revision:'9000',source:'Teste',ops,version:'new',rows:[row('1','10000001-00'),row('2','10000002-00'),row('3','10000003-00')]});
+ for(const op of ops)await storage.updateOpStatus(f.db,'consumo:bc12-reg',op,'waiting');
+ const {token}=await f.pair(2);
+ await f.native('poll',{features:['migo-sim']},token);
+ assert.equal((await f.api({action:'start',depot:'MIGO',post:true,op:ops[0]})).status,409,'conector anterior não registra');
+ await f.native('poll',{features},token);
+ assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,409,'o primeiro registro é de uma OP só');
+ assert.equal((await f.api({action:'migo-schedule',enabled:true,post:true})).status,409,'automático só depois do primeiro documento');
+ assert.equal((await f.api({action:'start',depot:'MIGO',post:true,op:'19000007777'})).status,409,'OP fora de Aguardando Warehouse');
+ assert.equal((await f.api({action:'start',depot:'MIGO',post:true,op:ops[0]})).status,202);
+ const job=(await (await f.native('poll',{features},token)).json()).job;
+ assert.equal(job.post,true);assert.deepEqual(job.migo,[{op:ops[0],depot:'7000'}]);
+ const line=(n,material,state,consumed)=>({line:n,material,description:'X',proposed:'4',consumed,unit:'PCS',state});
+ const done=await f.native('complete',{id:job.id,rows:[{op:ops[0],status:'posted',document:'4900000001',message:'Documento',lines:[line(1,'10000001-00','ok',4),line(2,'10000002-00','partial',1),line(3,'10000003-00','deficit',0)]}]},token);
+ assert.equal(done.status,200);
+ let state=await (await f.api(undefined)).json();
+ assert.match(state.activity[0].message,/1 de 1 OPs registradas, 2 itens com falta\. 1 itens com OK/);
+ assert.ok(state.migoProvenAt);
+ const marks=await storage.listManualChecks(f.db,'consumo:bc12-reg');
+ assert.ok(JSON.stringify(marks).includes(ops[0]+'|10000001-00|PCS'));
+ assert.ok(!JSON.stringify(marks).includes('10000002-00')&&!JSON.stringify(marks).includes('10000003-00'),'parcial e sem saldo ficam como estão');
+ assert.equal((await (await f.native('poll',{features},token)).json()).job.depot,'7000','depois do registro atualiza os depósitos');
+ await f.api({action:'cancel'});
+
+ assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,202,'agora pode registrar todas');
+ const second=(await (await f.native('poll',{features},token)).json()).job;
+ await f.native('complete',{id:second.id,rows:[{op:ops[0],status:'empty',lines:[]},{op:ops[1],status:'posted',document:'',lines:[line(1,'10000001-00','ok',4)]}]},token);
+ state=await (await f.api(undefined)).json();
+ assert.match(state.migoHold.message,/19000009002/,'registro sem documento não conta como registrado');
+ await f.api({action:'cancel'});
+ assert.equal((await f.api({action:'start',depot:'MIGO',post:true,op:ops[1]})).status,409,'travado até conferir');
+ await f.api({action:'migo-release'});
+ assert.equal((await f.api({action:'start',depot:'MIGO',post:true,op:ops[1]})).status,202);
+ const third=(await (await f.native('poll',{features},token)).json()).job;
+ await f.native('fail',{id:third.id,error:'A janela foi fechada',started:true},token);
+ assert.ok((await (await f.api(undefined)).json()).migoHold,'queda no meio do registro também trava');
+});
+
+test('pacote do conector: Registrar só existe em MigoPost, no modo de registro e depois do Verificar',()=>{
+ const vbs=CONNECTOR_FILES['worker.vbs'],migo=vbs.slice(vbs.indexOf('MIGO · CONSUMO'));
+ assert.equal((migo.match(/Array\("registrar"/g)||[]).length,1);
+ assert.ok(!/btn\[11\]|sendVKey 11/.test(vbs),'sem Ctrl+S');
+ const post=migo.slice(migo.indexOf('Function MigoPost'),migo.indexOf('Sub Journal'));
+ assert.ok(post.includes('Array("registrar"')&&post.includes('If migoMode <> "migo-post"'));
+ const flow=migo.slice(migo.indexOf('Function ConsumeMigo'),migo.indexOf('Function SafeConsumeMigo'));
+ assert.ok(flow.lastIndexOf('MigoVerify(session')<flow.indexOf('MigoPost(session'));
  assert.equal((migo.match(/Transaction session, "MIGO"/g)||[]).length,1,'a MIGO abre num lugar só');
 });
