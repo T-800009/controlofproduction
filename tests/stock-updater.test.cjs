@@ -395,6 +395,11 @@ test('pacote do conector: Registrar só existe em MigoPost, no modo de registro 
  // Verde consome, vermelho só desmarca: o robô nunca digita quantidade.
  assert.ok(!/MigoCol\(table, "qty"\)\)\)\.Text = /.test(migo),'não altera a quantidade proposta pela MIGO');
  assert.ok(migo.includes('light = "red" Or light = "yellow"'));
+ // Recebedor = OP em todas as linhas: relido depois do Enter, antes de qualquer Verificar.
+ const load=migo.slice(migo.indexOf('Sub MigoLoad('),migo.indexOf('Function MigoDepotName('));
+ assert.ok(load.indexOf('MigoEnter session')>0&&load.indexOf('MigoEnsure session, op, depot')>load.indexOf('MigoEnter session'));
+ assert.ok(migo.includes('MigoPut(table, row, "receiver", op)'));
+ assert.equal((migo.match(/"receiver", /g)||[]).length,1,'o Recebedor só recebe a OP, num lugar só');
  assert.ok(flow.includes('verified = MigoFilter(session, op, text)'));
 });
 

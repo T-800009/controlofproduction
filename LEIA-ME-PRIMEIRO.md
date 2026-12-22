@@ -10,6 +10,16 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-201 — MIGO: Recebedor é sempre a OP
+
+- Depois de preencher, o robô relê **todas** as linhas, marcadas ou não. O **Recebedor** tem que ser o número da OP e o **Depósito**, o da rodada. A linha errada é preenchida de novo e volta para o consumo.
+- Se o SAP não aceitar em duas tentativas, a linha é desmarcada, não é consumida e aparece no site com o motivo.
+- Cada campo é conferido pelo nome técnico e relido logo depois de escrito, para um valor nunca cair na coluna vizinha.
+- A leitura vai até a lista acabar de verdade, sem confiar só na contagem de linhas da tabela.
+- Precisa do conector novo no Windows.
+
+---
+
 # MB51-200 — E-mail automático de faltas e visual novo
 
 **E-mail de faltas (Atualizar saldos → E-mail de faltas, só ADM)**
