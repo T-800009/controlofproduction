@@ -10,6 +10,17 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-211 — MIGO: escolher quais OPs de BC12 e BC10 consumir
+
+- Em **Atualizar saldos → Consumo na MIGO** há a escolha **Quais OPs consumir**: **Só amarelas**, **Normal · BOM × VIN** (as amarelas e as OPs até o último chassi da linha), **10**, **20**, **30** ou **Todas**. Ela substitui o botão "Seguir a linha" e vale para simular, registrar e para a rotina de 1 hora. Nada muda até alguém escolher.
+- Com 10, 20, 30 ou Todas entram também as OPs abertas que ainda não começaram. Ordem: amarelas e as da linha, depois pelo número da OP, alternando BC12 (7000) e BC10 (7001). Concluída nunca entra.
+- A quantidade é **por rodada**. OP em que só falta peça sem saldo no depósito não ocupa a vez: volta quando o saldo aparecer. OP vazia ou com erro na MIGO tenta de novo em 24 horas.
+- "Todas" vai em partes de até 100 OPs. Se o SAP não confirmar um registro, nenhuma outra parte é registrada.
+- Trocar para 10, 20, 30 ou Todas com o registro automático ligado pede confirmação.
+- O conector do Windows não mudou.
+
+---
+
 # MB51-210 — Situação da OP automática, BOM × OP preciso e e-mail uma vez por dia
 
 - **Situação da OP**: no fim de cada rodada do robô (e ao abrir a BOM como ADM), a OP muda sozinha. **Não iniciada → Aguardando Warehouse** quando o chassi confirmado entra na linha (BOM × VIN) ou a MB51 já tem consumo de 5 ou mais materiais. **→ Concluída** quando a MB51 mostra todos os materiais da BOM consumidos. Só anda para a frente. Embaixo do botão aparece **Automático**, com o motivo ao passar o mouse.

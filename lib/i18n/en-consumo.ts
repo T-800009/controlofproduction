@@ -1,5 +1,13 @@
 // PT → EN · GRÁFICO, BOM × OP (pendências), WAREHOUSE, status das OPs, MB51 e SCRAP.
 export const text: Record<string, string> = {
+  "Quais OPs consumir": "Which orders to consume",
+  "Só amarelas": "Yellow only",
+  "Normal · BOM × VIN": "Normal · BOM × VIN",
+  "Todas": "All",
+  "As amarelas e todas as OPs até o último chassi que entrou na linha.": "The yellow ones and every order up to the last chassis that entered the line.",
+  "As OPs que você marcou como Aguardando Warehouse.": "The orders you marked as Waiting for Warehouse.",
+  "Todas as OPs abertas de BC12 e BC10, mesmo as que ainda não começaram. As amarelas e as da linha vão primeiro.": "All open BC12 and BC10 orders, even those not started. Yellow and on-line orders go first.",
+  "Linha pelo BOM × VIN": "Line from BOM × VIN",
   "Automático": "Automatic",
   "1 OP ainda não começou.": "1 order has not started yet.",
   "O robô consultou essa OP no SAP e não há nenhum consumo. Ela fica fora das diferenças até começar.": "The robot checked this order in SAP and there is no consumption. It stays out of the differences until it starts.",

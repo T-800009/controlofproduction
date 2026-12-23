@@ -16,7 +16,10 @@ export type EmailJob={test?:boolean;statusOnly?:boolean;dataset?:string;name?:st
 export type RoundRequest={id:string;at:string;mail:boolean;tab?:string;claimedAt?:string;openedAt?:string;done:string[]};
 export type EmailSettings={enabled:boolean;to:string[];cc:string[];/** Sai depois da primeira rodada completa a partir desta hora. */hour?:number;/** Dia (Brasília) do último envio de cada BOM: um por dia. */days?:Record<string,string>;/** Começo do último envio do dia. */sentAt?:string;/** O que já saiu na rodada atual. */run?:{sent:string[];failed:string[]};last?:{at:string;status:'sent'|'skipped'|'failed';message:string}};
 /** OP da MIGO, o depósito de onde sai o consumo e a BOM do site a que ela pertence. */
-export type MigoOrder={op:string;depot:string;bom:string;dataset?:string;/** Veio do BOM × VIN, e não da marca amarela. */line?:boolean;forecast?:boolean};
+export type MigoOrder={op:string;depot:string;bom:string;dataset?:string;/** Veio do BOM × VIN, e não da marca amarela. */line?:boolean;forecast?:boolean;/** Entrou pela escolha de 10, 20, 30 ou todas: sem marca amarela e fora do BOM × VIN. */extra?:boolean};
+/** Quais OPs de BC12 e BC10 a MIGO pega: só as amarelas, até o último chassi do BOM × VIN, as próximas 10/20/30 ou todas as abertas. */
+export const MIGO_SCOPES=['yellow','line',10,20,30,'all'] as const;
+export type MigoScope=typeof MIGO_SCOPES[number];
 /** Seguir a linha: a MIGO também pega as OPs até o último chassi do BOM × VIN. */
 export type LineSettings={enabled:boolean;at?:string;error?:string;tryingAt?:string;skip?:Record<string,string>};
 /** Apontamento na CO11N. "ready" = a tela conferiu e nada foi gravado; "posted" = o SAP confirmou a gravação. */
@@ -44,7 +47,7 @@ export type StatusRound={at:string;waiting:number;complete:number;failed:string[
 export const STOCK_SCHEDULE_HOURS=[1,2,4,5] as const;
 export type StockScheduleHours=typeof STOCK_SCHEDULE_HOURS[number];
 export type StockSchedule={hours:StockScheduleHours;nextAt:string;lastQueuedAt?:string};
-export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean}};
+export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoScope?:MigoScope;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean}};
 export function updaterDepot(value:unknown):value is UpdaterDepot{return UPDATER_DEPOTS.includes(value as UpdaterDepot);}
 export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){return !!job&&['queued','running','saving'].includes(job.status)&&now-Date.parse(job.createdAt)<(job.depot==='MIGO'?65:25)*60_000;}
 

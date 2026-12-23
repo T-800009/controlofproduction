@@ -17,7 +17,7 @@ import {externalRecipients,MAX_RECIPIENTS,parseRecipients} from '../lib/email-re
 import {stockModule} from '../lib/stock-modules.ts';
 import {
   activeStockJob,sapMb51Rows,sapOrders,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
-  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type RoundRequest,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
+  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type RoundRequest,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
 } from '../lib/stock-updater.ts';
 import {connectorZip} from '../lib/connector-zip.ts';
 import {CONNECTOR_FILES} from './stock-connector-source';
@@ -37,6 +37,8 @@ type State={
   schedule?:StockSchedule;
   migo?:MigoSchedule;
   migoProvenAt?:string;
+  /** 10, 20, 30 ou todas. Sem isso, vale o BOM × VIN (line.enabled) ou só as amarelas. */
+  migoScope?:Exclude<MigoScope,'yellow'|'line'>;
   migoHold?:MigoHold;
   email?:EmailSettings;
   /** Fim da rodada, esperando um portal aberto como ADM. */
@@ -79,7 +81,7 @@ async function mutate<T>(db:PortalDatabase,change:(state:State)=>T){
   throw new UpdateError('A atualização mudou em outra janela. Tente novamente.',409);
 }
 function summary(job:StockJob){
-  const {orders,version,agentHash,email,...publicJob}=job;
+  const {orders,version,agentHash,email,migo,...publicJob}=job;
   return publicJob;
 }
 /** Registro que o Windows começou e nunca respondeu também trava os próximos. */
@@ -101,7 +103,7 @@ function publicState(state:State):UpdaterStatus{
     lastSeen:agent?new Date(agent.seen).toISOString():null,protocol:agent?.protocol||1,job,
     coois:state.coois?{name:state.coois.name,count:state.coois.orders.length,updatedAt:state.coois.updatedAt}:undefined,
     remaining:activeStockJob(job)?state.queue?.filter(next=>next.depot!=='EMAIL'||next.email?.mail).map(next=>next.depot):[],
-    activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),
+    activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoScope:state.migoScope??(state.line?.enabled?'line':'yellow'),migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),
     co11nReady:!!state.agent?.co11n,line:state.line?{enabled:state.line.enabled,at:state.line.at,error:state.line.error}:undefined,
     statusRound:state.statusRound,emailReady:!!state.agent?.email,email:state.email?{enabled:state.email.enabled,to:state.email.to,cc:state.email.cc,last:state.email.last,hour:state.email.hour??EMAIL_HOUR,waiting:!!roundRequest(state)?.mail,sentToday:sentToday(state)}:undefined,
   };
@@ -377,12 +379,15 @@ async function completeMigo(db:PortalDatabase,job:StockJob,data:{id?:unknown;row
   await mutate(db,next=>{
     const active=runningJob(next,data.id,digest);
     if(posted.length&&!next.migoProvenAt)next.migoProvenAt=createdAt;
-    // OP trazida pela linha e vazia na MIGO: não insiste nela de hora em hora, tenta de novo em 24 horas.
-    if(next.line?.enabled){
-      const limit=Date.now()-24*3600_000,skip=Object.fromEntries(Object.entries(next.line.skip||{}).filter(([,when])=>Date.parse(when)>limit));
-      for(const result of results)if(result.status==='empty'&&job.migo?.find(order=>order.op===result.op)?.line)skip[result.op]=createdAt;
-      next.line={...next.line,skip};
+    // OP trazida pela linha ou pela quantidade escolhida e vazia (ou com erro) na MIGO: não ocupa a vez das outras, tenta de novo em 24 horas.
+    const skip=Object.fromEntries(Object.entries(next.line?.skip||{}).filter(([,when])=>Date.now()-Date.parse(when)<RETRY_MS));
+    for(const result of results){
+      const order=job.migo?.find(entry=>entry.op===result.op);
+      if(result.status==='empty'&&(order?.line||order?.extra)||result.status==='error'&&order?.extra&&!halted)skip[result.op]=createdAt;
     }
+    if(next.line||Object.keys(skip).length)next.line={enabled:false,...next.line,skip};
+    // Parou ou ficou sem confirmação: as outras partes da rodada também não registram nada.
+    if(halted||uncertain)next.queue=(next.queue||[]).filter(entry=>entry.depot!=='MIGO');
     if(uncertain)next.migoHold={at:createdAt,message:cleanText(`OP ${uncertain.op}: ${uncertain.message}`,300)};
     if(left.length)next.queue=[{id:crypto.randomUUID(),depot:'MIGO',status:'queued',createdAt:createdAt,updatedAt:createdAt,message:`Continuando a MIGO: faltam ${left.length} OPs…`,version:'seed',migo:left,post},...(next.queue||[])];
     finishJob(next,active,'complete',post?`MIGO: ${posted.length} de ${results.length} OPs registradas, ${missing} itens com falta.${marks}${uncertain?' Uma OP ficou sem confirmação.':halted?' O robô parou antes do fim; veja a última OP.':''}`
@@ -645,30 +650,67 @@ async function freshLine(db:PortalDatabase,coois?:CooisReader):Promise<LineSnaps
   }
   return readLineOrders(db);
 }
-/** OPs marcadas "Aguardando Warehouse" no BOM × OP, com o depósito de consumo pelo modelo da BOM (BC12 → 7000, BC10 → 7001). */
-export async function migoOrders(db:PortalDatabase,line?:{snapshot:LineSnapshot|null;skip?:Record<string,string>},only?:string):Promise<{orders:MigoOrder[];skipped:number;/** Amarelas que só o robô marcou e que não estão na linha: não são lançadas sozinhas. */held:Pick<MigoOrder,'op'|'depot'|'bom'>[]}>{
+type MigoPlan={orders:MigoOrder[];/** Amarelas de modelo sem depósito definido. */skipped:number;/** Amarelas que só o robô marcou: não são lançadas sozinhas. */held:MigoOrder[];/** Abertas de BC12 e BC10. */open:number;/** Abertas em que só falta peça sem saldo: a MIGO não teria o que consumir. */idle:number};
+const RETRY_MS=24*3600_000,MIGO_MAX_ORDERS=400,MIGO_JOB_ORDERS=100;
+/**
+ * Fila da MIGO, com o depósito pelo modelo da BOM (BC12 → 7000, BC10 → 7001). Concluída nunca entra.
+ * Com 10, 20, 30 ou todas: primeiro as amarelas e as que estão na linha, depois as outras abertas
+ * pelo número da OP, alternando BC12 e BC10. Só conta a OP que tem algo para consumir.
+ */
+export async function migoOrders(db:PortalDatabase,{line,skip={},scope,only}:{line?:LineSnapshot|null;skip?:Record<string,string>;scope?:State['migoScope'];only?:string}={}):Promise<MigoPlan>{
   const boms=(await list(db)).filter((bom:any)=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)&&bom.ops.length);
-  const orders:MigoOrder[]=[],seen=new Set<string>(),held:Pick<MigoOrder,'op'|'depot'|'bom'>[]=[];let skipped=0;
+  const orders:MigoOrder[]=[],seen=new Set<string>(),held:MigoOrder[]=[],recent=(op:string)=>Date.now()-Date.parse(skip[op]||'')<RETRY_MS;
+  let skipped=0,open=0;
   for(const bom of boms as any[]){
-    const depot=migoDepot(`${bom.name} ${bom.revision}`);
+    const depot=migoDepot(`${bom.name} ${bom.revision}`),name=cleanText(`${bom.name} ${bom.revision}`,80);
     const {statuses}=await listOpStatuses(db,bom.id).then(listed=>withAuto(db,bom.id,listed)).catch(()=>({statuses:{} as Record<string,{status:string;auto?:string}>}));
-    const onLine=new Map((line?.snapshot?.boms.find(entry=>entry.dataset===bom.id)?.orders||[]).map(order=>[order.op,order]));
+    const onLine=new Map((line?.boms.find(entry=>entry.dataset===bom.id)?.orders||[]).map(order=>[order.op,order]));
     for(const op of bom.ops as string[]){
       if(!/^\d{8,16}$/.test(op)||seen.has(op))continue;
       const status=statuses[op]?.status,fromLine=onLine.get(op);
+      if(status==='complete')continue;
+      if(!depot){if(status==='waiting'){seen.add(op);skipped++;}continue;}
+      seen.add(op);open++;
+      const order:MigoOrder={op,depot,bom:name,dataset:bom.id};
       // Amarela marcada pela equipe sempre entra. Pela linha entra a que tem chassi na linha.
-      // A que o robô pintou sozinho não basta para lançar no SAP: só entra pela linha ou a pedido.
-      const own=status==='waiting'&&(!statuses[op].auto||op===only);
-      const byLine=!own&&status!=='complete'&&!!fromLine&&!(Date.now()-Date.parse(line?.skip?.[op]||'')<24*3600_000);
-      if(!own&&!byLine){if(status==='waiting'&&depot)held.push({op,depot,bom:cleanText(`${bom.name} ${bom.revision}`,80)});continue;}
-      seen.add(op);
-      if(depot)orders.push({op,depot,bom:cleanText(`${bom.name} ${bom.revision}`,80),dataset:bom.id,...(byLine?{line:true,...(fromLine!.forecast?{forecast:true}:{})}:{})});else skipped++;
+      // A que o robô pintou sozinho não basta para lançar no SAP: precisa da linha, da escolha de quantidade ou de um pedido.
+      if(status==='waiting'&&(!statuses[op].auto||op===only))orders.push(order);
+      else if(fromLine&&!recent(op))orders.push({...order,line:true,...(fromLine.forecast?{forecast:true}:{})});
+      else if(scope&&!recent(op))orders.push({...order,extra:true});
+      else if(status==='waiting'&&!scope)held.push(order);
     }
   }
-  orders.sort((a,b)=>a.op.localeCompare(b.op));
-  return {orders:orders.slice(0,MIGO_MAX_ORDERS),skipped,held:held.sort((a,b)=>a.op.localeCompare(b.op))};
+  const byOp=(a:MigoOrder,b:MigoOrder)=>a.op.localeCompare(b.op);
+  held.sort(byOp);orders.sort(byOp);
+  if(only)return {orders:orders.filter(order=>order.op===only),skipped,held,open,idle:0};
+  if(!scope)return {orders:orders.slice(0,MIGO_JOB_ORDERS),skipped,held,open,idle:0};
+  const idle=await idleOrders(db,orders),ready=orders.filter(order=>!idle.has(order.op)).sort((a,b)=>Number(!!a.extra)-Number(!!b.extra)||byOp(a,b));
+  const lanes=[...new Set(ready.map(order=>order.depot))].sort().map(depot=>ready.filter(order=>order.depot===depot)),next:MigoOrder[]=[];
+  for(let i=0;next.length<ready.length;i++)for(const lane of lanes)if(lane[i])next.push(lane[i]);
+  return {orders:next.slice(0,scope==='all'?MIGO_MAX_ORDERS:scope),skipped,held,open,idle:idle.size};
 }
-const MIGO_MAX_ORDERS=100;
+/** OPs que a MIGO já abriu e em que, pelo saldo lido depois disso, nenhuma peça em falta tem quantidade para sair. */
+async function idleOrders(db:PortalDatabase,orders:MigoOrder[]):Promise<Set<string>>{
+  const idle=new Set<string>(),stocks=new Map<string,{at:string;free:Map<string,number>}|null>();
+  const stock=async(depot:string)=>{
+    if(!stocks.has(depot)){
+      const snapshot=await read(db,depot),free=new Map<string,number>();
+      for(const row of snapshot?.rows||[]){const key=opItemMaterialKey(row.material);free.set(key,(free.get(key)||0)+(Number(row.quantity)||0));}
+      stocks.set(depot,snapshot?.stockOrigin==='sap-agent'&&snapshot.updatedAt?{at:snapshot.updatedAt,free}:null);
+    }
+    return stocks.get(depot)!;
+  };
+  for(const dataset of new Set(orders.map(order=>order.dataset!))){
+    const opened=await listMigoOpen(db,dataset);
+    for(const order of orders){
+      const last=order.dataset===dataset?opened[order.op]:undefined;
+      if(!last?.items.length||!last.items.every(item=>item.reason==='Sem saldo'&&item.missing!=null&&item.missing>0))continue;
+      const now=await stock(order.depot);
+      if(now&&now.at>last.at&&last.items.every(item=>(now.free.get(opItemMaterialKey(item.material))||0)<item.missing!))idle.add(order.op);
+    }
+  }
+  return idle;
+}
 function scheduleDue(state:State){
   return Boolean(state.schedule&&Date.parse(state.schedule.nextAt)<=Date.now()&&!activeStockJob(state.job)&&
     state.coois?.orders.length&&(state.agent?.protocol||1)>=2);
@@ -689,14 +731,14 @@ export async function activeMb51Orders(db:PortalDatabase,coois:string[]):Promise
   const inCoois=coois.filter(op=>active.has(op));
   return {orders:(inCoois.length?inCoois:[...active].sort()).slice(0,2500),basis:'active'};
 }
+const slices=<T,>(values:T[],size:number)=>Array.from({length:Math.ceil(values.length/size)},(_,i)=>values.slice(i*size,(i+1)*size));
 const emailJob=(email:NonNullable<StockJob['email']>):StockJob=>({id:crypto.randomUUID(),depot:'EMAIL',status:'queued',createdAt:nowText(),updatedAt:nowText(),message:`Aguardando o Windows enviar o e-mail${email.name?' da '+email.name:''} pelo Outlook…`,version:'seed',email});
 async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent?:string,kind:'stock'|'migo'='stock',options:{post?:boolean;op?:string;coois?:CooisReader}={}){
   await ensureSchema(db);
-  const line=reports.includes('MIGO')?(await current(db)).state.line:undefined;
+  const {line,migoScope:scope}=reports.includes('MIGO')?(await current(db)).state:{} as State;
   // Uma OP avulsa usa a leitura guardada; a rodada completa relê a linha.
   const snapshot=line?.enabled?options.op?await readLineOrders(db):await freshLine(db,options.coois):null;
-  const migo=reports.includes('MIGO')?await migoOrders(db,line?.enabled?{snapshot,skip:options.op?undefined:line.skip}:undefined,options.op):null,post=options.post===true;
-  if(migo&&options.op)migo.orders=migo.orders.filter(order=>order.op===options.op);
+  const migo=reports.includes('MIGO')?await migoOrders(db,{line:snapshot,scope,only:options.op,skip:options.op?undefined:line?.skip}):null,post=options.post===true;
   // Na rotina, sem OP para a MIGO a rodada segue com a MB51 e os depósitos: é ela que diz quem começou.
   if(scheduledAgent&&kind==='migo'&&!migo?.orders.length&&reports.includes('MB51'))reports=reports.filter(report=>report!=='MIGO');
   const mb51=reports.includes('MB51')?await activeMb51Orders(db,(await current(db)).state.coois?.orders||[]):null;
@@ -721,16 +763,16 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
       if(!migo?.orders.length){
         if(scheduledAgent&&state.migo)state.migo={...state.migo,lastQueuedAt:nowText(),nextAt:new Date(Date.now()+3600_000).toISOString()};
         if(scheduledAgent)return publicState(state);
-        throw new UpdateError(options.op?`A OP ${options.op} não está em “Aguardando Warehouse” em uma BOM de BC12 ou BC10.`:'Nenhuma OP de BC12 ou BC10 está em “Aguardando Warehouse” no BOM × OP.',409);
+        throw new UpdateError(options.op?`A OP ${options.op} não está em “Aguardando Warehouse” em uma BOM de BC12 ou BC10.`:scope?'Nenhuma OP aberta de BC12 ou BC10 tem o que consumir agora.':'Nenhuma OP de BC12 ou BC10 está em “Aguardando Warehouse” no BOM × OP.',409);
       }
     }
-    const jobs=reports.map((report,index):StockJob=>({
+    const jobs=reports.flatMap((report,index):StockJob[]=>(report==='MIGO'?slices(migo!.orders,MIGO_JOB_ORDERS):[undefined]).map((part):StockJob=>({
       id:crypto.randomUUID(),depot:report,status:'queued',createdAt:nowText(),updatedAt:nowText(),
-      message:report==='MIGO'?`Aguardando o Windows ${post?'consumir e registrar':'simular (sem registrar)'} ${migo!.orders.length} ${migo!.orders.length===1?'OP':'OPs'} na MIGO…`:report==='MB51'&&mb51?.basis==='active'?`Aguardando o Windows executar a MB51 de ${mb51.orders.length} OPs em andamento…`:`Aguardando o Windows executar ${label(report)}…`,
+      message:report==='MIGO'?`Aguardando o Windows ${post?'consumir e registrar':'simular (sem registrar)'} ${part!.length} ${part!.length===1?'OP':'OPs'} na MIGO…`:report==='MB51'&&mb51?.basis==='active'?`Aguardando o Windows executar a MB51 de ${mb51.orders.length} OPs em andamento…`:`Aguardando o Windows executar ${label(report)}…`,
       version:versions[index]?.generation||(report==='MB51'?'new':'seed'),
       ...(report==='MB51'?{orders:mb51?.orders.length?mb51.orders:state.coois!.orders}:{}),
-      ...(report==='MIGO'?{migo:migo!.orders,post}:{}),
-    }));
+      ...(part?{migo:part,post}:{}),
+    })));
     // Rodada completa (MIGO, ou MB51, e todos os depósitos): a situação das OPs e os e-mails do dia fecham a fila.
     // Simular a MIGO também atualiza a situação, mas não manda e-mail.
     if(!options.op&&(reports.includes('MIGO')||reports.includes('MB51'))&&UPDATER_DEPOTS.every(depot=>reports.includes(depot)))jobs.push(emailJob(kind==='migo'&&!post?{statusOnly:true}:{}));
@@ -754,13 +796,14 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       });
       const report=url.searchParams.get('report');
       if(report==='MIGO'){
-        const line=(await current(db)).state.line,orders=await migoOrders(db,line?.enabled?{snapshot:await readLineOrders(db),skip:line.skip}:undefined);
-        return response({simulation:await latestMigoSimulation(db),held:orders.held,orders:orders.orders.map(({op,depot,bom,line,forecast})=>({op,depot,bom,line,forecast}))});
+        const {line,migoScope:scope}=(await current(db)).state,plan=await migoOrders(db,{line:line?.enabled?await readLineOrders(db):null,skip:line?.skip,scope});
+        const shown=({op,depot,bom,line,forecast,extra}:MigoOrder)=>({op,depot,bom,line,forecast,extra});
+        return response({simulation:await latestMigoSimulation(db),held:plan.held.map(shown),orders:plan.orders.map(shown),open:plan.open,idle:plan.idle});
       }
       if(report==='LINE'){
         // Prévia: o último chassi de cada BOM e as OPs que entrariam na fila da MIGO.
         const snapshot=url.searchParams.get('fresh')==='1'?await freshLine(db,coois):await readLineOrders(db),{line}=(await current(db)).state;
-        const orders=(await migoOrders(db,{snapshot,skip:line?.skip})).orders;
+        const orders=(await migoOrders(db,{line:snapshot,skip:line?.skip})).orders;
         return response({snapshot,error:line?.error,orders:orders.filter(order=>order.line).map(({op,depot,bom,forecast})=>({op,depot,bom,forecast}))});
       }
       if(report==='CO11N'){
@@ -830,6 +873,21 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       if(typeof data.enabled!=='boolean')throw new UpdateError('Informe se a MIGO deve seguir a linha.');
       if(data.enabled&&!await readLineOrders(db))throw new UpdateError('Leia o BOM × VIN antes de ligar.',409);
       return response(await mutate(db,state=>{state.line={...state.line,enabled:data.enabled as boolean};return publicState(state);}));
+    }
+    if(data.action==='migo-scope'){
+      const scope=MIGO_SCOPES.find(value=>value===data.scope);
+      if(!scope)throw new UpdateError('Escolha quais OPs a MIGO deve pegar.');
+      // "Normal" depende do BOM × VIN: lê a linha agora se ela nunca foi lida.
+      if(scope==='line'&&!await readLineOrders(db)){
+        if(!coois)throw new UpdateError('Leia o BOM × VIN antes de escolher Normal.',409);
+        try{const {at}=await refreshLineOrders(db,coois);await mutate(db,state=>{state.line={enabled:false,...state.line,at};});}
+        catch(error){throw new UpdateError('Não foi possível ler o BOM × VIN: '+cleanText((error as Error).message,200),409);}
+      }
+      return response(await mutate(db,state=>{
+        if(scope==='yellow'||scope==='line'){delete state.migoScope;state.line={...state.line,enabled:scope==='line'};}
+        else state.migoScope=scope;
+        return publicState(state);
+      }));
     }
     if(data.action==='email'){
       const to=parseRecipients(data.to),cc=parseRecipients(data.cc).filter(address=>!to.includes(address)),enabled=data.enabled===true;
