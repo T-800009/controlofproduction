@@ -1,11 +1,12 @@
 import type {Dataset,Row} from './materials.ts';
 import {localDataset,localMovements} from './local-mb51.ts';
+import {openWorkbook} from './workbook-file.ts';
 
 /** Keep the large SAP workbook and its millions of cells inside a dedicated
  * worker; only the joined, active BOM is returned to the page. */
 export async function parseLocalMb51(data:ArrayBuffer,base:Dataset,filename:string):Promise<{dataset:Dataset;movements:Row[]}>{
  const x=await import('xlsx');
- const book=x.read(new Uint8Array(data),{type:'array',raw:true,cellDates:false,cellHTML:false,cellFormula:false,cellText:false,dense:true});
+ const book=openWorkbook(x.read,new Uint8Array(data),{raw:true,cellDates:false,cellHTML:false,cellFormula:false,cellText:false,dense:true});
  const moves=localMovements(book.SheetNames,name=>x.utils.sheet_to_json<unknown[]>(book.Sheets[name],{header:1,raw:true,blankrows:false,defval:null,range:0}),base.ops);
  return {dataset:localDataset(base,moves,filename),movements:moves};
 }

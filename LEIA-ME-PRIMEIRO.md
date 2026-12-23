@@ -10,6 +10,14 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-208 — Arquivo do SAP incompleto e KOB1 cortada
+
+- O erro **"Bad compressed size: 0 != 282"** aparecia quando a exportação do SAP parava antes do fim: o arquivo existe, mas falta o índice que fica no final. Agora, em todas as abas que leem planilha, a mensagem diz que o arquivo está incompleto e o que fazer.
+- **CHECK BOMS → Enviar arquivos**: o aviso aparece dentro do quadro do arquivo com problema (KOB1 ou ZPP009), com o nome do arquivo escolhido ao lado do botão.
+- **KOB1 com exatamente 5.000 lançamentos** (ou múltiplo) recebe um aviso, porque é o limite do SAP: o que ficou de fora aparece como sem consumo. Vale para o arquivo enviado e para a aba KOB1 do Sheets.
+
+---
+
 # MB51-207 — Part number em todas as OPs (CHECK BOMS)
 
 - No CHECK BOMS, acima da lista de OPs, há a busca **Part number nas OPs**. Digite o código (com ou sem traço), um pedaço dele ou a descrição e veja uma tabela com uma linha por OP da BOM selecionada: **Sim**, **Parcial**, **Não**, **Conferir** ou **Fora da OP**.

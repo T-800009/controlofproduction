@@ -2,6 +2,7 @@ import {lazy,Suspense,useDeferredValue,useEffect,useMemo,useRef,useState,type Re
 import {ArrowLeft,ArrowRight,Check,ChevronDown,ClipboardList,Download,FileSpreadsheet,Info,Mail,MessageSquare,RefreshCw,Search,TriangleAlert,X} from 'lucide-react';
 import {readBomAnaCheck} from '@/lib/ana-bom-client';
 import {anaUploadedCheck} from '@/lib/ana-upload';
+import {KOB1_CUT_PREFIX} from '@/lib/kob1-limit';
 import type {Dataset} from '@/lib/materials';
 import type {AnaCoverage,AnaRecord} from '@/lib/ana-check';
 import {anaAuxiliaryOutcome,anaReviewCounts,anaReviewDefaultFilter,anaReviewDescription,anaReviewMatches,anaReviewOrders,anaReviewOutcome,anaReviewQuantities,anaReviewRows,type AnaReviewFilter,type AnaReviewOrder} from '@/lib/ana-review';
@@ -190,7 +191,8 @@ export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange
  const pages=Math.max(1,Math.ceil(filtered.length/materialPageSize)),current=Math.min(page,pages-1);
  const visible=filtered.slice(current*materialPageSize,(current+1)*materialPageSize);
  const mb51UnitWarning=result?.warnings.find(warning=>warning.startsWith('A MB51 lida não informa UM básica'));
- const sourceWarnings=result?.warnings.filter(warning=>warning!==mb51UnitWarning&&!warning.startsWith('Conferência independente'))||[];
+ const kobCutWarning=result?.warnings.find(warning=>warning.startsWith(KOB1_CUT_PREFIX));
+ const sourceWarnings=result?.warnings.filter(warning=>warning!==mb51UnitWarning&&warning!==kobCutWarning&&!warning.startsWith('Conferência independente'))||[];
  const emailRows=useMemo(()=>{
   if(orderRows)return anaReviewRows(orderRows,filter,query,true);
   const allowed=new Set(orders.filter(item=>matchesOrderFilter(item,orderFilter)).map(item=>item.op));
@@ -329,6 +331,7 @@ export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange
     <summary><TriangleAlert size={16}/>Avisos da leitura <b>{fmt(sourceWarnings.length)}</b></summary>
     <ul>{sourceWarnings.map(warning=><li key={warning}>{warning}</li>)}</ul>
    </details>}
+   {kobCutWarning&&<div className="ana-review-warning" role="note"><TriangleAlert size={18}/><p>{kobCutWarning}</p></div>}
    {mb51UnitWarning&&<div className="ana-review-warning" role="note"><TriangleAlert size={18}/><p>{mb51UnitWarning}</p></div>}
    <div ref={partPanel}><AnaPartSearch rows={result.rows} orders={result.orders} bomLabel={`${result.bomScope.name} · ${result.bomScope.revision}`} query={partQuery} onQuery={setPartQuery}
     onOpen={row=>setDetail({op:row.op,material:row.material,row})} onError={setError}/></div>

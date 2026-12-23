@@ -168,6 +168,31 @@ test('CHECK BOMS: BOM × OP limits the scope, preserves unknown OPs and exports 
  excelDownloadHandler=null;ui.assertHealthy();
 });
 
+test('CHECK BOMS: envio mostra qual arquivo está incompleto e avisa quando a KOB1 vem cortada',async t=>{
+ const ui=await mount(t,{url:'https://portal.test/?modulo=ana'});
+ await ui.settle(()=>ui.container.querySelector('select[aria-label="BOM do CHECK BOMS"]').value===bom.id);
+ await ui.click('button[aria-controls="ana-upload-area"]');
+ const sheet=rows=>{const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet(rows),'Data');return new Uint8Array(xlsx.write(book,{type:'array',bookType:'xlsx',compression:true}));};
+ const pick=async(source,name,bytes)=>{const input=ui.container.querySelector(`input[aria-label="Enviar arquivo ${source}"]`);
+  Object.defineProperty(input,'files',{configurable:true,value:[{name,size:bytes.length,arrayBuffer:async()=>bytes.slice().buffer}]});
+  await act(async()=>input.dispatchEvent(new window.Event('change',{bubbles:true})));};
+ const card=source=>ui.container.querySelector(`input[aria-label="Enviar arquivo ${source}"]`).closest('.ana-upload-grid>div');
+ const compare=()=>[...ui.container.querySelectorAll('.ana-upload button')].find(button=>/Conferir KOB1/.test(button.textContent));
+ await pick('KOB1','KOB1.xlsx',sheet([['Ordem','Material','Qtd.total entrada'],...Array.from({length:5000},()=>[bom.ops[0],'001-A',1]),['','',5000]]));
+ await ui.settle(()=>card('KOB1').querySelector('select'));
+ assert.match(card('KOB1').textContent,/KOB1\.xlsx/);assert.match(card('KOB1').textContent,/5\.001 linhas/);assert.match(card('KOB1').querySelector('[role="note"]').textContent,/exatamente 5\.000 lançamentos/);
+ const zpp=sheet([['Pro. No.','SAP No.','BOM QTY'],...bom.ops.map(op=>[op,'001-A',3])]);
+ await pick('ZPP009','ZPP009.xlsx',zpp.slice(0,zpp.length>>1));
+ await ui.settle(()=>card('ZPP009').querySelector('[role="alert"]'));
+ assert.match(card('ZPP009').querySelector('[role="alert"]').textContent,/arquivo está incompleto/);assert.match(card('ZPP009').textContent,/ZPP009\.xlsx/);
+ assert.equal(card('KOB1').querySelector('[role="alert"]'),null);assert.equal(compare().disabled,true);
+ await pick('ZPP009','ZPP009.xlsx',zpp);await ui.settle(()=>card('ZPP009').querySelector('select'));
+ assert.equal(card('ZPP009').querySelector('[role="alert"]'),null);assert.equal(compare().disabled,false);
+ await act(async()=>compare().click());await ui.settle(()=>ui.container.querySelectorAll('.ana-op-card').length===2);
+ assert.ok([...ui.container.querySelectorAll('.ana-review-warning')].some(note=>/A KOB1 parece cortada/.test(note.textContent)));
+ ui.assertHealthy();
+});
+
 test('CHECK BOMS: BOM × OP busca um part number em todas as OPs e responde Sim ou Não',async t=>{
  let exported;
  const ui=await mount(t,{url:'https://portal.test/?modulo=ana',respond(url){

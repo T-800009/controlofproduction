@@ -1,5 +1,9 @@
 // PT → EN · CHECK ANA (conferência, gráficos, observações, e-mail) e janela Acesso/uso do Cloudflare.
 export const text: Record<string, string> = {
+  "O arquivo está incompleto: a exportação ou o download parou antes do fim. Exporte de novo, espere o SAP terminar e confira se ele abre no Excel antes de enviar.": "The file is incomplete: the export or download stopped before the end. Export it again, wait for SAP to finish and check that it opens in Excel before sending.",
+  "Trocar arquivo": "Change file",
+  "Escolher arquivo": "Choose file",
+  "Nenhum arquivo escolhido": "No file chosen",
   "Part number nas OPs": "Part number across orders",
   "Digite um código e veja em quais OPs desta BOM ele foi consumido.": "Type a code to see which orders of this BOM consumed it.",
   "Buscar part number nas OPs": "Search part number across orders",
@@ -499,6 +503,8 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "A KOB1 parece cortada: tem exatamente {} lançamentos, um limite do SAP. O que ficou de fora aparece como sem consumo. Na KOB1, aumente o número máximo de ocorrências ou filtre pelas OPs e exporte de novo.": "KOB1 looks truncated: it has exactly {} postings, an SAP limit. Whatever was left out shows as not consumed. In KOB1, raise the maximum number of hits or filter by order and export again.",
+  "Não foi possível abrir esta planilha. Abra no Excel, salve como .xlsx e envie de novo. ({})": "This spreadsheet could not be opened. Open it in Excel, save it as .xlsx and send it again. ({})",
   "KOB1: {} cópias idênticas do mesmo documento foram ignoradas na soma. Veja as linhas nos detalhes do material.": "KOB1: {} identical copies of the same document were excluded from the total. See the rows in material details.",
   "Copiar MIGO {}": "Copy MIGO {}",
   "Revisando a redação: {} de {} textos…": "Revising wording: {} of {} texts…",

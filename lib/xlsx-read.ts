@@ -10,6 +10,7 @@
  * Sem Worker (testes em Node/jsdom), a leitura é feita direto, com o mesmo resultado.
  */
 import type { ParsingOptions, WorkBook } from "xlsx";
+import { openWorkbook } from "./workbook-file.ts";
 
 export const READ_TIMEOUT_MS = 60_000;
 
@@ -17,14 +18,14 @@ export async function readWorkbook(data: ArrayBuffer | Uint8Array, options: Pars
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (typeof Worker === "undefined") {
     const x = await import("xlsx");
-    return x.read(bytes, { ...options, type: "array" });
+    return openWorkbook(x.read, bytes, options);
   }
   let worker: Worker;
   try {
     worker = new Worker(new URL("./xlsx-read-worker.ts", import.meta.url), { type: "module" });
   } catch {
     const x = await import("xlsx");
-    return x.read(bytes, { ...options, type: "array" });
+    return openWorkbook(x.read, bytes, options);
   }
   try {
     return await new Promise<WorkBook>((resolve, reject) => {

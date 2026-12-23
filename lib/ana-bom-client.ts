@@ -3,6 +3,7 @@ import {decodeAnaSource,clearAnaCache} from './ana-client.ts';
 import {anaReader} from './ana-columns.ts';
 import {buildAnaBomCheck} from './ana-bom.ts';
 import {clearAutomaticCache,readAnaBomConsumption} from './automatic-client.ts';
+import {kob1Cut,kob1CutWarning} from './kob1-limit.ts';
 import type {Dataset,Row} from './materials.ts';
 
 /** Each manual refresh reads the current registration and all three source channels. */
@@ -28,6 +29,7 @@ export async function readBomAnaCheck(id:string,files?:{kob:Row[];zpp:Row[]}){
  if(mb51.status==='rejected')warnings.push(`MB51 não atualizada: ${mb51.reason instanceof Error?mb51.reason.message:'falha na leitura'}. As quantidades MB51 ficam em branco.`);
  const synced=mb51.status==='fulfilled'?mb51.value:null;
  const result=buildAnaBomCheck(kob.value,zpp.value,base,synced),d=result.diagnostics;
+ const cut=kob1Cut(kob.value);if(cut)warnings.push(kob1CutWarning(cut));
  const duplicates=result.rows.reduce((total,row)=>total+(row.kobEvidence?.duplicates||0),0);
  if(duplicates)warnings.push(`KOB1: ${duplicates} cópias idênticas do mesmo documento foram ignoradas na soma. Veja as linhas nos detalhes do material.`);
  if(d.kobWithoutOrder||d.zppWithoutOrder)warnings.push(`${d.kobWithoutOrder+d.zppWithoutOrder} linhas com material sem OP ficaram fora do cálculo.`);
