@@ -8,6 +8,7 @@ import {anaAuxiliaryOutcome,anaReviewCounts,anaReviewDefaultFilter,anaReviewDesc
 import AnaUpload from './ana-upload';
 import AnaMaterialMigos from './ana-material-migos';
 import AnaKob1Proof from './ana-kob1-proof';
+import AnaPartSearch from './ana-part-search';
 import {PcpHelpButton} from './pcp-assistant';
 import TableViewport from '@/components/table-viewport';
 import './ana-independent.css';
@@ -148,6 +149,7 @@ export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange
  useEffect(()=>{onAssistantOrder?.(order);return ()=>onAssistantOrder?.('');},[order,onAssistantOrder]);
  const [orderFilter,setOrderFilter]=useState<OrderFilter>('all'),[orderPage,setOrderPage]=useState(0);
  const [query,setQuery]=useState(''),[filter,setFilter]=useState<AnaReviewFilter>('all'),[page,setPage]=useState(0);
+ const [partQuery,setPartQuery]=useState(''),partPanel=useRef<HTMLDivElement>(null);
  const scrapView=filter==='scrap';
  const [detail,setDetail]=useState<Detail|null>(null),[emailOpen,setEmailOpen]=useState(false);
  const running=useRef(false),request=useRef(0),activeBom=useRef(bom),orderSearchRef=useRef<HTMLInputElement>(null),materialHeading=useRef<HTMLHeadingElement>(null);
@@ -156,7 +158,7 @@ export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange
   request.current++;running.current=false;setBusy(false);
   setResult(null);setSource(null);setError('');setUploadOpen(false);
   setOrder('');setOrderQuery('');setOrderFilter('all');setOrderPage(0);
-  setDetail(null);setEmailOpen(false);
+  setDetail(null);setEmailOpen(false);setPartQuery('');
   return()=>{request.current++;};
  },[bom]);
  const search=useDeferredValue(query),opSearch=useDeferredValue(orderQuery);
@@ -328,6 +330,8 @@ export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange
     <ul>{sourceWarnings.map(warning=><li key={warning}>{warning}</li>)}</ul>
    </details>}
    {mb51UnitWarning&&<div className="ana-review-warning" role="note"><TriangleAlert size={18}/><p>{mb51UnitWarning}</p></div>}
+   <div ref={partPanel}><AnaPartSearch rows={result.rows} orders={result.orders} bomLabel={`${result.bomScope.name} · ${result.bomScope.revision}`} query={partQuery} onQuery={setPartQuery}
+    onOpen={row=>setDetail({op:row.op,material:row.material,row})} onError={setError}/></div>
    <div className={`ana-check-grid${orderRows?' has-selection':''}`}>
     <aside className="panel ana-review-orders" aria-labelledby="ana-orders-title">
      <header className="ana-orders-heading">
@@ -392,7 +396,8 @@ export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange
        {item.label}<b>{fmt(item.value==='all'?scoped.length:counts[item.value])}</b>
       </button>)}
      </div>
-     <p className="ana-review-table-caption" role="status">{`${fmt(filtered.length)} materiais neste filtro`}</p>
+     <p className="ana-review-table-caption" role="status">{`${fmt(filtered.length)} materiais neste filtro`}
+      {filtered.length===1&&<button type="button" className="ana-quiet-button ana-part-jump" onClick={()=>{setPartQuery(filtered[0].material);partPanel.current?.scrollIntoView?.({behavior:'smooth',block:'start'});}}>Ver {filtered[0].material} em todas as OPs</button>}</p>
      {visible.length?<>
       <TableViewport label="Materiais da OP">
        <table className="ana-material-table" role="table">

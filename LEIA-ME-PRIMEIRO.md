@@ -10,6 +10,15 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-207 — Part number em todas as OPs (CHECK BOMS)
+
+- No CHECK BOMS, acima da lista de OPs, há a busca **Part number nas OPs**. Digite o código (com ou sem traço), um pedaço dele ou a descrição e veja uma tabela com uma linha por OP da BOM selecionada: **Sim**, **Parcial**, **Não**, **Conferir** ou **Fora da OP**.
+- Quem responde é a **MB51** (261 − 262), sem o SCRAP do depósito 1500, que aparece na observação. A KOB1 fica em outra coluna: quando ela ainda está zerada e a MB51 já tem o consumo, a resposta é Sim.
+- OP sem leitura na MB51 aparece como **Conferir**, nunca como Não. Se a MB51 não trouxer a OP mas a KOB1 tiver consumo, a resposta usa a KOB1 e avisa.
+- Dentro da OP, quando a busca deixa um material só, o botão **Ver … em todas as OPs** abre a mesma tabela. **Exportar Excel** leva a tabela com os documentos da MB51.
+
+---
+
 # MB51-206 — O robô envia o e-mail do BOM × OP, e cada OP traz os itens OK e em falta
 
 **E-mail automático = o do botão "Enviar por e-mail" do BOM × OP**

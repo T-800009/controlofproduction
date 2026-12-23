@@ -168,6 +168,38 @@ test('CHECK BOMS: BOM × OP limits the scope, preserves unknown OPs and exports 
  excelDownloadHandler=null;ui.assertHealthy();
 });
 
+test('CHECK BOMS: BOM × OP busca um part number em todas as OPs e responde Sim ou Não',async t=>{
+ let exported;
+ const ui=await mount(t,{url:'https://portal.test/?modulo=ana',respond(url){
+  if(url.pathname==='/api/ana-source')return url.searchParams.get('sheet')==='KOB1'
+   ?gviz(['Ordem','Material','Qtd.total entrada','Unidade'],[[bom.ops[1],'001-A',3,'PCS']])
+   :gviz(['Ordem','Material','BOM QTY','Unidade'],[[bom.ops[0],'001-A',3,'PCS'],[bom.ops[1],'001-A',3,'PCS']]);
+  if(url.pathname==='/api/automatic'&&url.searchParams.get('id')?.startsWith('consumo:'))return gviz(['Material','Ordem','Quantidade','Tipo de movimento','UM básica','Centro'],[['001-A',bom.ops[0],-3,261,'PCS','BR02'],['OUTRO',bom.ops[1],-1,261,'PCS','BR02']]);
+  return apiResponse(url);
+ }});
+ await ui.settle(()=>ui.container.querySelector('select[aria-label="BOM do CHECK BOMS"]').value===bom.id);
+ await ui.click('.ana-source-actions button','Consultar Sheets');
+ await ui.settle(()=>ui.container.querySelectorAll('.ana-op-card').length===2);
+ const input=ui.container.querySelector('input[aria-label="Buscar part number nas OPs"]');
+ assert.equal(ui.container.querySelector('.ana-part-table'),null);
+ await typeInto(input,'001-a');
+ await ui.settle(()=>ui.container.querySelector('.ana-part-table'));
+ const read=()=>Object.fromEntries([...ui.container.querySelectorAll('.ana-part-table tbody tr')].map(row=>[row.querySelector('th').textContent,row.querySelector('.ana-part-answer').textContent]));
+ assert.deepEqual(read(),{[bom.ops[0]]:'Sim',[bom.ops[1]]:'Não'});
+ assert.match(ui.container.querySelector('.ana-part-table').textContent,/KOB1 mostra 3/);
+ excelDownloadHandler=book=>{exported=xlsx.utils.sheet_to_json(book.Sheets['Material nas OPs']);};
+ await ui.click('.ana-part-title button','Exportar Excel');await ui.settle(()=>exported);assert.deepEqual(exported.map(row=>row['Consumido?']),['Sim','Não']);
+ await ui.click('.ana-part .ana-review-tabs button','Não1');assert.deepEqual(read(),{[bom.ops[1]]:'Não'});
+ await ui.click('button[aria-label="Limpar part number"]');await ui.settle(()=>!ui.container.querySelector('.ana-part-table'));
+ // Dentro da OP, com um material só na lista, o atalho leva para a mesma tabela.
+ const card=[...ui.container.querySelectorAll('.ana-op-card')].find(button=>button.textContent.includes(bom.ops[0]));
+ await act(async()=>card.click());await ui.settle(()=>ui.container.querySelector('.ana-review-materials'));
+ await typeInto(ui.container.querySelector('input[aria-label="Buscar material na OP"]'),'001-A');
+ await ui.settle(()=>ui.container.querySelector('.ana-part-jump'));await ui.click('.ana-part-jump','Ver 001-A em todas as OPs');
+ await ui.settle(()=>ui.container.querySelector('.ana-part-table'));assert.equal(input.value,'001-A');
+ excelDownloadHandler=null;ui.assertHealthy();
+});
+
 test('CHECK BOMS: BOM × OP keeps zero green with an MB51 unit warning and exports the warning separately',async t=>{
  let exported;
  const ui=await mount(t,{url:'https://portal.test/?modulo=ana',respond(url){
