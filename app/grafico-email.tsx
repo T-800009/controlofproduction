@@ -12,6 +12,9 @@ import { summarizeOpProgress } from "@/lib/op-progress";
 import { warehouseReport, warehouseWorkbook } from "@/lib/warehouse";
 import { buildEml } from "@/lib/form-email";
 import { chartDates, consumoChart, emailScope, graficoEmail, graficoFileName, materialsToSend, statusChart, type ChartImage, type ChartSvg } from "@/lib/grafico-email";
+import { requestJson } from "@/lib/api";
+import { scrapOrders } from "@/lib/scrap-orders";
+import type { ScrapForm } from "@/lib/scrap-form";
 import { PORTAL_VERSION } from "@/lib/version";
 
 /* Destinatários e assinatura ficam no navegador, como nos outros e-mails do portal. */
@@ -40,6 +43,16 @@ const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 const count = (value: number) => value.toLocaleString("pt-BR");
 const when = (value: string) => (value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
 type Control = ControlState;
+const MB51_NAMES: Record<string, string> = { "Arquivo MB51 importado": "MB51 · Arquivo importado", "Conector SAP": "MB51 · Robô SAP", "Google Sheets": "MB51 · Google Sheets" };
+/** Uma linha por MB51 lida, com a hora de cada uma e quanto ela acrescentou. */
+const mb51Rows = (data: Dataset) =>
+  data.mb51Sources?.length
+    ? data.mb51Sources.map(({ label, rows, added, readAt }, index) => ({
+        name: MB51_NAMES[label] || label,
+        source: `${count(rows)} movimentos\n${!index ? "base principal" : added ? `${count(added)} que não estavam nas anteriores` : "todos já estavam nas anteriores"}`,
+        updatedAt: readAt,
+      }))
+    : [{ name: "BOM × MB51", source: data.source, updatedAt: data.updatedAt }];
 const safeName = (text: string) => text.replace(/[\\/:*?"<>|·]+/g, " ").replace(/\s+/g, " ").trim();
 
 function saveFile(bytes: Uint8Array, name: string, type: string) {
@@ -101,12 +114,13 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
   const [to, setTo] = useState(() => store.get(TO_KEY) || store.get(DOSSIE_TO_KEY));
   const [cc, setCc] = useState(() => store.get(CC_KEY));
   const [sender, setSender] = useState(() => store.get(SENDER_KEY));
-  const [want, setWant] = useState({ status: true, consumo: true, materials: true, excel: true, chassis: true, kpis: true });
+  const [want, setWant] = useState({ status: true, consumo: true, materials: true, excel: true, chassis: true, kpis: true, scrap: true });
   const [busy, setBusy] = useState(""),
     [done, setDone] = useState(""),
     [error, setError] = useState("");
   const [control, setControl] = useState<Control>({ state: "loading", canImport: false, data: null });
   const [factoryCoois, setFactoryCoois] = useState<{ bomId: string; rows: Row[] } | null>(null);
+  const [forms, setForms] = useState<{ list: ScrapForm[]; readAt: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const bom = { name: data.name, revision: data.revision, updatedAt: data.updatedAt };
   const bomLabel = `${data.name} · ${data.revision}`;
@@ -134,6 +148,19 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
     );
     return () => { alive = false; };
   }, [data.id]);
+  // SCRAP FORM do portal: sem eles, a seção mostra só o que está na MB51.
+  useEffect(() => {
+    let alive = true;
+    void requestJson("/api/scrap-forms").then(
+      (body: { forms?: ScrapForm[] }) => { if (alive && Array.isArray(body?.forms)) setForms({ list: body.forms, readAt: new Date().toISOString() }); },
+      () => {},
+    );
+    return () => { alive = false; };
+  }, []);
+  const scrap = useMemo(
+    () => (sourceReady ? scrapOrders({ ops: summary.map((item) => item.op), rows, evidence: data.mb51Evidence, forms: forms?.list ?? null }) : null),
+    [sourceReady, summary, rows, data.mb51Evidence, forms],
+  );
   const lot = useMemo(() => (control.data ? lotForBom(control.data.rows, data) : null), [control.data, data.name, data.revision]);
   const factoryReport = useMemo(() => control.data && factoryCoois?.bomId === data.id
     ? bomVinReport(data, control.data.rows, factoryCoois.rows) : null, [control.data, data, factoryCoois, ops]);
@@ -150,8 +177,8 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
   }, [control.data, factoryReport, lot, ops]);
   const linked = summary.filter((item) => byOp.has(item.op)).length;
   // O que dá para mandar agora: o consumo precisa da MB51; a lista, também dos saldos e das marcações.
-  const can = { status: summary.length > 0, consumo: sourceReady && summary.length > 0, materials: sourceReady && ready, chassis: linked > 0 };
-  const use = { status: want.status && can.status, consumo: want.consumo && can.consumo, materials: want.materials && can.materials, chassis: want.chassis && can.chassis, kpis: want.kpis && can.status };
+  const can = { status: summary.length > 0, consumo: sourceReady && summary.length > 0, materials: sourceReady && ready, chassis: linked > 0, scrap: !!scrap && summary.length > 0 };
+  const use = { status: want.status && can.status, consumo: want.consumo && can.consumo, materials: want.materials && can.materials, chassis: want.chassis && can.chassis, kpis: want.kpis && can.status, scrap: want.scrap && can.scrap };
   const excel = use.materials && want.excel;
   const chassis = use.chassis && lot?.lot && control.data ? { lot: lot.lot, importedAt: control.data.importedAt, byOp, factoryLine: factoryReport?.factoryLine, dateBased: factoryReport?.dateBased, reviewByOp: new Map((factoryReport?.rows||[]).filter(row=>row.op&&!row.chassis).map(row=>[row.op!,vinSituation(row)])) } : undefined;
   const charts = useMemo(() => {
@@ -164,14 +191,20 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
   const link = typeof location !== "undefined" ? `${location.origin}/?bom=${encodeURIComponent(data.id)}&modulo=grafico` : "";
   const excelName = `Materiais a enviar ${safeName(bomLabel)} ${now.toLocaleDateString("pt-BR").replace(/\//g, "-")}.xlsx`;
   const message = (images: ChartImage[]) =>
-    graficoEmail({ bom, summary, statuses, items: report.items, consumption: sourceReady, materials: use.materials, charts: images, attachment: excel ? excelName : undefined, sender, link, now, skipped: scope.skipped, chassis, kpis: use.kpis, rows, warehouseReady: can.materials, sources: [
-      { name: "BOM × MB51", source: data.source, updatedAt: data.updatedAt },
-      { name: "SCRAP conciliado", source: data.scrapSource },
+    graficoEmail({ bom, summary, statuses, items: report.items, consumption: sourceReady, materials: use.materials, charts: images, attachment: excel ? excelName : undefined, sender, link, now, skipped: scope.skipped, chassis, kpis: use.kpis, rows, warehouseReady: can.materials, scrap: use.scrap && scrap ? scrap : undefined, sources: [
+      ...mb51Rows(data),
+      ...(use.scrap && scrap
+        ? [
+            { name: "SCRAP · depósito 1500", source: `MB51, saídas 261 − 262\n${scrap.postings ? `${count(scrap.postings)} ${scrap.postings === 1 ? "movimento" : "movimentos"} em ${count(scrap.postedOps)} ${scrap.postedOps === 1 ? "OP" : "OPs"}` : "nenhum movimento nestas OPs"}`, updatedAt: data.updatedAt },
+            { name: "SCRAP FORM", source: forms ? `Portal\n${scrap.forms ? `${count(scrap.forms)} ${scrap.forms === 1 ? "formulário" : "formulários"} com estas OPs` : "nenhum formulário com estas OPs"}` : "", updatedAt: forms?.readAt },
+          ]
+        : []),
       ...(can.materials ? [{ name: `${depot} · Produção`, source: stocks[0]?.source, updatedAt: stocks[0]?.updatedAt }, { name: "2000 · Warehouse", source: stocks[1]?.source, updatedAt: stocks[1]?.updatedAt }] : []),
+      ...(use.scrap && stocks[2] ? [{ name: "1500 · Saldo", source: stocks[2].source, updatedAt: stocks[2].updatedAt }] : []),
     ] });
   const preview = useMemo(
     () => message(charts.map((chart) => ({ id: chart.id, title: chart.title, alt: chart.alt, width: chart.width, height: chart.height, src: svgDataUrl(chart.svg) }))),
-    [charts, report, use.materials, use.kpis, excel, sender, sourceReady, scope.skipped, chassis?.lot, byOp, use.chassis, rows, stocks, can.materials, data, summary, statuses],
+    [charts, report, use.materials, use.kpis, excel, sender, sourceReady, scope.skipped, chassis?.lot, byOp, use.chassis, rows, stocks, can.materials, data, summary, statuses, scrap, use.scrap, forms],
   );
   const states = { complete: 0, waiting: 0 };
   for (const op of ops) {
@@ -374,6 +407,13 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
               <span>
                 Planilha em anexo
                 <small>com as quantidades por OP (a mesma do WAREHOUSE)</small>
+              </span>
+            </label>
+            <label>
+              <input type="checkbox" checked={use.scrap} disabled={!can.scrap} onChange={toggle("scrap")} />
+              <span>
+                SCRAP das OPs
+                <small>{!scrap ? "precisa da MB51 atualizada" : scrap.items.length ? `${count(scrap.items.filter((item) => item.posted).length)} do 1500 · ${count(scrap.items.filter((item) => item.formQuantity).length)} em SCRAP FORM · ${count(scrap.items.filter((item) => item.state === "excess").length)} só acima da BOM` : "nenhum nestas OPs"}</small>
               </span>
             </label>
             <label>

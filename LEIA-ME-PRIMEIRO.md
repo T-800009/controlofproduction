@@ -10,6 +10,17 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-204 — E-mail do GRÁFICO: SCRAP das OPs e fontes legíveis
+
+- Nova seção **SCRAP das OPs**, por material e OP, só com as OPs do e-mail: o que saiu do **depósito 1500** na MB51 (261 − 262), o que está em **SCRAP FORM** no portal e o que a OP consumiu **acima da BOM**. Pode ser desmarcada em "O que vai no e-mail".
+- O consumo do 1500 já faz parte do líquido da OP: a seção só mostra em separado, nada é somado de novo. Quando a BOM só fecha contando a peça do 1500, a linha avisa.
+- Situações: Conciliado, Lançado no 1500 (classe C não precisa de SCRAP FORM), Lançado junto na OP, Sem SCRAP FORM, Sem saída do 1500, Quantidade diferente e Acima da BOM. Rascunho de SCRAP FORM não conta.
+- Material que passa da BOM em mais da metade das OPs sai da lista e vira aviso: a diferença é da BOM, não SCRAP.
+- **Fontes e atualização dos KPIs**: uma linha por MB51 lida (arquivo importado, Google Sheets, robô SAP), com quantidade e hora de cada uma, mais o SCRAP do 1500, os SCRAP FORM e o saldo do 1500. Saiu a linha "SCRAP conciliado · Leitura não informada".
+- Código: `lib/scrap-orders.ts`; `mb51Sources` em `lib/automatic-client.ts`.
+
+---
+
 # MB51-203 — Fim da rodada: BOM × OP atualizado e um e-mail por BOM
 
 - A ordem da rodada é MIGO → BOM × OP (faltas, OK e cor da OP) → MB51 → depósitos → **um e-mail para cada BOM**. Também vale para "Atualizar tudo" e para a atualização automática, que terminam na MB51 e nos depósitos.

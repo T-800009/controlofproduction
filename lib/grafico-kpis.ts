@@ -3,6 +3,7 @@ import type { Row } from "./materials.ts";
 import { progressLabel, summarizeOpProgress, type OpProgress } from "./op-progress.ts";
 import type { OpStatuses } from "./op-status.ts";
 import type { WarehouseItem } from "./warehouse.ts";
+import type { ScrapOrders } from "./scrap-orders.ts";
 
 export type EmailKpi = { label: string; value: string; criterion: string };
 export type KpiSource = { name: string; source?: string; updatedAt?: string };
@@ -15,6 +16,8 @@ export type GraficoKpiInput = {
   warehouseReady: boolean;
   /** Linhas consolidadas da mesma BOM. Preservam a diferença SAP mesmo com item OK. */
   rows?: Row[];
+  /** SCRAP das mesmas OPs (lib/scrap-orders.ts). */
+  scrap?: ScrapOrders;
 };
 
 const count = (value: number) => value.toLocaleString("pt-BR");
@@ -59,6 +62,15 @@ export function graficoKpis(input: GraficoKpiInput): EmailKpi[] {
       );
     }
   }
+  if (input.consumption && input.scrap) {
+    const { items } = input.scrap;
+    const open = items.filter((item) => ["review", "not-posted", "different", "no-form"].includes(item.state)).length;
+    metrics.push({
+      label: "SCRAP nas OPs",
+      value: items.length ? `${count(items.length)} ${items.length === 1 ? "caso" : "casos"} · ${open ? `${count(open)} a conciliar` : "nenhum a conciliar"}` : "nenhum",
+      criterion: "Saída do depósito 1500 na MB51 (261 − 262), SCRAP FORM do portal e consumo acima da BOM, cruzados por material + OP. Já faz parte do consumo da OP; não é somado de novo.",
+    });
+  }
   if (input.consumption && input.warehouseReady) {
     const covered = input.items.filter((item) => item.request === 0).length;
     const unknown = input.items.filter((item) => item.request === null || item.state === "review").length;
@@ -72,5 +84,5 @@ export function graficoKpis(input: GraficoKpiInput): EmailKpi[] {
   return metrics;
 }
 
-export const KPI_METHOD = "Percentuais por contagem de combinações consolidadas, sem somar unidades diferentes nem tirar média dos percentuais das OPs. Consumo = 261 líquido de 262, com SCRAP conciliado sem duplicar. Diferença SAP não comprova falta física. Para solicitar: usar primeiro o depósito da fábrica (BC12: 7000; BC22: 7001); depois, o 2000. OP concluída, item OK e KIT ficam fora dos pedidos. Base vazia ou inteiramente desconhecida aparece como —.";
+export const KPI_METHOD = "Percentuais por contagem de combinações consolidadas, sem somar unidades diferentes nem tirar média dos percentuais das OPs. Consumo = 261 líquido de 262, com o SCRAP do 1500 já incluído na OP, sem somar duas vezes. Diferença SAP não comprova falta física. Para solicitar: usar primeiro o depósito da fábrica (BC12: 7000; BC22: 7001); depois, o 2000. OP concluída, item OK e KIT ficam fora dos pedidos. Base vazia ou inteiramente desconhecida aparece como —.";
 

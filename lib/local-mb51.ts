@@ -58,7 +58,7 @@ export function localDataset(base:Dataset,movements:Row[],filename:string):Datas
  if(!covered)throw Error('Nenhum movimento 261/262 de BR02 para as OPs desta BOM. Confira o arquivo e a BOM selecionada.');
  const source='MB51 local · '+filename+' · '+covered+'/'+result.ops.length+' OPs com movimentos · '+result.matched+' lançamentos válidos · '+result.duplicates+' duplicatas · '+result.ignored+' ignorados';
  return {...base,source,rows:result.rows,updatedAt:new Date().toISOString(),
-  registeredBomRows:rows,sapPlanning:undefined,mb51SourceByOp:undefined,
+  registeredBomRows:rows,sapPlanning:undefined,mb51SourceByOp:undefined,mb51Sources:undefined,
   scrap:undefined,scrapSource:'Conferência somente pela MB51 importada',coois:undefined,cooisSource:undefined,
   mb51Mode:'movement-type',mb51Evidence:result.mb51Evidence,mb51OrderCoverage:result.mb51OrderCoverage};
 }

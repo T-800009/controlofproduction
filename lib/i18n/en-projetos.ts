@@ -323,6 +323,8 @@ export const text: Record<string, string> = {
   "concluídas ·": "completed ·",
   "aguardando Warehouse": "waiting for Warehouse",
   "Gráfico de consumo por classe": "Consumption by class chart",
+  "SCRAP das OPs": "Order SCRAP",
+  "nenhum nestas OPs": "none in these orders",
   "% de materiais atendidos por OP (A, B e C)": "% of materials fulfilled per order (A, B and C)",
   "precisa da MB51 atualizada": "needs MB51 refreshed",
   "Lista dos materiais a enviar": "List of materials to send",

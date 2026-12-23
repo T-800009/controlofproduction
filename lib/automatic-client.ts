@@ -97,7 +97,7 @@ async function readScrap(movements:Row[]):Promise<{scrap:Row[]|undefined;scrapSo
 }
 function consumptionDataset(base:Dataset,part:ReturnType<typeof joinConsumption>&{sourceByOp?:Dataset['mb51SourceByOp']},scrap:{scrap:Row[]|undefined;scrapSource:string},readAt:string):Dataset{
  const {joined,source}=part;
- return {...base,rows:joined.rows,ops:joined.ops,source,mb51SourceByOp:part.sourceByOp,coois:undefined,cooisSource:undefined,scrap:scrap.scrap,scrapSource:scrap.scrapSource,mb51Mode:'movement-type',mb51OrderCoverage:joined.mb51OrderCoverage,mb51Evidence:joined.mb51Evidence,updatedAt:readAt||new Date().toISOString(),sheetId:undefined,sheetName:undefined};
+ return {...base,rows:joined.rows,ops:joined.ops,source,mb51SourceByOp:part.sourceByOp,mb51Sources:undefined,coois:undefined,cooisSource:undefined,scrap:scrap.scrap,scrapSource:scrap.scrapSource,mb51Mode:'movement-type',mb51OrderCoverage:joined.mb51OrderCoverage,mb51Evidence:joined.mb51Evidence,updatedAt:readAt||new Date().toISOString(),sheetId:undefined,sheetName:undefined};
 }
 export async function readAutomatic(base:Dataset):Promise<Dataset>{
  const kind=base.id.startsWith('consumo:')?'consumo':base.id;
@@ -210,19 +210,20 @@ export async function readBomMb51(base:Dataset):Promise<Dataset>{
  // Every MB51 the site knows is joined: the file imported here, the SAP
  // connector snapshot and the Google Sheets tab. A posting is immutable, so the
  // union is the most complete view and an older copy can never hide a newer one.
- const parts:{rows:Row[];label:string}[]=[],notes:string[]=[],times:string[]=[];
+ const parts:{rows:Row[];label:string}[]=[],notes:string[]=[],times:string[]=[],readAts=new Map<string,string>();
+ const add=(rows:Row[],label:string,at:string)=>{parts.push({rows,label});times.push(at);readAts.set(label,at);};
  const local=await loadLocalMb51();
- if(local?.rows.length){parts.push({rows:local.rows,label:'Arquivo MB51 importado'});times.push(local.savedAt);}
+ if(local?.rows.length)add(local.rows,'Arquivo MB51 importado',local.savedAt);
  let primary:ConsumptionSource|null=null;
- try{primary=await consumptionSource(url);parts.push({rows:primary.rows,label:primary.origin==='SAP'?'Conector SAP':'Google Sheets'});times.push(primary.readAt);}
+ try{primary=await consumptionSource(url);add(primary.rows,primary.origin==='SAP'?'Conector SAP':'Google Sheets',primary.readAt);}
  catch(error){notes.push((error as Error).message);}
  if(primary&&primary.origin!=='SAP'){
   // A MB51 do robô ficou mais velha que a planilha: entra na união do mesmo jeito.
-  try{const sap=await consumptionSource(url+'&source=sap');if(sap.origin==='SAP'&&sap.rows.length){parts.push({rows:sap.rows,label:'Conector SAP'});times.push(sap.readAt);}}
+  try{const sap=await consumptionSource(url+'&source=sap');if(sap.origin==='SAP'&&sap.rows.length)add(sap.rows,'Conector SAP',sap.readAt);}
   catch{/* sem MB51 do conector ainda */}
  }
  if(primary?.origin==='SAP'){
-  try{const google=await consumptionSource(url+'&source=google');parts.push({rows:google.rows,label:'Google Sheets'});times.push(google.readAt);}
+  try{const google=await consumptionSource(url+'&source=google');add(google.rows,'Google Sheets',google.readAt);}
   catch(error){notes.push('Google Sheets: '+(error as Error).message);}
  }
  if(!parts.length)throw Error(notes[0]||'Não foi possível ler a MB51.');
@@ -233,7 +234,9 @@ export async function readBomMb51(base:Dataset):Promise<Dataset>{
  const origin=merged.perSource.filter(part=>part.rows).map(part=>`${part.label} (${part.added.toLocaleString('pt-BR')} de ${part.rows.toLocaleString('pt-BR')})`).join(' + ');
  const source:ConsumptionSource={rows:merged.rows,orders:null,origin:'MB51 unificada: '+origin+(notes.length?' · '+notes.join(' · '):''),readAt};
  const part=await joinOrderSources(registered,source,()=>Promise.reject(Error('MB51 indisponível.')),true);
- return consumptionDataset(registered,part,{scrap:undefined,scrapSource:''},part.readAt);
+ // A origem já vem completa: repetir por OP e com a hora em ISO só atrapalha quem lê.
+ const joined=consumptionDataset(registered,{...part,source:`${source.origin} · ${registered.ops!.length} OPs`},{scrap:undefined,scrapSource:''},part.readAt);
+ return {...joined,mb51Sources:merged.perSource.filter(entry=>entry.rows).map(({label,rows,added})=>({label,rows,added,readAt:readAts.get(label)||''}))};
 }
 
 

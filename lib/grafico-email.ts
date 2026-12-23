@@ -16,6 +16,7 @@ import { renderReport, type ReportBlock, type ReportCell, type Tone } from "./em
 import { exitShort, exitText, type OpChassis } from "./chassis.ts";
 import type { Row } from "./materials.ts";
 import { graficoKpis, KPI_METHOD, type KpiSource } from "./grafico-kpis.ts";
+import type { ScrapOrderItem, ScrapOrders, ScrapState } from "./scrap-orders.ts";
 
 export type ChartId = "status" | "consumo";
 export type ChartSvg = { id: ChartId; title: string; alt: string; svg: string; width: number; height: number; file: string };
@@ -247,6 +248,8 @@ export type GraficoEmailInput = {
   /** Disponibilidade do Warehouse, independente de incluir a lista no corpo. */
   warehouseReady?: boolean;
   sources?: KpiSource[];
+  /** SCRAP das OPs deste e-mail; sem ele a seção não aparece. */
+  scrap?: ScrapOrders;
   /** Nome da planilha anexada (se houver). */
   attachment?: string;
   sender?: string;
@@ -277,7 +280,7 @@ export function graficoEmail(input: GraficoEmailInput): FormEmail & { toSend: Wa
     { type: "table", title: "KPIs do acompanhamento", head: ["Indicador", "Resultado", "Critério"], right: [], rows: metrics.map((metric) => [metric.label, metric.value, metric.criterion]), more: KPI_METHOD },
   ] : [];
   const sourceBlocks: Block[] = sources.length ? [
-    { type: "table", title: "Fontes e atualização dos KPIs", head: ["Base", "Fonte", "Atualização"], right: [], rows: sources.map((source) => [source.name, source.source || "Leitura não informada", stamp(source.updatedAt) || "Sem data confirmada"]), more: "Escopo: a BOM e as OPs deste e-mail. Os indicadores de estoque consideram somente as OPs aguardando Warehouse." },
+    { type: "table", title: "Fontes e atualização dos KPIs", head: ["Base", "Fonte", "Atualização"], right: [], rows: sources.map((source) => [source.name, source.source || "Não lida", stamp(source.updatedAt) || "Sem data confirmada"]), more: "Escopo: a BOM e as OPs deste e-mail. Os indicadores de estoque consideram somente as OPs aguardando Warehouse." },
   ] : [];
   const date = now.toLocaleDateString("pt-BR");
   const subject = withMaterials
@@ -387,7 +390,19 @@ export function graficoEmail(input: GraficoEmailInput): FormEmail & { toSend: Wa
     { type: "facts", title: "Resumo", rows: facts },
   ];
   const link: Block[] = input.link ? [{ type: "link", text: "O acompanhamento também pode ser consultado no portal Controle de Produção:", href: input.link }] : [];
-  const blocks: Block[] = [...opening, ...kpiBlocks, ...imageBlocks, ...table, ...sourceBlocks, ...link, ...ending];
+  const scrapBlocks: Block[] = !input.scrap || !input.consumption ? [] : input.scrap.items.length ? [
+    {
+      type: "table",
+      title: "SCRAP das OPs",
+      head: ["Material", "Descrição", "OP", "Saída do 1500", "SCRAP FORM", "BOM e consumo", "Situação"],
+      right: [],
+      nowrap: [0, 2],
+      prefix: ["", "", "OP ", "1500: ", "SCRAP FORM: ", "", ""],
+      rows: input.scrap.items.slice(0, EMAIL_SCRAP).map((item) => [item.material, item.description || "—", item.op, scrapPosted(item), scrapForm(item, ", "), scrapBalance(item, ", "), item.label]),
+      more: scrapMore(input.scrap),
+    },
+  ] : [{ type: "p", text: `SCRAP das OPs: ${scrapNone(input.scrap)}` }];
+  const blocks: Block[] = [...opening, ...kpiBlocks, ...imageBlocks, ...table, ...scrapBlocks, ...sourceBlocks, ...link, ...ending];
   // mailto tem limite de tamanho: sem gráficos e sem a tabela.
   const short_: Block[] = [
     ...opening,
@@ -408,6 +423,27 @@ const STATUS_TONE: Record<keyof typeof STATUS, Tone> = { complete: "green", wait
 /** Selo curto da situação; o detalhe (quanto falta) vai na coluna do saldo do 2000. */
 const situationPill = (item: WarehouseItem): ReportCell =>
   item.state === "short" ? { text: "Reposição", tone: "red" } : item.state === "transfer" ? { text: "Transferir do 2000", tone: "blue" } : { text: "Conferir saldo do 2000", tone: "amber" };
+
+/** Até quantas linhas de SCRAP vão no corpo. */
+export const EMAIL_SCRAP = 40;
+const SCRAP_TONE: Record<ScrapState, Tone> = { matched: "green", posted: "green", different: "red", "no-form": "amber", "not-posted": "amber", excess: "gray", review: "red" };
+const scrapPosted = (item: ScrapOrderItem, line = "") =>
+  item.posted === null ? "conferir" : item.posted ? `${num(item.posted)} ${item.unit}`.trim() + (line && item.documents.length ? `${line}Doc. ${item.documents.slice(0, 2).join(", ")}${item.documents.length > 2 ? ` +${item.documents.length - 2}` : ""}` : "") : "—";
+const scrapForm = (item: ScrapOrderItem, line: string) =>
+  item.formQuantity ? `${num(item.formQuantity)} ${item.unit}`.trim() + `${line}${item.forms.slice(0, 2).join(", ")}${item.forms.length > 2 ? ` +${item.forms.length - 2}` : ""}` : "—";
+const scrapBalance = (item: ScrapOrderItem, line: string) =>
+  item.required === null
+    ? `fora da BOM${item.consumed ? `${line}consumo ${num(item.consumed)}` : ""}`
+    : `BOM ${num(item.required)}${line}consumo ${item.consumed === null ? "—" : num(item.consumed)}${item.excess ? `, ${num(item.excess)} a mais` : ""}${item.closesWithScrap ? `${line}só fecha com o SCRAP` : ""}`;
+const scrapNone = (scrap: ScrapOrders) => `nada saiu do depósito 1500 para estas OPs${scrap.formsRead ? ", nenhum SCRAP FORM cita essas ordens" : ""} e nenhum consumo passou da BOM.`;
+function scrapMore({ items, systematic }: ScrapOrders) {
+  const extra = items.length - EMAIL_SCRAP,
+    codes = systematic.slice(0, 5).map((item) => item.material).join(", ");
+  return [
+    extra > 0 ? `… e mais ${plural(extra, "linha", "linhas")}.` : "",
+    systematic.length ? `Fora da lista: ${plural(systematic.length, "material passa", "materiais passam")} da BOM na maioria das OPs (${codes}${systematic.length > 5 ? ` e mais ${systematic.length - 5}` : ""}). Isso parece quantidade da BOM, não SCRAP.` : "",
+  ].filter(Boolean).join(" ");
+}
 
 type ReportInput = Omit<GraficoEmailInput, "chassis"> & {
   bomLabel: string;
@@ -536,9 +572,22 @@ function reportBlocks(input: ReportInput): ReportBlock[] {
     if (chart.id === "status" && chassis) blocks.push(...chassisBlocks(ops, chassis, statuses));
   }
   if (chassis && !charts.some((chart) => chart.id === "status")) blocks.push(...chassisBlocks(ops, chassis, statuses));
+  if (input.scrap && input.consumption) {
+    const { scrap } = input;
+    const stock = scrap.stock1500 ? ` Hoje, ${plural(scrap.stock1500, "material desta BOM tem", "materiais desta BOM têm")} saldo no 1500.` : "";
+    blocks.push({ type: "section", title: "SCRAP das OPs", note: `Saída do depósito 1500 na MB51 (261 − 262), SCRAP FORM do portal e consumo acima da BOM, por material e OP. Já faz parte do consumo da OP; não é somado de novo.${stock}` });
+    if (scrap.items.length)
+      blocks.push({
+        type: "table",
+        columns: [{ label: "Material", bold: true }, { label: "OP", nowrap: true }, { label: "Saída do 1500", nowrap: true }, { label: "SCRAP FORM", nowrap: true }, { label: "BOM e consumo" }, { label: "Situação", pill: true, nowrap: true }],
+        rows: scrap.items.slice(0, EMAIL_SCRAP).map((item) => [`${item.material}${item.description ? `\n${item.description}` : ""}`, item.op, scrapPosted(item, "\n"), scrapForm(item, "\n"), scrapBalance(item, "\n"), { text: item.label, tone: SCRAP_TONE[item.state] }]),
+        more: scrapMore(scrap),
+      });
+    else blocks.push({ type: "callout", tone: "green", title: "Nenhum SCRAP nestas OPs", text: scrapNone(scrap)[0].toUpperCase() + scrapNone(scrap).slice(1) + (scrapMore(scrap) ? ` ${scrapMore(scrap)}` : "") });
+  }
   if (input.kpis !== false && input.consumption && input.sources?.length) blocks.push(
-    { type: "section", title: "Fontes e atualização dos KPIs", note: "Estoque: somente as OPs aguardando Warehouse. Dados ausentes permanecem identificados." },
-    { type: "table", columns: [{ label: "Base", bold: true }, { label: "Fonte" }, { label: "Atualização" }], rows: input.sources.map((source) => [source.name, source.source || "Leitura não informada", stamp(source.updatedAt) || "Sem data confirmada"]) },
+    { type: "section", title: "Fontes e atualização dos KPIs", note: "Quando cada base foi lida. O estoque considera somente as OPs aguardando Warehouse." },
+    { type: "table", columns: [{ label: "Base", bold: true }, { label: "Fonte" }, { label: "Atualização" }], rows: input.sources.map((source) => [source.name, source.source || "Não lida", stamp(source.updatedAt) || "Sem data confirmada"]) },
   );
   if (input.link) blocks.push({ type: "button", text: "Abrir o acompanhamento no portal", href: input.link });
   blocks.push({ type: "p", text: "Agradeço desde já e fico à disposição para qualquer esclarecimento." }, { type: "closing", sender: (input.sender || "").trim() });
