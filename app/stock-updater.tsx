@@ -189,7 +189,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
     {status?.job&&<section className={'sap-updater-panel sap-updater-progress '+status.job.status} role="status">
       {active?<RefreshCw size={20} className="spin"/>:status.job.status==='complete'?<CheckCircle2 size={20}/>:<Activity size={20}/>}
       <div><strong>{reportLabel(status.job.depot)} · {active?'Em andamento':status.job.status==='complete'?'Concluída':'Interrompida'}</strong>
-      <p>{status.job.message}</p>{!!status.remaining?.length&&<small>Na sequência: {status.remaining.map(report=>report==='EMAIL'?'E-mail':report).join(' → ')}</small>}</div>
+      <p>{status.job.message}</p>{!!status.remaining?.length&&<small>Na sequência: {[...new Set(status.remaining)].map(report=>report!=='EMAIL'?report:status.remaining!.filter(next=>next==='EMAIL').length>1?`${status.remaining!.filter(next=>next==='EMAIL').length} e-mails`:'E-mail').join(' → ')}</small>}</div>
       {active&&<button type="button" disabled={busy||status.job.status==='saving'} onClick={()=>void change({action:'cancel'})}>Cancelar atualização</button>}
     </section>}
     <div className="sap-updater-toolbar">

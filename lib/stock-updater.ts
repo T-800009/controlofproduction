@@ -8,8 +8,10 @@ export type SapReport=UpdaterDepot|'MB51'|'SAP'|'MIGO'|'EMAIL'|'CO11N';
 export type StockJobStatus='queued'|'running'|'saving'|'complete'|'failed';
 export type StockJob={id:string;depot:SapReport;status:StockJobStatus;createdAt:string;updatedAt:string;message:string;rows?:number;version?:string;agentHash?:string;orders?:string[];migo?:MigoOrder[];post?:boolean;email?:EmailJob;co11n?:{op:string;bom:string}};
 /** E-mail de faltas: teste vai só para quem está logado no Outlook. stale = relatórios que falharam antes dele. */
-export type EmailJob={test?:boolean;since?:string;stale?:string[];signature?:string};
-export type EmailSettings={enabled:boolean;to:string[];cc:string[];signature?:string;last?:{at:string;status:'sent'|'skipped'|'failed';message:string}};
+/** Um e-mail por BOM: mail aponta para o conteúdo já montado da rodada. */
+export type EmailSignature={items:string;errors?:string};
+export type EmailJob={test?:boolean;since?:string;stale?:string[];dataset?:string;name?:string;mail?:string;signature?:EmailSignature};
+export type EmailSettings={enabled:boolean;to:string[];cc:string[];/** Último envio de cada BOM: a mesma falta não gera outro e-mail. */signatures?:Record<string,EmailSignature>;/** O que já saiu na rodada atual. */run?:{sent:string[];same:string[];failed:string[]};last?:{at:string;status:'sent'|'skipped'|'failed';message:string}};
 /** OP da MIGO, o depósito de onde sai o consumo e a BOM do site a que ela pertence. */
 export type MigoOrder={op:string;depot:string;bom:string;dataset?:string;/** Veio do BOM × VIN, e não da marca amarela. */line?:boolean;forecast?:boolean};
 /** Seguir a linha: a MIGO também pega as OPs até o último chassi do BOM × VIN. */
@@ -31,7 +33,7 @@ export type MigoHold={at:string;message:string};
 export const STOCK_SCHEDULE_HOURS=[1,2,4,5] as const;
 export type StockScheduleHours=typeof STOCK_SCHEDULE_HOURS[number];
 export type StockSchedule={hours:StockScheduleHours;nextAt:string;lastQueuedAt?:string};
-export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;email?:Omit<EmailSettings,'signature'>};
+export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;email?:Omit<EmailSettings,'signatures'|'run'>};
 export function updaterDepot(value:unknown):value is UpdaterDepot{return UPDATER_DEPOTS.includes(value as UpdaterDepot);}
 export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){return !!job&&['queued','running','saving'].includes(job.status)&&now-Date.parse(job.createdAt)<(job.depot==='MIGO'?65:25)*60_000;}
 

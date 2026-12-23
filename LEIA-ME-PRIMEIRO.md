@@ -10,6 +10,19 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-203 — Fim da rodada: BOM × OP atualizado e um e-mail por BOM
+
+- A ordem da rodada é MIGO → BOM × OP (faltas, OK e cor da OP) → MB51 → depósitos → **um e-mail para cada BOM**. Também vale para "Atualizar tudo" e para a atualização automática, que terminam na MB51 e nos depósitos.
+- Entra a BOM que tem OP em **Aguardando Warehouse** ou OP registrada na rodada. Cada e-mail traz só as OPs, as faltas e os gráficos daquela BOM.
+- BC12 e BC10: a falta é a que a MIGO deixou. BC22 não passa pela MIGO do robô: a falta é BOM − MB51, com as regras da aba Warehouse (item com OK, KIT e peça removida ficam fora).
+- Só sai a BOM em que algo foi registrado ou a falta mudou desde o último envio dela.
+- O saldo do 2000 é sugerido uma vez só na rodada, mesmo quando duas BOMs pedem o mesmo material.
+- Os e-mails da rodada são montados juntos (`email_outbox`) e o Outlook envia um por vez. Se ele cair no meio, a tela diz o que saiu e o que ficou, e o que ficou volta na próxima rodada.
+- "Ver como fica" e "Enviar teste para mim" usam a BOM escolhida.
+- O conector é o mesmo do MB51-202.
+
+---
+
 # MB51-202 — Seguir a linha, CO11N, gráficos no e-mail e MB51 direto no BOM × OP
 
 **E-mail de faltas com gráficos**

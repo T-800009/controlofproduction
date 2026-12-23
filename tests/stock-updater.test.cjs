@@ -6,7 +6,7 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
 const {build}=require(require.resolve('esbuild',{paths:[require.resolve('wrangler')]}));
 let stockUpdaterRoute,stockUpdaterAgentRoute,storage,handler,connectorZip,CONNECTOR_FILES,readAutomatic,readConsumptionMany,readPcpMigos,pcpOperation,scrapSchema,runScrapReminders,scrapReminderPreview;
 before(async()=>{
- await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts','lib/shortage-email.ts','lib/email-recipients.ts','worker/chassis.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
+ await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts','lib/shortage-email.ts','lib/email-recipients.ts','worker/chassis.ts','worker/part-flags.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
  ({stockUpdaterRoute,stockUpdaterAgentRoute,activeMb51Orders,migoOrders,migoResults}=require(temp+'/worker/stock-updater.cjs'));storage=require(temp+'/worker/storage.cjs');handler=require(temp+'/worker/index.cjs').default;
  ({connectorZip}=require(temp+'/lib/connector-zip.cjs'));({CONNECTOR_FILES}=require(temp+'/worker/stock-connector-source.cjs'));({readAutomatic,readConsumptionMany,readPcpMigos}=require(temp+'/lib/automatic-client.cjs'));
  ({pcpOperation}=require(temp+'/lib/pcp-operations.cjs'));({scrapSchema}=require(temp+'/worker/scrap-forms.cjs'));
@@ -451,7 +451,7 @@ test('e-mail de faltas: destinatários conferidos, sai no fim da rodada, compara
  const mail=await round();
  assert.equal(mail.depot,'EMAIL','o e-mail é o último da fila');
  assert.deepEqual([mail.email.self,mail.email.to,mail.email.cc],[false,['pcp@byd.com'],['warehouse@br.byd.com']]);
- assert.match(mail.email.subject,/^Faltas na MIGO: 3 materiais em 1 OP · /);
+ assert.match(mail.email.subject,/^BC12S01 teste 9000: 3 materiais em falta em 1 OP · /);
  const html=mail.email.html;
  assert.match(html,/Transferir 3 do 2000/,'falta 4, há 1 no 7000');
  assert.match(html,/Sem saldo no 2000/);
@@ -461,7 +461,7 @@ test('e-mail de faltas: destinatários conferidos, sai no fim da rodada, compara
  assert.ok(!html.includes('<script'));
  assert.equal((await f.native('complete',{id:mail.id,rows:[{note:'<b>ok</b>'}]},token)).status,200);
  let now=await status();
- assert.equal(now.email.last.status,'sent');assert.match(now.email.last.message,/2 pessoas/);assert.equal(JSON.stringify(now).includes('signature'),false);
+ assert.equal(now.email.last.status,'sent');assert.match(now.email.last.message,/^1 e-mail enviado \(BC12S01 teste 9000\)/);assert.match(now.activity[0].message,/2 pessoas/);assert.equal(JSON.stringify(now).includes('signature'),false);
 
  assert.equal(await round({posted:false}),null,'nada registrado e a mesma falta: não envia outro');
  now=await status();assert.equal(now.email.last.status,'skipped');assert.equal(now.job.status,'complete');
@@ -481,13 +481,13 @@ test('e-mail de faltas: destinatários conferidos, sai no fim da rodada, compara
  await f.api({action:'email',enabled:false,to:'pcp@byd.com',cc:''});
  await f.api({action:'start',depot:'MIGO',post:true});assert.ok(!(await queue()).includes('EMAIL'));
  const preview=await (await stockUpdaterRoute(f.req('/api/stock-updater?report=EMAIL'),f.db,admin)).json();
- assert.equal(preview.items,3);assert.match(preview.html,/Materiais em falta na MIGO/);
+ assert.equal(preview.items,3);assert.match(preview.html,/O que falta/);assert.deepEqual(preview.boms.map(bom=>bom.name),['BC12S01 teste 9000']);
 });
 
 test('e-mail de faltas: o saldo do 2000 é sugerido uma vez só e o texto dos dados é escapado',()=>{
  const {shortagesOf,shortageEmail}=require(temp+'/lib/shortage-email.cjs');
  const order=(op,depot)=>({op,depot,bom:'BC',dataset:'consumo:x'}),item=(depot,missing)=>({material:'10000002-00',description:'<img src=x>',unit:'PCS',missing,depot,reason:'Sem saldo',inBom:true});
- const input={at:'2026-12-22T15:00:00.000Z',site:'https://portal.test',orders:[order('19000009001','7000'),order('19000009002','7001')],open:{'19000009001':{at:'',items:[item('7000',5)]},'19000009002':{at:'',items:[item('7001',5)]}},results:[],pending:{},stock:{7000:{},7001:{},2000:{'1000000200':7,'10000002-00':7}},stale:[]};
+ const input={at:'2026-12-22T15:00:00.000Z',site:'https://portal.test',name:'BC',orders:[order('19000009001','7000'),order('19000009002','7001')],open:{'19000009001':{at:'',items:[item('7000',5)]},'19000009002':{at:'',items:[item('7001',5)]}},results:[],pending:{},stock:{7000:{},7001:{},2000:{'1000000200':7,'10000002-00':7}},stale:[]};
  const found=shortagesOf(input);
  assert.equal(found.items.reduce((sum,entry)=>sum+entry.transfer,0),7);
  assert.ok(!shortageEmail(input,found).html.includes('<img src=x>'));
@@ -599,9 +599,9 @@ test('e-mail de faltas: os gráficos vão no corpo, sem imagem nem anexo',()=>{
  const {shortageEmail}=require(temp+'/lib/shortage-email.cjs');
  const cls=(total,done)=>({total,done,pending:total-done,review:0,percent:null});
  const progress={total:20,done:15,pending:5,review:0,classes:{A:cls(4,2),B:cls(6,5),C:cls(10,8)}};
- const input={at:'2026-12-22T15:00:00.000Z',site:'https://portal.test',orders:[],open:{},results:[],pending:{},stock:{},stale:[],charts:[{name:'BC12S01 1447',complete:1,waiting:1,notStarted:2,ops:[{op:'19000009001',status:'complete'},{op:'19000009002',status:'waiting',progress}]}]};
+ const input={at:'2026-12-22T15:00:00.000Z',site:'https://portal.test',name:'BC12S01 1447',orders:[],open:{},results:[],pending:{},stock:{},stale:[],charts:[{name:'BC12S01 1447',complete:1,waiting:1,notStarted:2,ops:[{op:'19000009001',status:'complete'},{op:'19000009002',status:'waiting',progress}]}]};
  const {html}=shortageEmail(input);
- assert.match(html,/Status das OPs · BC12S01 1447/);assert.match(html,/1 concluída, 1 aguardando Warehouse, 2 não iniciadas/);
+ assert.match(html,/BC12S01 1447[\s\S]*Status das OPs/);assert.match(html,/1 concluída, 1 aguardando Warehouse, 2 não iniciadas/);
  assert.match(html,/9002[\s\S]*75%/);assert.match(html,/A 50% · B 83,3% · C 80%/);
  assert.ok(!/<img|cid:|<svg/i.test(html));
 });
@@ -626,4 +626,66 @@ test('MB51 depois da MIGO: inclui as OPs lançadas fora da COOIS e guarda a leit
  const saved=await storage.read(f.db,'sap:mb51');
  assert.deepEqual([...saved.ops].sort(),[lineOps[0],lineOps[3]]);
  assert.deepEqual(saved.rows.map(row=>row.Ordem).sort(),[lineOps[0],lineOps[3]],'o consumo da concluída não some do BOM × OP');
+});
+
+test('um e-mail por BOM no fim da rodada: cada um só com as suas OPs, o 2000 uma vez só, e só quem mudou sai de novo',async t=>{
+ const f=await fixture(t),features=['migo-sim','migo-post','email'];
+ const boms=[['consumo:a-bc12','BC12S01','1447','19000009011'],['consumo:b-bc10','BC10S01','9100','19000009021'],['consumo:c-bc22','BC22S02','1363','19000009031'],['consumo:d-bc12','BC12S02','9000','19000009041']];
+ const row=(id,material)=>({id,material,description:'Peça '+id,unit:'PCS',classification:'C',required:4});
+ for(const [id,name,revision,op] of boms){
+  await storage.save(f.db,{id,name,revision,source:'Teste',ops:[op],version:'new',rows:['1','2','3','4'].map(n=>({...row(n,`1000000${n}-00`),consumption:{[op]:0}}))});
+  if(!id.startsWith('consumo:d'))await storage.updateOpStatus(f.db,id,op,'waiting');
+ }
+ const {partFlagsRoute}=require(temp+'/worker/part-flags.cjs');
+ for(const flag of [{material:'10000003-00',kit:true},{material:'10000004-00',removed:true}])assert.equal((await partFlagsRoute(f.req('/api/part-flags?id=consumo:c-bc22',{id:'consumo:c-bc22',...flag}),f.db,'admin')).status,200);
+ const ops=boms.map(bom=>bom[3]),{token}=await f.pair(2),poll=async()=>(await (await f.native('poll',{features},token)).json()).job,status=async()=>(await f.api()).json();
+ await poll();await f.api({action:'coois',name:'COOIS',orders:ops});
+ await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''});
+ const move=(op,material)=>['2026-12-22','49'+op.slice(-8),1,'BR02','7000',op,material,'Peça',-4,'PCS','261'];
+ // Depois da MIGO (se houver): MB51 e depósitos. No 2000 há 5 da peça 2, e cada BOM precisa de 4.
+ async function reports(first,moves){
+  let job=first;
+  for(;job&&job.depot!=='EMAIL';job=await poll())await f.native('complete',{id:job.id,rows:job.depot==='MB51'?[mb51Head,...moves]:[matrix()[0],['10000002-00','Peça','BR02',job.depot,'PCS',job.depot==='2000'?5:0,1]]},token);
+  return job;
+ }
+ async function sendAll(job){const mails=[];for(;job;job=await poll()){assert.equal(job.depot,'EMAIL');mails.push(job.email);assert.equal((await f.native('complete',{id:job.id,rows:[{note:''}]},token)).status,200);}return mails;}
+ const line=(n,state)=>({line:n,material:`1000000${n}-00`,description:'Peça '+n,proposed:4,consumed:state==='ok'?4:0,unit:'PCS',state});
+ async function migo(){
+  assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,202);
+  const job=await poll();assert.deepEqual(job.migo.map(order=>order.op),[ops[0],ops[1]],'BC22 não passa pela MIGO');
+  await f.native('complete',{id:job.id,rows:job.migo.map(({op})=>({op,status:'posted',document:'4900000001',lines:[line(1,'ok'),line(2,'deficit')]}))},token);
+  return poll();
+ }
+ const posted=[move(ops[0],'10000001-00'),move(ops[1],'10000001-00')],later=[...posted,move(ops[2],'10000001-00')];
+ const first=await sendAll(await reports(await migo(),posted));
+ assert.deepEqual(first.map(mail=>mail.subject.split(' · ')[0]),['BC10S01 9100: 1 material em falta em 1 OP','BC12S01 1447: 1 material em falta em 1 OP','BC22S02 1363: 2 materiais em falta em 1 OP']);
+ first.forEach((mail,i)=>{const own=[ops[1],ops[0],ops[2]][i];for(const op of ops)assert.equal(mail.html.includes(op),op===own,`${own} × ${op}`);assert.match(mail.html,/Status das OPs/);});
+ assert.match(first[0].html,/Transferir 4 do 2000/);assert.match(first[1].html,/outra BOM desta rodada está descontado[\s\S]*Transferir 1 · faltam 3/);assert.match(first[2].html,/2000 já comprometido/);assert.ok(!first[0].html.includes('descontado'));
+ assert.ok(!first[2].html.includes('10000003-00')&&!first[2].html.includes('10000004-00'),'KIT e peça removida não viram falta');
+ let now=await status();
+ assert.match(now.email.last.message,/^3 e-mails enviados \(BC10S01 9100, BC12S01 1447, BC22S02 1363\)\.$/);assert.equal(JSON.stringify(now).includes('signature'),false);
+
+ // "Atualizar tudo" também fecha com e-mail, mas só da BOM que mudou.
+ assert.equal((await f.api({action:'start-all'})).status,202);
+ assert.deepEqual(await sendAll(await reports(await poll(),posted)),[],'nada mudou');
+ assert.equal((await status()).email.last.status,'skipped');
+ await f.api({action:'start-all'});
+ assert.deepEqual((await sendAll(await reports(await poll(),later))).map(mail=>mail.subject.split(' · ')[0]),['BC22S02 1363: 1 material em falta em 1 OP'],'só a BC22 consumiu a peça 1');
+ now=await status();assert.match(now.email.last.message,/^1 e-mail enviado \(BC22S02 1363\)\. Sem mudança, não enviado: BC10S01 9100, BC12S01 1447\.$/);
+
+ // O Outlook cai no segundo: o resto não some, volta na próxima rodada.
+ let job=await reports(await migo(),later);
+ await f.native('complete',{id:job.id,rows:[{note:''}]},token);
+ job=await poll();await f.native('fail',{id:job.id,error:'Outlook fechado'},token);
+ now=await status();assert.equal(now.email.last.status,'failed');assert.match(now.email.last.message,/^Outlook fechado\. Já enviados: BC10S01 9100\. Não enviados: BC12S01 1447\.$/);
+ assert.equal(await poll(),null);
+ await f.api({action:'start-all'});
+ assert.deepEqual((await sendAll(await reports(await poll(),later))).map(mail=>mail.subject.split(':')[0]),['BC12S01 1447']);
+
+ // Prévia e teste da BOM escolhida.
+ const preview=async bom=>(await stockUpdaterRoute(f.req('/api/stock-updater?report=EMAIL'+(bom?'&bom='+bom:'')),f.db,admin)).json();
+ assert.deepEqual((await preview()).boms.map(bom=>bom.dataset),['consumo:b-bc10','consumo:a-bc12','consumo:c-bc22']);
+ assert.match((await preview('consumo:c-bc22')).subject,/^BC22S02/);
+ await f.api({action:'email-test',dataset:'consumo:a-bc12'});
+ const trial=await poll();assert.match(trial.email.subject,/^\[Teste\] BC12S01 1447/);assert.equal(trial.email.self,true);
 });

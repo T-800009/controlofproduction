@@ -14,6 +14,11 @@ async function list(db:PortalDatabase,dataset:string){
  const result=await db.prepare('SELECT material,kit,removed,updated_at FROM part_flags WHERE dataset=? ORDER BY material').bind(dataset).all<Stored>();
  return result.results.map(row=>({material:row.material,kit:!!row.kit,removed:!!row.removed,updatedAt:row.updated_at}));
 }
+/** Sem a tabela, a BOM ainda não tem peça marcada. */
+export async function readPartFlags(db:PortalDatabase,dataset:string){
+ await schema.read(db);
+ return list(db,dataset).catch(error=>{if(missingTable(error,'part_flags'))return [];throw error;});
+}
 
 /** GET: todos leem. POST: só o ADM marca KIT ou remove/restaura a peça. */
 export async function partFlagsRoute(req:Request,db:PortalDatabase,role:PortalRole){
@@ -23,9 +28,7 @@ export async function partFlagsRoute(req:Request,db:PortalDatabase,role:PortalRo
  const canEdit=role==='admin';
  // Ler não depende de gravar (sem cota de gravação do D1, as marcações continuam visíveis).
  if(req.method==='GET'){
-  await schema.read(db);
-  const flags=await list(db,dataset).catch(error=>{if(missingTable(error,'part_flags'))return [];throw error;});
-  return json({flags,canEdit});
+  return json({flags:await readPartFlags(db,dataset),canEdit});
  }
  if(req.method!=='POST')return json({error:'Método não permitido.'},405);
  if(!canEdit)return json({error:'Somente o administrador marca KIT ou remove peças da BOM.'},403);
