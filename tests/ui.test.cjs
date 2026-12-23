@@ -3089,9 +3089,9 @@ test('BAIXA EM CC: Importar Excel preenche todos os itens, aplica o centro de cu
  const ui=await mount(t,{url:'https://portal.test/?modulo=baixas&doc=cc',respond:server.respond});
  await ui.settle(()=>[...ui.container.querySelectorAll('.scrap-forms button')].some(button=>button.textContent.trim()==='Nova baixa em CC'));
  await ui.click('.scrap-forms button','Nova baixa em CC');
- await ui.settle(()=>document.querySelector('.cc-dialog input[aria-label="Planilha de itens da baixa"]'));
- assert.ok([...document.querySelectorAll('.cc-dialog button')].some(button=>button.textContent.trim()==='Importar Excel'));
- const input=document.querySelector('.cc-dialog input[aria-label="Planilha de itens da baixa"]');
+ await ui.settle(()=>document.querySelector('.cc-dialog input[aria-label="Planilha ou PDF de itens da baixa"]'));
+ assert.ok([...document.querySelectorAll('.cc-dialog button')].some(button=>button.textContent.trim()==='Importar Excel ou PDF'));
+ const input=document.querySelector('.cc-dialog input[aria-label="Planilha ou PDF de itens da baixa"]');
  // Planilha sem a coluna Material: erro claro, nada muda.
  const x=require('xlsx');const wrong=x.utils.book_new();x.utils.book_append_sheet(wrong,x.utils.aoa_to_sheet([['Peça','Qtd'],['1',2]]),'A');
  await attachSheet(input,x.write(wrong,{type:'buffer',bookType:'xlsx'}),'errada.xlsx');
@@ -3116,11 +3116,12 @@ test('BAIXA EM CC: Importar Excel preenche todos os itens, aplica o centro de cu
  assert.equal(document.querySelector('.cc-remarks .cc-main textarea').value,'Materials listed as LOSS in warehouse 7000.');
  // Centro de custo de todos de uma vez (a Action acompanha).
  const bulk=[...document.querySelectorAll('.cc-dialog .cc-bulk input')];
- await typeInto(bulk[0],'BR000999');await typeInto(bulk[1],'Perdas de inventario');
+ await typeInto(bulk[0],'1600');await typeInto(bulk[1],'BR000999');await typeInto(bulk[2],'Perdas de inventario');
  await pressIn(ui,'.cc-dialog .cc-bulk button','Aplicar aos 45 itens');
  assert.equal(cell(13,'Centro de custo'),'BR000999');
  assert.equal(cell(13,'Descrição do centro de custo'),'Perdas de inventario');
- assert.match(document.querySelector('.cc-remarks .cc-action textarea').value,/through cost center BR000999 - Perdas de inventario\./);
+ assert.equal(cell(13,'WH'),'1600');
+ assert.match(document.querySelector('.cc-remarks .cc-action textarea').value,/from warehouse 1600 through cost center BR000999 - Perdas de inventario\./);
  // Tirar uma linha e editar outra direto na tabela.
  await pressIn(ui,'.cc-dialog .cc-edit-table button[aria-label="Remover item 45"]');
  assert.equal(rows().length,44);
@@ -3142,12 +3143,12 @@ test('BAIXA EM CC: Importar Excel preenche todos os itens, aplica o centro de cu
  ui.assertHealthy();
 });
 
-test('BAIXA EM CC: Baixa pelo Excel na lista já abre a baixa preenchida, pronta para gerar o PDF',async t=>{
+test('BAIXA EM CC: Baixa pelo Excel ou PDF na lista já abre a baixa preenchida, pronta para gerar o PDF',async t=>{
  const server=scrapServer();
  const ui=await mount(t,{url:'https://portal.test/?modulo=baixas&doc=cc',respond:server.respond});
- await ui.settle(()=>[...ui.container.querySelectorAll('.scrap-forms button')].some(button=>button.textContent.trim()==='Baixa pelo Excel'));
+ await ui.settle(()=>[...ui.container.querySelectorAll('.scrap-forms button')].some(button=>button.textContent.trim()==='Baixa pelo Excel ou PDF'));
  assert.equal(document.querySelector('.cc-dialog'),null);
- await attachSheet(ui.container.querySelector('input[aria-label="Planilha para nova baixa"]'),lossWorkbook(8),'LOSS 7000.xlsx');
+ await attachSheet(ui.container.querySelector('input[aria-label="Planilha ou PDF para nova baixa"]'),lossWorkbook(8),'LOSS 7000.xlsx');
  await ui.settle(()=>/8 itens importados de "LOSS 7000\.xlsx"/.test(document.querySelector('.cc-dialog .scrap-message.ok')?.textContent||''));
  assert.match(document.querySelector('.cc-dialog .scrap-message.ok').textContent,/clique em Gerar PDF para assinatura/);
  assert.equal(document.querySelectorAll('.cc-dialog .scrap-item').length,8,'Lista curta: um cartão por item');
@@ -3157,6 +3158,51 @@ test('BAIXA EM CC: Baixa pelo Excel na lista já abre a baixa preenchida, pronta
  await ui.settle(()=>/CC-2026-0001 · Aguardando assinatura/.test(document.querySelector('.cc-dialog h2')?.textContent||''));
  const create=server.state.posts.find(post=>post.action==='create');
  assert.equal(create.data.items.length,8);assert.equal(create.data.reason,'LOSS');
+ await closeDialog(ui);
+ ui.assertHealthy();
+});
+
+// MB51-213 · Relatório de Avarias (FO.QA.A.049) em PDF → itens da baixa, com o custo da MM60.
+const damagePdf=name=>new Uint8Array(require('node:fs').readFileSync(require('node:path').join(__dirname,'fixtures/avarias',name)));
+const damageMm60=url=>url.pathname==='/api/ana-source'&&url.searchParams.get('sheet')==='MM60'?gviz(['Material','Preço','Moeda'],[['99000001-00',10,'BRL'],['99000002-00',20,'BRL'],['99000003-00',5,'BRL'],['99000004-00',.5,'BRL'],['99000006-01',1,'BRL']]):null;
+test('BAIXA EM CC: o PDF do Relatório de Avarias preenche itens, custos da MM60 e Remarks',async t=>{
+ const server=scrapServer();
+ const ui=await mount(t,{url:'https://portal.test/?modulo=baixas&doc=cc',respond:(url,init)=>damageMm60(url)||server.respond(url,init)});
+ await ui.settle(()=>ui.container.querySelector('input[aria-label="Planilha ou PDF para nova baixa"]'));
+ await attach(ui.container.querySelector('input[aria-label="Planilha ou PDF para nova baixa"]'),damagePdf('rev02.pdf'),'RA-0099-2026.pdf');
+ await ui.settle(()=>/6 itens lidos do Relatório de Avarias RA-0099-2026/.test(document.querySelector('.cc-dialog .scrap-message.ok')?.textContent||''));
+ const message=document.querySelector('.cc-dialog .scrap-message.ok').textContent;
+ assert.match(message,/Qtd\. -378 · -R\$\s250,00\./);
+ assert.match(message,/Sem custo na MM60, digite: BR99000005\./);
+ assert.match(message,/confira WH 7000 e BR000411/);
+ const cards=[...document.querySelectorAll('.cc-dialog .scrap-item')];
+ assert.equal(cards.length,6);
+ assert.equal(cards[3].querySelector('.f-pn input').value,'99000004-00');
+ assert.equal(document.querySelector('.cc-remarks .cc-main textarea').value,'Damaged materials listed in the Quality damage report RA-0099-2026, identified and segregated.');
+ // WH de todos de uma vez, também em lista curta.
+ await typeInto(document.querySelector('.cc-dialog .cc-bulk input'),'1600');
+ await pressIn(ui,'.cc-dialog .cc-bulk button','Aplicar aos 6 itens');
+ await pressIn(ui,'.cc-dialog button','Salvar rascunho');
+ await ui.settle(()=>server.state.posts.some(post=>post.action==='create'));
+ const items=server.state.posts.find(post=>post.action==='create').data.items;
+ assert.deepEqual(items.map(item=>[item.material,item.quantity,item.unitCost,item.wh]),[['99000001-00',-3,10,'1600'],['99000002-00',-1,20,'1600'],['99000003-00',-2,5,'1600'],['99000004-00',-356,.5,'1600'],['BR99000005',-4,null,'1600'],['99000006-01',-12,1,'1600']]);
+ await closeDialog(ui);
+ ui.assertHealthy();
+});
+test('ADICIONAR PDFs: Relatório de Avarias não vira formulário vazio; abre uma baixa em CC com os itens',async t=>{
+ const server=scrapServer();
+ const ui=await mount(t,{url:'https://portal.test/?modulo=baixas',respond:(url,init)=>damageMm60(url)||server.respond(url,init)});
+ await ui.settle(()=>[...ui.container.querySelectorAll('.scrap-forms button')].some(button=>button.textContent.trim()==='Adicionar PDFs'));
+ await ui.click('.scrap-forms button','Adicionar PDFs');
+ await ui.settle(()=>document.querySelector('.import-dialog input[aria-label="PDFs para importar"]'));
+ await attach(document.querySelector('.import-dialog input[aria-label="PDFs para importar"]'),damagePdf('rev01.pdf'),'Relatorio de avarias.pdf');
+ await ui.settle(()=>/Relatório de Avarias: os itens dele/.test(document.querySelector('.import-dialog .import-row')?.textContent||''));
+ assert.equal([...document.querySelectorAll('.import-dialog .dialog-actions button')].at(-1).disabled,true,'Nada a guardar como formulário');
+ await pressIn(ui,'.import-dialog button','Criar baixa em CC com estes itens');
+ await ui.settle(()=>/6 itens lidos do Relatório de Avarias ·/.test(document.querySelector('.cc-dialog .scrap-message.ok')?.textContent||''));
+ assert.equal(document.querySelector('.import-dialog'),null);
+ assert.equal(server.state.posts.length,0,'Nada gravado sem a pessoa salvar');
+ window.confirm=()=>true;
  await closeDialog(ui);
  ui.assertHealthy();
 });

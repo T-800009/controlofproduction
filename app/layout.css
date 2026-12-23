@@ -791,7 +791,7 @@ fieldset.cc-remarks.scrap-fieldset{display:grid;grid-template-columns:minmax(0,2
 .import-row p svg{flex-shrink:0;margin-top:3px}
 @media (max-width:640px){.import-row-head{flex-wrap:wrap}.scrap-dialog label.import-pick{flex-basis:100%}}
 /* MB51-68 · Baixa em CC a partir de planilha */
-.cc-bulk{display:grid;grid-template-columns:minmax(0,180px) minmax(0,320px) max-content;gap:10px;align-items:end}
+.cc-bulk{display:grid;grid-template-columns:minmax(0,130px) minmax(0,190px) minmax(0,300px) max-content;gap:10px;align-items:end}
 .cc-edit-table{max-height:min(62vh,640px);overflow:auto;border:1px solid var(--ui-line);border-radius:8px}
 .cc-edit-table table{min-width:1290px;table-layout:fixed}
 .cc-edit-table thead th{position:sticky;top:0;z-index:1;background:var(--w-surface-2)}

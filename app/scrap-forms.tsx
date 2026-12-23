@@ -301,7 +301,8 @@ export default function ScrapForms() {
   const cc = useDocList<CcForm>("cc");
   const [ops, setOps] = useState<string[]>([]),
     [checking, setChecking] = useState(false),
-    [importing, setImporting] = useState(false);
+    [importing, setImporting] = useState(false),
+    [report, setReport] = useState<File | null>(null);
   useEffect(() => {
     // OPs das BOMs cadastradas (só metadados) para sugerir no campo Ordem.
     requestJson("/api/data")
@@ -340,7 +341,7 @@ export default function ScrapForms() {
       {tab === "scrap" ? (
         <ScrapFormList docs={scrap} ops={ops} ccByScrap={ccByScrap} deepLink={linkFor("scrap")} generateLink={!!link?.generate} onLinkUsed={() => setLink(null)} onCheck={() => setChecking(true)} onImport={() => setImporting(true)} />
       ) : (
-        <CcFormList docs={cc} scrapDocs={scrap} ccByScrap={ccByScrap} deepLink={linkFor("cc")} generateLink={!!link?.generate} onLinkUsed={() => setLink(null)} onCheck={() => setChecking(true)} onImport={() => setImporting(true)} />
+        <CcFormList docs={cc} scrapDocs={scrap} ccByScrap={ccByScrap} deepLink={linkFor("cc")} generateLink={!!link?.generate} onLinkUsed={() => setLink(null)} onCheck={() => setChecking(true)} onImport={() => setImporting(true)} report={report} onReportUsed={() => setReport(null)} />
       )}
       <PdfCheckDialog open={checking} onClose={() => setChecking(false)} />
       {importing && (
@@ -350,6 +351,11 @@ export default function ScrapForms() {
           onImported={() => {
             void scrap.load();
             void cc.load();
+          }}
+          onReport={(file) => {
+            setImporting(false);
+            setTab("cc");
+            setReport(file);
           }}
           onClose={() => setImporting(false)}
         />
@@ -982,6 +988,8 @@ function CcFormList({
   onLinkUsed,
   onCheck,
   onImport,
+  report,
+  onReportUsed,
 }: {
   docs: DocList<CcForm>;
   scrapDocs: DocList<ScrapForm>;
@@ -991,6 +999,9 @@ function CcFormList({
   onLinkUsed: () => void;
   onCheck: () => void;
   onImport: () => void;
+  /** Relatório de Avarias solto em Adicionar PDFs: vira uma baixa nova. */
+  report: File | null;
+  onReportUsed: () => void;
 }) {
   const { list, busy } = docs;
   const [query, setQuery] = useState(""),
@@ -999,6 +1010,11 @@ function CcFormList({
   const deferredQuery = useDeferredValue(query);
   const { opened, setOpened, current } = useOpened(docs, deepLink, onLinkUsed, generateLink);
   const sheetInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!report || !list) return;
+    if (list.canEdit) setOpened({ id: null, session: Date.now(), sheet: report });
+    onReportUsed();
+  }, [report, list]);
 
   const forms = list?.forms || [];
   const scrapForms = scrapDocs.list?.forms || [];
@@ -1027,7 +1043,7 @@ function CcFormList({
           <p className="eyebrow">FO.FI.C.007 - INVENTORY ADJUSTMENT</p>
           <h3>Baixa em centro de custo</h3>
           <p>
-            O portal monta o FO.FI.C.007 a partir dos Scrap Forms assinados, de uma planilha Excel (ex.: LOSS 7000) ou item a item, gera o PDF com os quatro
+            O portal monta o FO.FI.C.007 a partir dos Scrap Forms assinados, de uma planilha Excel (ex.: LOSS 7000), do PDF do Relatório de Avarias ou item a item, gera o PDF com os quatro
             quadros de assinatura obrigatórios (Solicitante, Gestor, Warehouse e Financeiro) e guarda o PDF final quando todos
             assinarem.
           </p>
@@ -1044,17 +1060,17 @@ function CcFormList({
               <button
                 className="primary"
                 onClick={() => sheetInput.current?.click()}
-                title="Escolha a planilha (Material, Texto breve material, Centro, Depósito, Utilização livre, Val.utiliz.livre): a baixa abre com todos os itens preenchidos"
+                title="Escolha a planilha (Material, Texto breve material, Centro, Depósito, Utilização livre, Val.utiliz.livre) ou o PDF do Relatório de Avarias (FO.QA.A.049): a baixa abre com todos os itens preenchidos"
               >
                 <FileSpreadsheet size={16} />
-                Baixa pelo Excel
+                Baixa pelo Excel ou PDF
               </button>
               <input
                 ref={sheetInput}
                 type="file"
-                accept=".xlsx,.xls,.xlsm,.csv"
+                accept=".xlsx,.xls,.xlsm,.csv,.pdf"
                 hidden
-                aria-label="Planilha para nova baixa"
+                aria-label="Planilha ou PDF para nova baixa"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
@@ -1177,7 +1193,7 @@ function CcFormList({
             <div className="empty">
               <FileText size={30} />
               <h3>{hasFilters ? "Nenhuma baixa neste filtro" : "Nenhum FO.FI.C.007 ainda"}</h3>
-              <p>{hasFilters ? "Ajuste os filtros." : list.canEdit ? "Clique em Baixa pelo Excel para mandar a planilha, ou em Nova baixa em CC para puxar os Scrap Forms assinados." : "As baixas preenchidas aparecem aqui."}</p>
+              <p>{hasFilters ? "Ajuste os filtros." : list.canEdit ? "Clique em Baixa pelo Excel ou PDF para mandar a planilha ou o Relatório de Avarias, ou em Nova baixa em CC para puxar os Scrap Forms assinados." : "As baixas preenchidas aparecem aqui."}</p>
             </div>
           ) : (
             <div className="scrap-list" role="list" aria-label="Baixas em centro de custo">
@@ -2327,6 +2343,25 @@ async function readCcSheet(file: File, defaults: Partial<CcDefaults>) {
   }
   throw Error(error || `"${file.name}" está vazia.`);
 }
+const isPdfFile = (file: File) => /\.pdf$/i.test(file.name) || file.type === "application/pdf";
+/** Texto de todas as páginas de um PDF (não guarda o arquivo no portal). */
+async function pdfPages(bytes: Uint8Array) {
+  const [{ openScrapPdf }, { pageText }] = await Promise.all([pdfTools(), import("@/lib/pdf-text")]);
+  const doc = await openScrapPdf(bytes, 30_000_000);
+  return Array.from({ length: doc.getPageCount() }, (_, index) => pageText(doc, index));
+}
+/** Relatório de Avarias (FO.QA.A.049) → itens da baixa, com o custo da MM60 quando ela tem o código. */
+async function readDamagePdf(file: File, defaults: Partial<CcDefaults>, prices: Mm60 | null) {
+  const { readDamageReport } = await import("@/lib/damage-report");
+  const report = readDamageReport(await pdfPages(new Uint8Array(await file.arrayBuffer())), defaults);
+  let mm60 = prices;
+  try {
+    mm60 ||= await loadMm60();
+  } catch {
+    // Sem a MM60 os itens entram do mesmo jeito; o custo fica para digitar.
+  }
+  return { ...report, mm60, items: report.items.map((item) => ({ ...item, unitCost: mm60?.get(item.material)?.price ?? null })) };
+}
 /** Itens e textos de "Remarks" a partir dos Scrap Forms escolhidos; texto editado à mão é mantido. */
 function withScrapForms(data: CcFormData, add: ScrapForm[], all: ScrapForm[]): CcFormData {
   const defaults = ccDefaultsOf(data.items.filter((item) => !blankCcItem(item)).at(-1) || data.items.at(-1) || store.json<CcDefaults>(CC_DEFAULTS_KEY));
@@ -2399,7 +2434,7 @@ function CcFormDialog({
   forms: CcForm[];
   scrapForms: ScrapForm[];
   preset: string[];
-  /** Planilha escolhida na lista ("Baixa pelo Excel"): a baixa já abre com os itens. */
+  /** Planilha ou Relatório de Avarias escolhido na lista: a baixa já abre com os itens. */
   sheet?: File | null;
   /** Aberto depois de recarregar para gerar o PDF na versão nova. */
   autoGenerate?: boolean;
@@ -2498,11 +2533,14 @@ function CcFormDialog({
     setDirty(true);
     setMessage(null);
   }, []);
-  function applyCostCenter(costCenter: string, costCenterDescription: string) {
+  function applyToAll(all: CcBulkValues) {
     const old = data.items.at(-1);
-    const action = old && data.action ? data.action.split(`${old.costCenter} - ${old.costCenterDescription}`).join(`${costCenter} - ${costCenterDescription}`) : data.action;
-    change({ ...data, action, items: data.items.map((item) => ({ ...item, costCenter, costCenterDescription })) });
-    setMessage({ kind: "ok", text: `Centro de custo ${costCenter} - ${costCenterDescription} aplicado aos ${data.items.length} itens.` });
+    // O texto de Action acompanha, se ainda citar o depósito e o centro de custo antigos.
+    const action = old
+      ? data.action.split(`${old.costCenter} - ${old.costCenterDescription}`).join(`${all.costCenter} - ${all.costCenterDescription}`).split(`warehouse ${old.wh} `).join(`warehouse ${all.wh} `)
+      : data.action;
+    change({ ...data, action, items: data.items.map((item) => ({ ...item, ...all })) });
+    setMessage({ kind: "ok", text: `WH ${all.wh} e centro de custo ${all.costCenter} - ${all.costCenterDescription} aplicados aos ${data.items.length} itens.` });
   }
   function clearItems() {
     if (!window.confirm(`Tirar os ${data.items.length} itens desta baixa?`)) return;
@@ -2513,24 +2551,41 @@ function CcFormDialog({
     if (!file) return;
     await run("sheet", async () => {
       const kept = data.items.filter((item) => !blankCcItem(item));
-      const found = await readCcSheet(file, ccDefaultsOf(kept.at(-1) || data.items.at(-1) || store.json<CcDefaults>(CC_DEFAULTS_KEY)));
+      const defaults = ccDefaultsOf(kept.at(-1) || data.items.at(-1) || store.json<CcDefaults>(CC_DEFAULTS_KEY));
+      const report = isPdfFile(file) ? await readDamagePdf(file, defaults, mm60) : null;
+      const sheetItems = report ? null : await readCcSheet(file, defaults);
+      const found = (report || sheetItems)!;
       const items = [...kept, ...found.items];
       if (items.length > MAX_CC_ITEMS)
         throw Error(
           kept.length
-            ? `A planilha tem ${found.items.length} itens e esta baixa já tem ${kept.length}: passaria de ${MAX_CC_ITEMS}. Faça uma baixa nova para a planilha ou divida o arquivo.`
-            : `A planilha tem ${found.items.length} itens; cabem ${MAX_CC_ITEMS} por formulário. Divida o arquivo em mais de uma baixa.`,
+            ? `O arquivo tem ${found.items.length} itens e esta baixa já tem ${kept.length}: passaria de ${MAX_CC_ITEMS}. Faça uma baixa nova para ele ou divida o arquivo.`
+            : `O arquivo tem ${found.items.length} itens; cabem ${MAX_CC_ITEMS} por formulário. Divida o arquivo em mais de uma baixa.`,
         );
       const keptIndex = data.items.map((item, index) => (blankCcItem(item) ? -1 : index)).filter((index) => index >= 0);
       filled.current = new Map(keptIndex.flatMap((old, index) => (filled.current.has(old) ? [[index, filled.current.get(old)!] as [number, string]] : [])));
       change({ ...data, items, mainReason: data.mainReason || found.mainReason, reason: data.reason || found.reason, action: data.action || found.action });
       const total = ccTotals({ items: found.items });
       const pages = ccLayout(items.length).pages;
+      if (report) {
+        if (report.mm60) setMm60(report.mm60);
+        const first = items[kept.length];
+        const free = found.items.filter((item) => item.unitCost === null).map((item) => item.material);
+        setMessage({
+          kind: "ok",
+          text:
+            `${found.items.length} itens lidos do Relatório de Avarias${report.number ? ` ${report.number}` : ""} · Qtd. ${qtyInput(total.quantity)} · ${brMoney(total.cost)}.` +
+            (!report.mm60 ? " Não consegui ler a MM60: clique em Buscar custos na MM60 ou digite o custo." : free.length ? ` Sem custo na MM60, digite: ${free.slice(0, 8).join(", ")}${free.length > 8 ? "…" : ""}.` : "") +
+            report.notes.map((note) => ` ${note}`).join("") +
+            ` O relatório não informa depósito nem centro de custo: confira WH ${first.wh} e ${first.costCenter}.`,
+        });
+        return;
+      }
       setMessage({
         kind: "ok",
         text:
           `${found.items.length} itens importados de "${file.name}" · Qtd. ${qtyInput(total.quantity)} · ${brMoney(total.cost)}.` +
-          (found.skipped ? ` ${found.skipped} linha(s) sem material ou quantidade ficaram de fora.` : "") +
+          (sheetItems?.skipped ? ` ${sheetItems.skipped} linha(s) sem material ou quantidade ficaram de fora.` : "") +
           ` Estoque vira quantidade negativa (baixa); custo unitário = valor ÷ quantidade.` +
           (pages > 1 ? ` O PDF vai ter ${pages} páginas, com as assinaturas no fim.` : "") +
           ` Confira o centro de custo e clique em Gerar PDF para assinatura.`,
@@ -2631,7 +2686,7 @@ function CcFormDialog({
           <DialogDescription>
             {form
               ? `FO.FI.C.007 · ${periodLabel(data.period)} · criado em ${brDateTime(form.createdAt)}${form.status === "signed" && form.signedAt ? ` · assinado por todos em ${brDateTime(form.signedAt)}` : ""}${form.sentAt ? ` · enviado em ${brDateTime(form.sentAt)}` : ""}${form.data.source ? ` · importado de "${form.data.source}"` : ""}`
-              : "Importe a planilha Excel, puxe os itens dos Scrap Forms assinados ou preencha à mão. Quantidade negativa = saída do estoque (baixa)."}
+              : "Importe a planilha Excel ou o PDF do Relatório de Avarias, puxe os itens dos Scrap Forms assinados ou preencha à mão. Quantidade negativa = saída do estoque (baixa)."}
           </DialogDescription>
         </DialogHeader>
 
@@ -2715,8 +2770,9 @@ function CcFormDialog({
                   </option>
                 ))}
               </datalist>
+              {data.items.filter((item) => !blankCcItem(item)).length > 1 && <CcBulk items={data.items} onApply={applyToAll} />}
               {data.items.length >= CC_COMPACT_FROM ? (
-                <CcItemsGrid items={data.items} missing={missingByItem} onChange={patchItem} onRemove={removeItem} onApplyCostCenter={applyCostCenter} />
+                <CcItemsGrid items={data.items} missing={missingByItem} onChange={patchItem} onRemove={removeItem} />
               ) : (
                 data.items.map((item, index) => (
                 <CcItemEditor
@@ -2747,10 +2803,10 @@ function CcFormDialog({
                   className={data.items.every(blankCcItem) ? "primary" : ""}
                   disabled={!!busy || data.items.filter((item) => !blankCcItem(item)).length >= MAX_CC_ITEMS}
                   onClick={() => sheetInput.current?.click()}
-                  title="Planilha com Material, Texto breve material, Centro, Depósito, Utilização livre e Val.utiliz.livre (ex.: LOSS 7000.xlsx). Cada linha vira um item."
+                  title="Planilha com Material, Texto breve material, Centro, Depósito, Utilização livre e Val.utiliz.livre (ex.: LOSS 7000.xlsx), ou o PDF do Relatório de Avarias (FO.QA.A.049). Cada linha vira um item."
                 >
                   <FileSpreadsheet size={16} />
-                  {busy === "sheet" ? "Lendo planilha…" : "Importar Excel"}
+                  {busy === "sheet" ? "Lendo arquivo…" : "Importar Excel ou PDF"}
                 </button>
                 <button disabled={data.items.length >= MAX_CC_ITEMS} onClick={() => change({ ...data, items: [...data.items, emptyCcItem(CC_DEFAULTS, data.items.at(-1))] })}>
                   <Plus size={16} />
@@ -2759,9 +2815,9 @@ function CcFormDialog({
                 <input
                   ref={sheetInput}
                   type="file"
-                  accept=".xlsx,.xls,.xlsm,.csv"
+                  accept=".xlsx,.xls,.xlsm,.csv,.pdf"
                   hidden
-                  aria-label="Planilha de itens da baixa"
+                  aria-label="Planilha ou PDF de itens da baixa"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     e.target.value = "";
@@ -3012,40 +3068,49 @@ function CcItemEditor({
   );
 }
 
+type CcBulkValues = Pick<CcItem, "wh" | "costCenter" | "costCenterDescription">;
+/** Depósito e centro de custo de todos os itens de uma vez. */
+function CcBulk({ items, onApply }: { items: CcItem[]; onApply: (values: CcBulkValues) => void }) {
+  const last = items.at(-1);
+  const [wh, setWh] = useState(last?.wh || CC_DEFAULTS.wh),
+    [costCenter, setCostCenter] = useState(last?.costCenter || CC_DEFAULTS.costCenter),
+    [description, setDescription] = useState(last?.costCenterDescription || CC_DEFAULTS.costCenterDescription);
+  const next = { wh: wh.trim(), costCenter: costCenter.trim(), costCenterDescription: description.trim() };
+  const same = items.every((item) => item.wh === next.wh && item.costCenter === next.costCenter && item.costCenterDescription === next.costCenterDescription);
+  return (
+    <div className="cc-bulk">
+      <label>
+        WH de todos os itens
+        <input value={wh} maxLength={10} placeholder="7000" onChange={(e) => setWh(e.target.value.toUpperCase())} />
+      </label>
+      <label>
+        Centro de custo de todos os itens
+        <input value={costCenter} maxLength={20} placeholder="BR000411" onChange={(e) => setCostCenter(e.target.value.toUpperCase())} />
+      </label>
+      <label>
+        Descrição do centro de custo
+        <input value={description} maxLength={80} placeholder="Operational - Chassis" onChange={(e) => setDescription(e.target.value)} />
+      </label>
+      <button type="button" disabled={!next.wh || !next.costCenter || !next.costCenterDescription || same} onClick={() => onApply(next)}>
+        Aplicar aos {items.length} itens
+      </button>
+    </div>
+  );
+}
+
 /** Lista longa (planilha): uma linha por item, todos os campos editáveis. */
 function CcItemsGrid({
   items,
   missing,
   onChange,
   onRemove,
-  onApplyCostCenter,
 }: {
   items: CcItem[];
   missing: Set<string>[];
   onChange: (index: number, patch: Partial<CcItem>) => void;
   onRemove: (index: number) => void;
-  onApplyCostCenter: (costCenter: string, description: string) => void;
 }) {
-  const last = items.at(-1);
-  const [costCenter, setCostCenter] = useState(last?.costCenter || CC_DEFAULTS.costCenter),
-    [description, setDescription] = useState(last?.costCenterDescription || CC_DEFAULTS.costCenterDescription);
-  const mixed = new Set(items.map((item) => `${item.costCenter}|${item.costCenterDescription}`)).size > 1;
-  const same = !mixed && last?.costCenter === costCenter.trim().toUpperCase() && last?.costCenterDescription === description.trim();
   return (
-    <>
-      <div className="cc-bulk">
-        <label>
-          Centro de custo de todos os itens
-          <input value={costCenter} maxLength={20} placeholder="BR000411" onChange={(e) => setCostCenter(e.target.value.toUpperCase())} />
-        </label>
-        <label>
-          Descrição do centro de custo
-          <input value={description} maxLength={80} placeholder="Operational - Chassis" onChange={(e) => setDescription(e.target.value)} />
-        </label>
-        <button type="button" disabled={!costCenter.trim() || !description.trim() || same} onClick={() => onApplyCostCenter(costCenter.trim(), description.trim())}>
-          Aplicar aos {items.length} itens
-        </button>
-      </div>
       <div className="scrap-items-table cc-edit-table">
         <table>
           <colgroup>
@@ -3067,7 +3132,6 @@ function CcItemsGrid({
           </tbody>
         </table>
       </div>
-    </>
   );
 }
 
@@ -3484,6 +3548,8 @@ type ImportRow = {
   notes: string[];
   /** Problema que impede guardar (arquivo ilegível, maior que 1,5 MB). */
   error: string;
+  /** Relatório de Avarias (FO.QA.A.049): não é formulário assinado, vira itens de uma baixa. */
+  report: boolean;
   selected: boolean;
   state: "ready" | "saving" | "done" | "failed";
   result: string;
@@ -3527,7 +3593,20 @@ async function prepareImport(file: File, forms: AnyForm[], known: Map<string, st
   else if (existing && existing.status !== "draft") target = { type: "version", form: existing, kind: kindOfNumber(number) || kind };
   else if (existing) notes.push(`O ${number} está em rascunho no portal: este PDF entra como formulário novo.`);
   else if (number) notes.push(`PDF emitido pelo portal (${number}), mas esse número não está na lista: entra como formulário novo.`);
-  let selected = !error && target.type !== "stored";
+  let report = false;
+  if (target.type === "new" && !number && !legacy?.embedded) {
+    try {
+      const { isDamageReport } = await import("@/lib/damage-report");
+      report = isDamageReport(await pdfPages(bytes));
+    } catch {
+      // Ilegível: vale o erro da leitura acima.
+    }
+    if (report) {
+      error = "";
+      notes.length = 0;
+    }
+  }
+  let selected = !error && !report && target.type !== "stored";
   if (target.type === "version") {
     const before = signatureProgress(target.form.data, target.form.signatures, target.kind).signed.length;
     const after = signatureProgress(target.form.data, acceptAttached(reading?.signatures || []), target.kind).signed.length;
@@ -3536,11 +3615,11 @@ async function prepareImport(file: File, forms: AnyForm[], known: Map<string, st
       selected = false;
     }
   }
-  return { key: `${file.name}:${file.size}:${file.lastModified}`, file, bytes, kind, data, reading, target, notes, error, selected, state: "ready", result: "" };
+  return { key: `${file.name}:${file.size}:${file.lastModified}`, file, bytes, kind, data, reading, target, notes, error, report, selected, state: "ready", result: "" };
 }
 const importDate = (row: ImportRow) => (row.kind === "scrap" ? (row.data as ScrapFormData).formDate : `${(row.data as CcFormData).period}-01`) || "9999";
 
-function ImportDialog({ existing, defaultKind, onImported, onClose }: { existing: AnyForm[]; defaultKind: DocKind; onImported: () => void; onClose: () => void }) {
+function ImportDialog({ existing, defaultKind, onImported, onReport, onClose }: { existing: AnyForm[]; defaultKind: DocKind; onImported: () => void; onReport: (file: File) => void; onClose: () => void }) {
   const [rows, setRows] = useState<ImportRow[]>([]),
     [reading, setReading] = useState(""),
     [saving, setSaving] = useState(false),
@@ -3633,7 +3712,7 @@ function ImportDialog({ existing, defaultKind, onImported, onClose }: { existing
         {rows.length > 0 && (
           <ul className="import-list" aria-label="PDFs escolhidos">
             {rows.map((row) => (
-              <ImportRowView key={row.key} row={row} disabled={saving} onToggle={(selected) => update(row.key, { selected })} onKind={(kind) => changeKind(row, kind)} />
+              <ImportRowView key={row.key} row={row} disabled={saving} onToggle={(selected) => update(row.key, { selected })} onKind={(kind) => changeKind(row, kind)} onReport={() => onReport(row.file)} />
             ))}
           </ul>
         )}
@@ -3657,8 +3736,21 @@ function ImportDialog({ existing, defaultKind, onImported, onClose }: { existing
   );
 }
 
-function ImportRowView({ row, disabled, onToggle, onKind }: { row: ImportRow; disabled: boolean; onToggle: (selected: boolean) => void; onKind: (kind: DocKind) => void }) {
+function ImportRowView({ row, disabled, onToggle, onKind, onReport }: { row: ImportRow; disabled: boolean; onToggle: (selected: boolean) => void; onKind: (kind: DocKind) => void; onReport: () => void }) {
   const { reading, target } = row;
+  if (row.report)
+    return (
+      <li className="import-row">
+        <div className="import-row-head">
+          <b>{row.file.name}</b>
+        </div>
+        <span className="import-summary">Relatório de Avarias: os itens dele entram numa baixa em centro de custo.</span>
+        <button type="button" className="primary" disabled={disabled} onClick={onReport}>
+          <FilePlus2 size={16} />
+          Criar baixa em CC com estes itens
+        </button>
+      </li>
+    );
   const kind = target.type === "version" ? target.kind : row.kind;
   // Na ordem dos quadros do formulário (Produção → Financeiro / Solicitante → Financeiro); campo fora dos quadros no fim.
   const order = (slot: ScrapSignature["slot"]) => {

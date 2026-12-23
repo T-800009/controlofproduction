@@ -10,6 +10,18 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-213 — Baixa em CC pelo PDF do Relatório de Avarias
+
+- **SCRAP FORM → Baixa em CC → Baixa pelo Excel ou PDF** aceita o PDF do **Relatório de Avarias** (FO.QA.A.049, rev.01 e rev.02). A baixa abre com o código, a quantidade (negativa = saída) e a descrição de cada linha da tabela de Rastreabilidade. O mesmo vale para **Importar Excel ou PDF** dentro da baixa.
+- O custo unitário vem da MM60. Material que não está nela aparece no aviso, para digitar.
+- O relatório não informa depósito nem centro de custo: entram os últimos usados. A barra **WH de todos os itens / Centro de custo de todos os itens** troca todos de uma vez e agora aparece em qualquer baixa com mais de um item.
+- Remarks só diz o que está no relatório (número, segregado, aguardando descarte). Texto já digitado não é trocado.
+- Quantidade que não der para ler fica vazia e é avisada. PDF escaneado (só imagem) não tem texto para ler: use o PDF salvo pelo Excel.
+- Em **Adicionar PDFs**, o Relatório de Avarias não vira mais um formulário vazio: aparece o botão **Criar baixa em CC com estes itens**.
+- O conector do Windows não mudou.
+
+---
+
 # MB51-212 — Cópia da MB51 e dos depósitos em Downloads
 
 - A cada leitura, o robô salva o Excel do SAP na pasta **Downloads** do usuário do Windows: `WBYD_MB51.xlsx`, `WBYD_MB52_7000`, `WBYD_MB52_7001`, `WBYD_MB52_2000` e `WBYD_MB52_1500` (`.xlsx` ou `.xls`, conforme o SAP exportar).
