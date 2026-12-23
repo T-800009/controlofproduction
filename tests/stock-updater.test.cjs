@@ -689,3 +689,16 @@ test('um e-mail por BOM no fim da rodada: cada um só com as suas OPs, o 2000 um
  await f.api({action:'email-test',dataset:'consumo:a-bc12'});
  const trial=await poll();assert.match(trial.email.subject,/^\[Teste\] BC12S01 1447/);assert.equal(trial.email.self,true);
 });
+
+test('respostas para o Windows só têm ASCII e dizem o charset: o WinHTTP não quebra os acentos',async t=>{
+ const f=await fixture(t),{token}=await f.pair(2);
+ await f.native('poll',{features:['email']},token);
+ await f.api({action:'coois',name:'COOIS',orders:['19000000001']});await f.api({action:'start',depot:'7000'});
+ const bad=await f.native('fail',{id:'outro',error:'Não é a sessão'},token);
+ for(const res of [bad,await f.native('nada',{},token)]){
+  assert.equal(res.headers.get('content-type'),'application/json; charset=utf-8');
+  const text=await res.text();assert.ok(/\\u00[c-f]/.test(text),text);
+  // Lido como Windows-1252, como fazia o WinHTTP, o texto continua certo.
+  assert.match(JSON.parse(Buffer.from(text,'utf8').toString('latin1')).error,/[ãçéíó]/);
+ }
+});

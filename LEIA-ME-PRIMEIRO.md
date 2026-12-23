@@ -10,6 +10,12 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-205 — Acentos do e-mail automático
+
+- O e-mail enviado pelo robô chegava com "Â·" e "Ã§": o Windows lia a resposta do site em outra codificação. Agora a resposta diz que é UTF-8 e só usa ASCII, então vale também para o conector já instalado.
+
+---
+
 # MB51-204 — E-mail do GRÁFICO: SCRAP das OPs e fontes legíveis
 
 - Nova seção **SCRAP das OPs**, por material e OP, só com as OPs do e-mail: o que saiu do **depósito 1500** na MB51 (261 − 262), o que está em **SCRAP FORM** no portal e o que a OP consumiu **acima da BOM**. Pode ser desmarcada em "O que vai no e-mail".

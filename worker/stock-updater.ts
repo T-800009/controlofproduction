@@ -158,7 +158,16 @@ function runningJob(state:State,id:unknown,digest:string){
 }
 
 /** Paired Windows clients can only claim and complete the fixed SAP report jobs. */
+/**
+ * O WinHTTP do conector lê JSON sem charset como Windows-1252 e quebra os acentos
+ * ("Â·", "Ã§"). A resposta vai com charset e só com ASCII (\uXXXX): nenhum conector,
+ * nem os já instalados, depende da codificação.
+ */
 export async function stockUpdaterAgentRoute(req:Request,db:PortalDatabase,coois?:CooisReader):Promise<Response>{
+  const result=await agentRoute(req,db,coois),text=(await result.text()).replace(/[\u007f-\uffff]/g,char=>'\\u'+char.charCodeAt(0).toString(16).padStart(4,'0'));
+  return new Response(text,{status:result.status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+}
+async function agentRoute(req:Request,db:PortalDatabase,coois?:CooisReader):Promise<Response>{
   try{
     if(req.method!=='POST')throw new UpdateError('Método não permitido.',405);
     const origin=req.headers.get('origin');
