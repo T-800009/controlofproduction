@@ -168,6 +168,33 @@ test('CHECK BOMS: BOM × OP limits the scope, preserves unknown OPs and exports 
  excelDownloadHandler=null;ui.assertHealthy();
 });
 
+test('BOM × OP: a MB51 do robô conclui a OP, mostra o motivo e tira das diferenças a que não começou',async t=>{
+ const posts=[];let statuses={},revision=1;
+ const ui=await mount(t,{url:'https://portal.test/?modulo=consumo&aba=pending',respond(url,init){
+  if(url.pathname==='/api/session')return Response.json({role:'admin'});
+  if(url.pathname==='/api/checks')return Response.json({role:'admin',canMark:true,revision:1,checks:{}});
+  if(url.pathname==='/api/op-status'){
+   if(init?.method==='POST'){const body=JSON.parse(init.body);posts.push(body);revision++;statuses=Object.fromEntries((body.auto||[]).map(change=>[change.op,{status:change.status,updatedAt:'x',auto:change.reason}]));return Response.json({statuses,revision,canEdit:true,applied:body.auto});}
+   return Response.json({statuses,revision,canEdit:true});
+  }
+  if(url.pathname==='/api/automatic'&&url.searchParams.get('id')?.startsWith('consumo:'))return url.searchParams.get('source')==='google'?Response.json({error:'sem planilha'},{status:404})
+   :Response.json({orders:bom.ops,rows:bom.rows.map((row,index)=>({Material:row.material,Ordem:bom.ops[0],Quantidade:-row.required,'Tipo de movimento':'261',Centro:'BR02','UM básica':row.unit,'Doc.material':'49000000'+(10+index),'Item doc.material':'1','Ano doc.material':'2026'}))},{headers:{'X-Source-Format':'portal-mb51','X-Source-Read-At':'2026-12-23T10:00:00Z'}});
+  return apiResponse(url);
+ }});
+ await ui.settle(()=>ui.container.querySelector('button[aria-label="Atualizar dados"]:enabled'));
+ await ui.click('button[aria-label="Atualizar dados"]');
+ await ui.settle(()=>posts.length);
+ assert.deepEqual(posts[0].auto.map(change=>[change.op,change.status]),[[bom.ops[0],'complete']]);assert.match(posts[0].auto[0].reason,/^MB51: /);
+ await ui.settle(()=>ui.container.querySelector('.op-status-auto'));
+ assert.match(ui.container.querySelector('.op-status-auto').title,/MB51: /);
+ const note=[...ui.container.querySelectorAll('.mb51-coverage-note')].map(element=>element.textContent).join(' ');
+ assert.match(note,/1 OP ainda não começou\./);assert.doesNotMatch(note,/sem movimentos 261/);
+ const tab=label=>[...ui.container.querySelectorAll('.shortage-view-tabs [role="tab"]')].find(button=>button.textContent.startsWith(label)).querySelector('b').textContent;
+ assert.deepEqual([tab('Diferenças BOM × SAP'),tab('Conferir dados')],['0','0']);
+ assert.equal(posts.length,1,'uma gravação por leitura');
+ ui.assertHealthy();
+});
+
 test('CHECK BOMS: envio mostra qual arquivo está incompleto e avisa quando a KOB1 vem cortada',async t=>{
  const ui=await mount(t,{url:'https://portal.test/?modulo=ana'});
  await ui.settle(()=>ui.container.querySelector('select[aria-label="BOM do CHECK BOMS"]').value===bom.id);

@@ -71,8 +71,6 @@ export function graficoModel({data,rows,ops,stocks,statuses,checks,ready,sourceR
     ...(can.materials?[{name:`${depot} · Produção`,source:stocks[0]?.source,updatedAt:stocks[0]?.updatedAt},{name:'2000 · Warehouse',source:stocks[1]?.source,updatedAt:stocks[1]?.updatedAt}]:[]),
     ...(use.scrap&&stocks[2]?[{name:'1500 · Saldo',source:stocks[2].source,updatedAt:stocks[2].updatedAt}]:[]),
    ]});
- /** Muda quando o status de uma OP, um item em falta ou o pedido ao Warehouse muda; a hora da leitura não conta. */
- const signature=JSON.stringify([situations.map(item=>[item.op,item.status,item.ok,item.review,item.missing.map(line=>[line.material,line.pending])]),pending.map(item=>[item.material,item.request,item.state])]);
- return {depot,bomLabel,scope,summary,report,pending,unknownStocks,situations,scrap,lot,linked,can,use,excel,excelName,charts,message,signature};
+ return {depot,bomLabel,scope,summary,report,pending,unknownStocks,situations,scrap,lot,linked,can,use,excel,excelName,charts,message};
 }
 export type GraficoModel=ReturnType<typeof graficoModel>;

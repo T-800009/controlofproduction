@@ -3,6 +3,7 @@ import {authRoute,accessRoute,loginPage,resolveAccess,requestLang,requestTheme,s
 import {automaticSource,automaticCoois,automaticAnaSource,automaticPostoSheet} from './automatic';
 import {ensureSchema,ensureReadSchema,list,listPlans,updatePlanUnits,read,save,savePostoLayout,removeDataset,updateDatasetMeta,DatasetRemovalError,listManualChecks,manualChecksRevision,manualChecksStatus,updateManualChecks,clearManualChecks,opStatusRevision,sapReadTimes,listOpStatuses,updateOpStatus,updateOpStatuses,SAP_MB51_ID} from './storage';
 import {isOpStatus} from '../lib/op-status';
+import {applyOpAuto,withAuto} from './op-auto';
 import {anaNotesRoute} from './ana-notes';
 import {anaExplanationsRoute,type ExplanationAI} from './ana-explanations';
 import {pcpAssistantRoute} from './pcp-assistant';
@@ -312,7 +313,7 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     if(req.method==='GET'){
      const [revision,sap]=await Promise.all([opStatusRevision(env.DB,id),sapReadTimes(env.DB).catch(()=>({}))]);
      if(url.searchParams.has('revision')&&Number(url.searchParams.get('revision'))===revision)return json({unchanged:true,revision,canEdit:role==='admin',...sap});
-     return json({...await listOpStatuses(env.DB,id),canEdit:role==='admin',...sap});
+     return json({...await withAuto(env.DB,id,await listOpStatuses(env.DB,id)),canEdit:role==='admin',...sap});
     }
     if(req.method!=='POST')return json({error:'Método não permitido.'},405);
     if(role!=='admin')return json({error:'Somente o administrador pode alterar o status das OPs.'},403);
@@ -320,9 +321,10 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     if(!req.headers.get('content-type')?.startsWith('application/json'))return json({error:'Formato inválido.'},415);
     try{
      const payload=await bodyLimited(req);
-     if(payload.id===id&&Array.isArray(payload.ops)&&isOpStatus(payload.status))return json({...await updateOpStatuses(env.DB,id,payload.ops,payload.status),canEdit:true});
+     if(payload.id===id&&payload.auto!==undefined)return json({...await applyOpAuto(env.DB,id,payload.auto),canEdit:true});
+     if(payload.id===id&&Array.isArray(payload.ops)&&isOpStatus(payload.status))return json({...await withAuto(env.DB,id,await updateOpStatuses(env.DB,id,payload.ops,payload.status)),canEdit:true});
      if(payload.id!==id||typeof payload.op!=='string'||!isOpStatus(payload.status))return json({error:'Status ou OP inválidos.'},400);
-     return json({...await updateOpStatus(env.DB,id,payload.op,payload.status),canEdit:true});
+     return json({...await withAuto(env.DB,id,await updateOpStatus(env.DB,id,payload.op,payload.status)),canEdit:true});
     }catch(e){if(infrastructureFailure(e))throw e;return json({error:(e as Error).message},400);}
    }
    if(path==='/api/checks'){

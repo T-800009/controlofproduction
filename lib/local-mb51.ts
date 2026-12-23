@@ -65,6 +65,7 @@ export function localDataset(base:Dataset,movements:Row[],filename:string):Datas
 
 export function paymentLabel(row:Row){
  if(row.mb51Only)return 'Fora da BOM';
+ if(row.completion==='not_started')return 'OP não começou';
  if(row.completion==='review'||row.pending==null||row.consumed==null||row.consumed<0)return 'Conferir';
  if(row.required===0)return 'Sem demanda';
  if(row.pending===0)return 'Pago';

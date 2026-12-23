@@ -98,6 +98,7 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   return expected>=20&&posted<=1;
  }):[];
  const sparseOrders=new Set(sparseMb51Orders);
+ const readOps=new Set(data.mb51ReadOps||[]),unread=(op:string)=>data.mb51OrderCoverage?.[op]===0&&!readOps.has(op);
 
  // Consolidate the BOM once for all OPs. The previous implementation called
  // orderReport (and therefore rebuilt every material/unit group) once per OP,
@@ -115,7 +116,7 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   const mb51UnitMissing=!!evidence&&evidence.count>0&&(!evidence.units.length||evidence.units.some(unit=>!unitKey(unit))||evidence.documents.some(document=>!unitKey(document.unit)));
   const missingUnit=strictSap&&!usesZppActual&&mb51UnitMissing;
   const consumed=row.consumption?.[op];
-  const mb51Known=data.mb51OrderCoverage?.[op]!==0&&typeof consumed==='number'&&Number.isFinite(consumed);
+  const mb51Known=!unread(op)&&typeof consumed==='number'&&Number.isFinite(consumed);
   // The ZPP009 tab is pasted by hand, so its Actual input is frozen at that
   // moment, while the MB51 is re-extracted from SAP. A posting made after the
   // paste must still close the item. MB51 only overrides a lower, valid
@@ -131,7 +132,7 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
   const mb51AheadOfZpp=usesZppActual&&zppKnown&&zppConsumed>=0&&mb51Confirmed&&round((consumed as number)-zppConsumed)>0;
   const useKob=usesZppActual&&zppConsumed===0&&!evidence&&Number.isFinite(planned.kobNet)&&planned.kobNet>0;
   const selectedConsumed=useKob?planned.kobNet:usesZppActual?(mb51AheadOfZpp?consumed:zppConsumed):consumed;
-  const missingOrder=!usesZppActual&&data.mb51OrderCoverage?.[op]===0;
+  const missingOrder=!usesZppActual&&unread(op);
   const known=!missingOrder&&typeof selectedConsumed==='number'&&Number.isFinite(selectedConsumed);
   const valid=typeof row.required==='number'&&Number.isFinite(row.required)&&row.required>=0;
   const linePending=known&&valid&&!row.consolidationIssue
@@ -205,6 +206,20 @@ export function shortageReport(data:Dataset,stock7000:Dataset|null,stock1500:Dat
  const rows=result,completedRows=completed,sapPendingRows=sapPending,reviewRowsDecorated=reviewRows,allRowsDecorated=allRows;
  const scrapRows=allRowsDecorated.filter(row=>row.scrapStatus&&row.scrapStatus!=='none');
  return {rows,completed:completedRows,sapPending:sapPendingRows,reviewRows:reviewRowsDecorated,allRows:allRowsDecorated,scrapRows,scrapRecords,unknown,unknownByOp,sparseMb51Orders,orderStatus:{}};
+}
+
+/** OPs lidas pelo robô sem nenhum movimento: o consumo é zero, com prova. */
+export const unstartedOps=(data:Dataset)=>(data.mb51ReadOps||[]).filter(op=>data.mb51OrderCoverage?.[op]===0);
+/**
+ * OP sem consumo nenhum e ainda "Não iniciada": falta tudo porque ela não começou, e isso
+ * não é diferença. Sai das listas e do pedido ao Warehouse; continua em Todos os materiais.
+ */
+export function holdUnstarted<T extends {rows:Row[];allRows:Row[]}>(report:T,data:Dataset,statuses:OpStatuses={}):T&{unstarted:string[]}{
+ const held=new Set(unstartedOps(data).filter(op=>(statuses[op]?.status||'not_started')==='not_started'));
+ if(!held.size)return {...report,unstarted:[]};
+ const out=(row:Row)=>row.completion==='pending'&&held.has(String(row.op));
+ return {...report,unstarted:[...held].sort(),rows:report.rows.filter(row=>!out(row)),
+  allRows:report.allRows.map(row=>out(row)?{...row,completion:'not_started',stockSituation:'not_started',request:0,transferable2000:0,uncoveredBoth:0,action:'OP ainda não começou: nenhum consumo na MB51 lida pelo robô.'}:row)};
 }
 
 /** Item OK: marcado pelo ADM ou de uma OP concluída pela equipe. Ele continua na lista

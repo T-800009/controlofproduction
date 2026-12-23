@@ -97,7 +97,7 @@ async function readScrap(movements:Row[]):Promise<{scrap:Row[]|undefined;scrapSo
 }
 function consumptionDataset(base:Dataset,part:ReturnType<typeof joinConsumption>&{sourceByOp?:Dataset['mb51SourceByOp']},scrap:{scrap:Row[]|undefined;scrapSource:string},readAt:string):Dataset{
  const {joined,source}=part;
- return {...base,rows:joined.rows,ops:joined.ops,source,mb51SourceByOp:part.sourceByOp,mb51Sources:undefined,coois:undefined,cooisSource:undefined,scrap:scrap.scrap,scrapSource:scrap.scrapSource,mb51Mode:'movement-type',mb51OrderCoverage:joined.mb51OrderCoverage,mb51Evidence:joined.mb51Evidence,updatedAt:readAt||new Date().toISOString(),sheetId:undefined,sheetName:undefined};
+ return {...base,rows:joined.rows,ops:joined.ops,source,mb51SourceByOp:part.sourceByOp,mb51Sources:undefined,mb51ReadOps:undefined,coois:undefined,cooisSource:undefined,scrap:scrap.scrap,scrapSource:scrap.scrapSource,mb51Mode:'movement-type',mb51OrderCoverage:joined.mb51OrderCoverage,mb51Evidence:joined.mb51Evidence,updatedAt:readAt||new Date().toISOString(),sheetId:undefined,sheetName:undefined};
 }
 export async function readAutomatic(base:Dataset):Promise<Dataset>{
  const kind=base.id.startsWith('consumo:')?'consumo':base.id;
@@ -236,7 +236,9 @@ export async function readBomMb51(base:Dataset):Promise<Dataset>{
  const part=await joinOrderSources(registered,source,()=>Promise.reject(Error('MB51 indisponível.')),true);
  // A origem já vem completa: repetir por OP e com a hora em ISO só atrapalha quem lê.
  const joined=consumptionDataset(registered,{...part,source:`${source.origin} · ${registered.ops!.length} OPs`},{scrap:undefined,scrapSource:''},part.readAt);
- return {...joined,mb51Sources:merged.perSource.filter(entry=>entry.rows).map(({label,rows,added})=>({label,rows,added,readAt:readAts.get(label)||''}))};
+ // A leitura do robô (até 12 h) lista as OPs consultadas: nelas, nenhum movimento quer dizer nenhum consumo.
+ const read=primary?.origin==='SAP'?primary.orders:null;
+ return {...joined,mb51ReadOps:read?registered.ops!.filter(op=>read.has(orderKey(op))):[],mb51Sources:merged.perSource.filter(entry=>entry.rows).map(({label,rows,added})=>({label,rows,added,readAt:readAts.get(label)||''}))};
 }
 
 

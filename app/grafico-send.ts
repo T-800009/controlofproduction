@@ -67,21 +67,17 @@ export async function loadGraficoSources(id:string):Promise<GraficoSources>{
 export const divergentOrders=({rows,ops,statuses}:GraficoSources)=>orderSituations(rows,ops,statuses).filter(item=>item.divergent).map(item=>item.op);
 export const freshSources=()=>clearAutomaticCache();
 
-export type GraficoParcel={subject:string;html:string;preview:string;files:EmailFile[];signature:string;model:GraficoModel};
+export type GraficoParcel={subject:string;html:string;preview:string;files:EmailFile[];model:GraficoModel};
 const base64=(bytes:Uint8Array)=>{let text='';for(let i=0;i<bytes.length;i+=0x8000)text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(text);};
 /** O mesmo e-mail do botão "E-mail pronto (Outlook)": gráficos no corpo e a planilha em anexo. */
-export async function graficoParcel(sources:GraficoSources,sender:string):Promise<GraficoParcel>;
-/** unlessSignature: nada mudou desde o último envio, então nem desenha os gráficos. */
-export async function graficoParcel(sources:GraficoSources,sender:string,options:{unlessSignature:(signature:string)=>Promise<boolean>}):Promise<GraficoParcel|null>;
-export async function graficoParcel(sources:GraficoSources,sender:string,{unlessSignature}:{unlessSignature?:(signature:string)=>Promise<boolean>}={}):Promise<GraficoParcel|null>{
+export async function graficoParcel(sources:GraficoSources,sender:string):Promise<GraficoParcel>{
   const model=graficoModel(sources,WANT_ALL),{data}=sources;
   if(!model.summary.length)throw Error('Nenhuma OP marcada como Aguardando Warehouse ou Concluída.');
-  if(await unlessSignature?.(model.signature))return null;
   const now=new Date(),options={sender,now,link:`${location.origin}/?bom=${encodeURIComponent(data.id)}&modulo=grafico`};
   const chart=(item:ChartSvg,src:string)=>({id:item.id,title:item.title,alt:item.alt,width:item.width,height:item.height,src});
   const mail=model.message(model.charts.map(item=>chart(item,`cid:grafico-${item.id}@wbyd`)),options),preview=model.message(model.charts.map(item=>chart(item,svgDataUrl(item.svg))),options);
   const files:EmailFile[]=[];
   for(const item of model.charts)files.push({name:item.file,cid:`grafico-${item.id}@wbyd`,data:base64(await svgToPng(item))});
   if(model.excel)files.push({name:model.excelName(now),data:base64(await graficoWorkbook(model,data,sources.statuses,sources.stocks,sources.rows))});
-  return {subject:mail.subject,html:mail.html,preview:preview.html,files,signature:model.signature,model};
+  return {subject:mail.subject,html:mail.html,preview:preview.html,files,model};
 }

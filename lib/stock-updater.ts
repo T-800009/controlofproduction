@@ -10,11 +10,11 @@ export type StockJob={id:string;depot:SapReport;status:StockJobStatus;createdAt:
 /** E-mail de faltas: teste vai só para quem está logado no Outlook. stale = relatórios que falharam antes dele. */
 /** Arquivo do e-mail em base64; com cid, é imagem dentro do corpo. */
 export type EmailFile={name:string;data:string;cid?:string};
-/** Sem mail, marca o fim da rodada; com mail, aponta para o e-mail que o portal montou. */
-export type EmailJob={test?:boolean;since?:string;dataset?:string;name?:string;mail?:string};
-/** Rodada terminada, esperando um portal aberto como ADM montar os e-mails. */
-export type EmailRequest={id:string;at:string;since?:string;tab?:string;claimedAt?:string;openedAt?:string;done:string[]};
-export type EmailSettings={enabled:boolean;to:string[];cc:string[];/** Último envio de cada BOM: sem mudança não sai outro e-mail. */signatures?:Record<string,{items:string}>;/** O que já saiu na rodada atual. */run?:{sent:string[];same:string[];failed:string[]};request?:EmailRequest;last?:{at:string;status:'sent'|'skipped'|'failed';message:string}};
+/** Sem mail, marca o fim da rodada; com mail, aponta para o e-mail que o portal montou. statusOnly = rodada sem envio. */
+export type EmailJob={test?:boolean;statusOnly?:boolean;dataset?:string;name?:string;mail?:string};
+/** Rodada terminada, esperando um portal aberto como ADM atualizar a situação das OPs e, com `mail`, montar os e-mails do dia. */
+export type RoundRequest={id:string;at:string;mail:boolean;tab?:string;claimedAt?:string;openedAt?:string;done:string[]};
+export type EmailSettings={enabled:boolean;to:string[];cc:string[];/** Sai depois da primeira rodada completa a partir desta hora. */hour?:number;/** Dia (Brasília) do último envio de cada BOM: um por dia. */days?:Record<string,string>;/** Começo do último envio do dia. */sentAt?:string;/** O que já saiu na rodada atual. */run?:{sent:string[];failed:string[]};last?:{at:string;status:'sent'|'skipped'|'failed';message:string}};
 /** OP da MIGO, o depósito de onde sai o consumo e a BOM do site a que ela pertence. */
 export type MigoOrder={op:string;depot:string;bom:string;dataset?:string;/** Veio do BOM × VIN, e não da marca amarela. */line?:boolean;forecast?:boolean};
 /** Seguir a linha: a MIGO também pega as OPs até o último chassi do BOM × VIN. */
@@ -33,10 +33,18 @@ export type MigoOpenOrder={at:string;document?:string;items:MigoOpenItem[]};
 export type MigoSchedule={enabled:boolean;nextAt:string;lastQueuedAt?:string;post?:boolean};
 /** Registro sem confirmação: nada mais é registrado até o ADM conferir a MB51. */
 export type MigoHold={at:string;message:string};
+/** Dia e hora em Brasília, onde a rotina do dia começa e termina. */
+export function brazilClock(now=new Date()):{day:string;hour:number}{
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(now).map(part=>[part.type,part.value]));
+  return {day:`${parts.year}-${parts.month}-${parts.day}`,hour:Number(parts.hour)};
+}
+export const EMAIL_HOUR=7;
+/** O que a última rodada mudou na situação das OPs. */
+export type StatusRound={at:string;waiting:number;complete:number;failed:string[]};
 export const STOCK_SCHEDULE_HOURS=[1,2,4,5] as const;
 export type StockScheduleHours=typeof STOCK_SCHEDULE_HOURS[number];
 export type StockSchedule={hours:StockScheduleHours;nextAt:string;lastQueuedAt?:string};
-export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;email?:Omit<EmailSettings,'signatures'|'run'|'request'>&{/** A rodada acabou e o portal ainda vai montar os e-mails. */waiting?:boolean}};
+export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean}};
 export function updaterDepot(value:unknown):value is UpdaterDepot{return UPDATER_DEPOTS.includes(value as UpdaterDepot);}
 export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){return !!job&&['queued','running','saving'].includes(job.status)&&now-Date.parse(job.createdAt)<(job.depot==='MIGO'?65:25)*60_000;}
 

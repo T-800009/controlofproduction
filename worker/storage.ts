@@ -369,8 +369,8 @@ export async function removeDataset(db:PortalDatabase,id:string,version:string){
   db.prepare(`DELETE FROM op_status_state WHERE dataset=? AND ${gone}`).bind(id,...guard),
  ]);
  if(!results[0]?.meta?.changes)throw new DatasetRemovalError('Esta BOM foi alterada durante a exclusão. Recarregue a página.',409);
- // Peças KIT/removidas desta BOM (a tabela só existe depois da primeira marcação).
- await db.prepare(`DELETE FROM part_flags WHERE dataset=? AND ${gone}`).bind(id,...guard).run().catch(()=>{});
+ // Peças KIT/removidas e motivos do robô (as tabelas só existem depois da primeira marcação).
+ for(const table of ['part_flags','op_status_auto'])await db.prepare(`DELETE FROM ${table} WHERE dataset=? AND ${gone}`).bind(id,...guard).run().catch(()=>{});
  return {deleted:id,name:meta.name||'',revision:meta.revision||'',rows:items,checks,statuses:Number(results[5]?.meta?.changes||0)};
 }
 /** Corrige nome/revisão de uma BOM cadastrada sem reenviar as linhas. */

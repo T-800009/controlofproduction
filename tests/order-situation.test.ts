@@ -56,10 +56,3 @@ test("planilha: resumo por OP e todos os itens × OPs, batendo com o e-mail", ()
     assert.equal(summary.find((row) => row.OP === entry.op)!.OK, entry.ok);
   }
 });
-
-test("assinatura do envio: muda com consumo ou status, e não com a hora da leitura", () => {
-  const first = model().result.signature;
-  assert.equal(model().result.signature, first);
-  assert.notEqual(model([...movements, move(ops[1], 3, 4)]).result.signature, first);
-  assert.notEqual(model(movements, { ...statuses, [ops[1]]: { status: "complete", updatedAt: "" } }).result.signature, first);
-});

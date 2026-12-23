@@ -89,13 +89,15 @@ export function linkAnaBom(summary:AnaSummary,base:Dataset,synced:Dataset|null):
  });
  const coverageMap=new Map(orderCoverage.map(row=>[row.op,row]));
  const mb51Coverage=new Map(Object.entries(synced?.mb51OrderCoverage||{}).map(([op,count])=>[orderKey(op),count]));
+ // OP consultada pelo robô e sem movimento: consumo zero confirmado.
+ const readOps=new Set((synced?.mb51ReadOps||[]).map(orderKey));
  const linked=[...rows.entries()].map(([key,row])=>{
   const exp=expected.get(key),ev=evidence.get(key),c=coverageMap.get(row.op)!;
   const issues=exp?[...exp.issues]:['Material fora da BOM cadastrada para esta OP.'];
   const unit=String(exp?.row.unit||row.unit||ev?.units[0]||'').trim();
   if(exp&&row.unit&&row.unit.split(' / ').some(value=>unitKey(value)!==unitKey(unit)))issues.push('Unidade KOB1/ZPP009 diferente da BOM cadastrada.');
   const sourceUnitCompatible=!issues.some(value=>/unidade|unidades|colidem/i.test(value));
-  const mb51Known=Boolean(synced&&(mb51Coverage.get(row.op)||0)>0);
+  const mb51Known=Boolean(synced&&((mb51Coverage.get(row.op)||0)>0||readOps.has(orderKey(row.op))));
   let consumed:number|null=null,mb51UnitConfirmed=false;
   if(!synced)issues.push('Consumo MB51 não foi atualizado nesta conferência.');
   else if(!mb51Known)issues.push('OP sem movimentos 261/262 na MB51 lida. Confira a extração.');

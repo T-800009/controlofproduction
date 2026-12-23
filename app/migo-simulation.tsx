@@ -16,16 +16,16 @@ function lineLabel(state:string,posted:boolean){
 
 /** Consumo automático na MIGO: simular ou registrar as OPs "Aguardando Warehouse". */
 export default function MigoSimulation({status,busy,change,connected}:{status:UpdaterStatus|null;busy:boolean;change:(data:Record<string,unknown>)=>Promise<void>;connected:boolean}){
-  const [round,setRound]=useState<Round>(null),[orders,setOrders]=useState<MigoOrder[]>([]),[picked,setPicked]=useState(''),[error,setError]=useState(''),[reload,setReload]=useState(0);
+  const [round,setRound]=useState<Round>(null),[orders,setOrders]=useState<MigoOrder[]>([]),[held,setHeld]=useState<MigoOrder[]>([]),[picked,setPicked]=useState(''),[error,setError]=useState(''),[reload,setReload]=useState(0);
   const lastJob=status?.reports?.MIGO?.updatedAt||'';
   useEffect(()=>{let alive=true;
-    requestJson(ENDPOINT+'?report=MIGO').then((body:{simulation:Round;orders?:MigoOrder[]})=>{if(alive){setRound(body.simulation);setOrders(body.orders||[]);setError('');}},(e:Error)=>{if(alive)setError(e.message);});
+    requestJson(ENDPOINT+'?report=MIGO').then((body:{simulation:Round;orders?:MigoOrder[];held?:MigoOrder[]})=>{if(alive){setRound(body.simulation);setOrders(body.orders||[]);setHeld(body.held||[]);setError('');}},(e:Error)=>{if(alive)setError(e.message);});
     return ()=>{alive=false;};
   },[lastJob,reload]);
   const auto=status?.migo?.enabled?(status.migo.post?'post':'sim'):'off',ready=!!status?.migoReady,proven=!!status?.migoProvenAt,hold=status?.migoHold;
   const running=!!status?.job&&['queued','running','saving'].includes(status.job.status);
-  const blocked=busy||!connected||!ready,op=orders.some(order=>order.op===picked)?picked:orders[0]?.op||'';
-  const chosen=orders.find(order=>order.op===op);
+  const blocked=busy||!connected||!ready,choices=[...orders,...held],op=choices.some(order=>order.op===picked)?picked:choices[0]?.op||'';
+  const chosen=choices.find(order=>order.op===op);
   function postOne(){
     if(!chosen||!window.confirm(`Registrar no SAP o consumo (261) da OP ${chosen.op}, depósito ${chosen.depot}?\n\nIsso baixa o estoque de verdade. Para desfazer, só com estorno (262).`))return;
     void change({action:'start',depot:'MIGO',post:true,op:chosen.op});
@@ -53,12 +53,13 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
       {auto==='sim'&&<button type="button" disabled={busy} onClick={()=>void change({action:'migo-schedule',enabled:false})}>Pausar simulação de 1 hora</button>}
     </div>
     <div className="sap-updater-buttons">
-      <label>OP <select value={op} onChange={e=>setPicked(e.target.value)} disabled={!orders.length}>
-        {orders.length?orders.map(order=><option key={order.op} value={order.op}>{order.op} · {order.bom} · {order.depot}{order.line?order.forecast?' · linha, prevista':' · linha':''}</option>):<option value="">Nenhuma OP aguardando</option>}
+      <label>OP <select value={op} onChange={e=>setPicked(e.target.value)} disabled={!choices.length}>
+        {choices.length?choices.map(order=><option key={order.op} value={order.op}>{order.op} · {order.bom} · {order.depot}{order.line?order.forecast?' · linha, prevista':' · linha':''}</option>):<option value="">Nenhuma OP aguardando</option>}
       </select></label>
       <button type="button" disabled={blocked||running||!op} onClick={()=>void change({action:'start',depot:'MIGO',op})}>Simular esta OP</button>
       <button type="button" className="migo-post" disabled={blocked||running||!op||!!hold} onClick={postOne}>Registrar esta OP</button>
     </div>
+    {held.length>0&&<p>{held.length===1?'1 OP ficou':`${held.length} OPs ficaram`} em Aguardando Warehouse só pela marcação do robô e {held.length===1?'não é lançada':'não são lançadas'} no SAP sozinha{held.length===1?'':'s'}. Para entrar no automático, marque a OP à mão no BOM × OP ou ligue “seguir a linha”. Aqui em cima você registra uma por vez.</p>}
     <p>“Registrar todas” faz uma OP atrás da outra. Se o SAP não confirmar uma, o robô para nela.{!proven&&' “A cada 1 hora” é liberado depois do primeiro documento confirmado.'}</p>
     <p role="status">{!connected?'Aguardando conexão do Windows.':!ready?'Baixe o conector Windows atual para usar a MIGO.':auto==='off'?'Automático desligado.':`${auto==='post'?'Registrando':'Simulando'} a cada 1 hora · próxima a partir de ${when(status!.migo!.nextAt)}.`}
       {status?.migo?.lastQueuedAt&&` Última rodada automática em ${when(status.migo.lastQueuedAt)}.`}</p>

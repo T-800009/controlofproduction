@@ -2,7 +2,7 @@
 import type {PortalDatabase} from './database';
 import {list,listOpStatuses} from './storage';
 import {missingTable,schemaGate} from './schema-gate';
-import type {EmailFile,MigoResult} from '../lib/stock-updater.ts';
+import type {EmailFile} from '../lib/stock-updater.ts';
 
 export type EmailParcel={subject:string;html:string;files:EmailFile[];to:string[];cc:string[]};
 // O D1 aceita até 2 MB por linha: a planilha e os gráficos vão em partes.
@@ -27,16 +27,16 @@ export async function dropParcel(db:PortalDatabase,id:string){
 
 export type EmailBom={dataset:string;name:string};
 export const bomLabel=(bom:{name?:unknown;revision?:unknown})=>`${bom.name} ${bom.revision||''}`.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,80);
-/**
- * BOMs do envio automático: com OP em Aguardando Warehouse ou OP que a MIGO acabou
- * de registrar. Com `all`, toda BOM que tem OP marcada (é o que o e-mail consegue mostrar).
- */
-export async function emailBoms(db:PortalDatabase,results:MigoResult[],all=false):Promise<EmailBom[]>{
-  const visited=new Set(results.map(result=>result.op)),boms:EmailBom[]=[];
+async function activeBoms(db:PortalDatabase,keep:(op:string,status:string|undefined)=>boolean):Promise<EmailBom[]>{
+  const boms:EmailBom[]=[];
   for(const bom of (await list(db)) as any[]){
     if(bom.version==='seed'||!String(bom.id).startsWith('consumo:')||!Array.isArray(bom.ops)||!bom.ops.length)continue;
     const {statuses}=await listOpStatuses(db,bom.id);
-    if((bom.ops as unknown[]).map(String).some(op=>statuses[op]?.status==='waiting'||statuses[op]?.status==='complete'&&(all||visited.has(op))))boms.push({dataset:bom.id,name:bomLabel(bom)});
+    if((bom.ops as unknown[]).map(String).some(op=>keep(op,statuses[op]?.status)))boms.push({dataset:bom.id,name:bomLabel(bom)});
   }
   return boms.sort((a,b)=>a.name.localeCompare(b.name));
 }
+/** BOMs que o e-mail consegue mostrar: com alguma OP em Aguardando Warehouse ou Concluída. */
+export const emailBoms=(db:PortalDatabase)=>activeBoms(db,(_,status)=>status==='waiting'||status==='complete');
+/** BOMs que o portal relê no fim da rodada: com OP que não terminou, ou que a MIGO registrou há pouco. */
+export const roundBoms=(db:PortalDatabase,posted:Set<string>)=>activeBoms(db,(op,status)=>status!=='complete'||posted.has(op));

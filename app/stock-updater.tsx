@@ -17,6 +17,16 @@ const REPORTS=['MB51',...UPDATER_DEPOTS] as const;
 const DEPOT_NAMES={7000:'Produção BC12',7001:'Produção BC10 / BC22',2000:'Warehouse',1500:'Conferência'};
 const formatNumber=(value:number)=>value.toLocaleString('pt-BR');
 const formatDate=(value:string)=>new Date(value).toLocaleString('pt-BR');
+/** O que o fim da rodada mudou na situação das OPs. */
+function OrderStatusRound({status}:{status:UpdaterStatus|null}){
+  const last=status?.statusRound;
+  return <section className="sap-updater-panel" aria-label="Situação das OPs">
+    <h2>Situação das OPs</h2>
+    <p>No fim de cada rodada, o portal muda a situação no BOM × OP pelos dados: <b>Não iniciada → Aguardando Warehouse</b> quando o chassi entra na linha ou a MB51 já tem consumo, e <b>→ Concluída</b> quando a MB51 mostra todos os materiais da BOM consumidos. Se você mudar uma OP à mão, ele respeita.</p>
+    <p role="status">{!last?'Nenhuma rodada ainda. Precisa de uma aba do portal aberta com a senha de ADM.':`Última rodada em ${formatDate(last.at)}: ${last.waiting+last.complete?`${last.waiting} em Aguardando Warehouse e ${last.complete} em Concluída.`:'nenhuma OP mudou.'}`}</p>
+    {!!last?.failed.length&&<p className="notice danger" role="alert">BOM não lida nesta rodada: {last.failed.join('; ')}</p>}
+  </section>;
+}
 const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':report==='EMAIL'?'E-mail do BOM × OP':report==='CO11N'?'Apontamento · CO11N':`Depósito ${report} · MB52`;
 
 type Props={depot:string;model:string;onNavigate:(module:string)=>void};
@@ -185,6 +195,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
     </section>
     <MigoSimulation status={status} busy={busy} change={change} connected={connected}/>
     <Co11nPanel status={status} busy={busy} change={change} connected={connected}/>
+    <OrderStatusRound status={status}/>
     <BomEmail status={status} busy={busy} change={change} connected={connected}/>
     {status?.job&&<section className={'sap-updater-panel sap-updater-progress '+status.job.status} role="status">
       {active?<RefreshCw size={20} className="spin"/>:status.job.status==='complete'?<CheckCircle2 size={20}/>:<Activity size={20}/>}

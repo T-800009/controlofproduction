@@ -1,6 +1,7 @@
 export const OP_STATUSES=['not_started','waiting','complete'] as const;
 export type OpStatus=typeof OP_STATUSES[number];
-export type OpStatuses=Record<string,{status:OpStatus;updatedAt:string}>;
+/** `auto`: por que o robô marcou. Some quando alguém muda a OP à mão. */
+export type OpStatuses=Record<string,{status:OpStatus;updatedAt:string;auto?:string}>;
 export const OP_STATUS_LABELS:Record<OpStatus,string>={
  not_started:'Não iniciada',waiting:'Aguardando Warehouse',complete:'Concluída'
 };

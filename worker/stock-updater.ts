@@ -11,12 +11,13 @@ import {consolidateBomRows} from '../lib/report';
 import {opItemMaterialKey,rowAppliesToOp} from '../lib/op-items';
 import {manualCheckKey} from '../lib/warehouse';
 import {listMigoOpen,saveMigoOpen} from './migo-open';
-import {dropParcel,emailBoms,readParcel,storeParcel,type EmailParcel} from './email-parcels';
+import {withAuto} from './op-auto';
+import {dropParcel,emailBoms,readParcel,roundBoms,storeParcel,type EmailParcel} from './email-parcels';
 import {externalRecipients,MAX_RECIPIENTS,parseRecipients} from '../lib/email-recipients.ts';
 import {stockModule} from '../lib/stock-modules.ts';
 import {
   activeStockJob,sapMb51Rows,sapOrders,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
-  STOCK_SCHEDULE_HOURS,migoDepot,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type SapReport,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
+  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type RoundRequest,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
 } from '../lib/stock-updater.ts';
 import {connectorZip} from '../lib/connector-zip.ts';
 import {CONNECTOR_FILES} from './stock-connector-source';
@@ -38,6 +39,9 @@ type State={
   migoProvenAt?:string;
   migoHold?:MigoHold;
   email?:EmailSettings;
+  /** Fim da rodada, esperando um portal aberto como ADM. */
+  round?:RoundRequest;
+  statusRound?:StatusRound;
   /** OPs concluídas pela equipe que ainda têm item em aberto: a próxima MB51 relê. */
   recheck?:string[];
   line?:LineSettings;
@@ -96,10 +100,10 @@ function publicState(state:State):UpdaterStatus{
     connected,agentExpiresAt:agent?new Date(agent.expires).toISOString():null,
     lastSeen:agent?new Date(agent.seen).toISOString():null,protocol:agent?.protocol||1,job,
     coois:state.coois?{name:state.coois.name,count:state.coois.orders.length,updatedAt:state.coois.updatedAt}:undefined,
-    remaining:activeStockJob(job)?state.queue?.map(next=>next.depot):[],
+    remaining:activeStockJob(job)?state.queue?.filter(next=>next.depot!=='EMAIL'||next.email?.mail).map(next=>next.depot):[],
     activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),
     co11nReady:!!state.agent?.co11n,line:state.line?{enabled:state.line.enabled,at:state.line.at,error:state.line.error}:undefined,
-    emailReady:!!state.agent?.email,email:state.email?{enabled:state.email.enabled,to:state.email.to,cc:state.email.cc,last:state.email.last,waiting:!!emailRequest(state)}:undefined,
+    statusRound:state.statusRound,emailReady:!!state.agent?.email,email:state.email?{enabled:state.email.enabled,to:state.email.to,cc:state.email.cc,last:state.email.last,hour:state.email.hour??EMAIL_HOUR,waiting:!!roundRequest(state)?.mail,sentToday:sentToday(state)}:undefined,
   };
 }
 /**
@@ -114,28 +118,33 @@ function finishJob(state:State,job:StockJob,status:'complete'|'failed',message:s
   let queue=(state.queue||[]).filter(entry=>!lost.includes(entry));
   const mails=[...(status==='failed'?[job]:[]),...lost].filter(entry=>entry.email?.mail&&!entry.email.test);
   if(mails.length&&state.email){
-    // O que não saiu volta a valer como novidade na próxima rodada.
-    const signatures={...state.email.signatures},sent=state.email.run?.sent||[];
-    for(const entry of mails)delete signatures[entry.email!.dataset!];
-    state.email={...state.email,signatures,last:{at:nowText(),status:'failed',message:message.replace(/[^.!?]$/,'$&.')+(sent.length?` Já enviados: ${names(sent)}.`:'')+` Não enviados: ${names(mails.map(entry=>entry.email!.name||''))}.`}};
+    // O que não saiu hoje tenta de novo na próxima rodada.
+    const days={...state.email.days},sent=state.email.run?.sent||[];
+    for(const entry of mails)delete days[entry.email!.dataset!];
+    state.email={...state.email,days,last:{at:nowText(),status:'failed',message:message.replace(/[^.!?]$/,'$&.')+(sent.length?` Já enviados: ${names(sent)}.`:'')+` Não enviados: ${names(mails.map(entry=>entry.email!.name||''))}.`}};
   }
-  // Fim da rodada: o portal aberto como ADM monta os e-mails, com a mesma conta da tela.
+  // Fim da rodada: o portal aberto como ADM atualiza a situação das OPs e, uma vez por dia, monta os e-mails.
   const round=queue.find(entry=>entry.depot==='EMAIL'&&!entry.email?.mail);
   if(round&&!queue.some(entry=>entry.depot!=='EMAIL')){
     queue=queue.filter(entry=>entry!==round);
-    if(state.email?.enabled)state.email={...state.email,run:{sent:[],same:[],failed:[]},request:{id:round.id,at:nowText(),since:round.email?.since,done:[]}};
+    const mail=!round.email?.statusOnly&&emailHour(state);
+    state.round={id:round.id,at:nowText(),mail,done:[]};
+    if(mail)state.email={...state.email!,run:{sent:[],failed:[]}};
   }
   const next=queue.shift();
   state.job=next?{...next,createdAt:nowText(),updatedAt:nowText()}:finished;
   state.queue=queue;
 }
-/** Pedido de e-mails esperando um portal aberto; depois de três horas os dados já são de outra rodada. */
-const EMAIL_WAIT_MS=3*3600_000,EMAIL_CLAIM_MS=4*60_000,EMAIL_OPEN_MS=60_000;
-function emailRequest(state:State){
-  const request=state.email?.enabled?state.email.request:undefined;
-  return request&&Date.now()-Date.parse(request.at)<EMAIL_WAIT_MS?request:undefined;
+/** Um e-mail por BOM por dia, a partir da hora escolhida. */
+const emailHour=(state:State)=>!!state.email?.enabled&&!!state.email.to.length&&!!state.agent?.email&&brazilClock().hour>=(state.email.hour??EMAIL_HOUR);
+const sentToday=(state:State)=>Object.values(state.email?.days||{}).includes(brazilClock().day);
+/** Fim de rodada esperando um portal aberto; depois de três horas os dados já são de outra rodada. */
+const ROUND_WAIT_MS=3*3600_000,ROUND_CLAIM_MS=4*60_000,ROUND_OPEN_MS=60_000;
+function roundRequest(state:State){
+  const request=state.round;
+  return request&&Date.now()-Date.parse(request.at)<ROUND_WAIT_MS?request:undefined;
 }
-const emailClaimed=(request:NonNullable<EmailSettings['request']>)=>!!request.tab&&Date.now()-Date.parse(request.claimedAt||request.at)<EMAIL_CLAIM_MS;
+const roundClaimed=(request:RoundRequest)=>!!request.tab&&Date.now()-Date.parse(request.claimedAt||request.at)<ROUND_CLAIM_MS;
 async function body(req:Request){
   if(!req.headers.get('content-type')?.startsWith('application/json'))throw new UpdateError('Formato inválido.',415);
   const limit=10*1024*1024;
@@ -219,13 +228,17 @@ async function agentRoute(req:Request,db:PortalDatabase,coois?:CooisReader):Prom
         agent=agentOf(state,digest);
       }
       if(state.job?.status!=='queued'||!activeStockJob(state.job)){
-        // Ninguém montou os e-mails em um minuto: o Windows abre o portal no navegador, uma vez por rodada.
-        const request=emailRequest(state),openPortal=!!request&&!request.openedAt&&!emailClaimed(request)&&Date.now()-Date.parse(request.at)>EMAIL_OPEN_MS;
-        const expired=!!state.email?.request&&!!state.email.enabled&&!request;
+        // Ninguém montou os e-mails do dia em um minuto: o Windows abre o portal no navegador, uma vez por rodada.
+        // Só pela situação das OPs não abre: ela fica esperando a próxima aba.
+        const request=roundRequest(state),openPortal=!!request?.mail&&!sentToday(state)&&!request.openedAt&&!roundClaimed(request)&&Date.now()-Date.parse(request.at)>ROUND_OPEN_MS;
+        const expired=!!state.round&&!request;
         if(openPortal||expired||Date.now()-agent.seen>=30_000)await mutate(db,next=>{
           touchAgent(agentOf(next,digest));
-          if(openPortal&&next.email?.request?.id===request!.id)next.email={...next.email,request:{...next.email.request,openedAt:nowText()}};
-          if(expired&&next.email?.request&&!emailRequest(next))next.email={...next.email,request:undefined,last:{at:nowText(),status:'failed',message:'O portal não estava aberto com a senha de ADM neste computador, então os e-mails da rodada não foram montados.'}};
+          if(openPortal&&next.round?.id===request!.id)next.round={...next.round,openedAt:nowText()};
+          if(expired&&next.round&&!roundRequest(next)){
+            if(next.round.mail&&next.email?.enabled)next.email={...next.email,last:{at:nowText(),status:'failed',message:'O portal não estava aberto com a senha de ADM neste computador, então os e-mails da rodada não foram montados.'}};
+            delete next.round;
+          }
         });
         return response({job:null,...(openPortal?{openPortal:true}:{})});
       }
@@ -491,9 +504,9 @@ async function postedRound(db:PortalDatabase,since?:string):Promise<MigoResult[]
 }
 const NO_EMAIL='Nenhuma BOM tem OP marcada como Aguardando Warehouse ou Concluída.';
 const names=(values:string[])=>values.length>4?`${values.slice(0,4).join(', ')} e mais ${values.length-4}`:values.join(', ');
-/** Resumo da rodada para a tela: o que saiu, o que não mudou e o que não foi montado. */
+/** Resumo da rodada para a tela: o que saiu e o que não foi montado. */
 function emailSummary(run:NonNullable<EmailSettings['run']>){
-  return [run.sent.length?`${run.sent.length===1?'1 e-mail enviado':run.sent.length+' e-mails enviados'} (${names(run.sent)}).`:'',run.same.length?`Sem mudança, não enviado: ${names(run.same)}.`:'',run.failed.length?`Não montado: ${names(run.failed)}.`:''].filter(Boolean).join(' ');
+  return [run.sent.length?`${run.sent.length===1?'1 e-mail enviado':run.sent.length+' e-mails enviados'} (${names(run.sent)}).`:'',run.failed.length?`Não montado: ${names(run.failed)}.`:''].filter(Boolean).join(' ');
 }
 /** Entrega ao Windows o e-mail que o portal montou. */
 async function claimEmail(db:PortalDatabase,id:string,digest:string){
@@ -513,7 +526,7 @@ async function completeEmail(db:PortalDatabase,job:StockJob,data:{id?:unknown;ro
     const active=runningJob(next,data.id,digest),people=(next.email?.to.length||0)+(next.email?.cc.length||0),{dataset,name}=active.email||{};
     const message=(test?'E-mail de teste enviado para o seu próprio Outlook.':`E-mail da ${name} enviado para ${people} ${people===1?'pessoa':'pessoas'}.`)+(note?' '+note:'');
     if(!test&&next.email&&dataset){
-      const run={same:[],failed:[],...next.email.run,sent:[...(next.email.run?.sent||[]),name||dataset]};
+      const run={failed:[],...next.email.run,sent:[...(next.email.run?.sent||[]),name||dataset]};
       next.email={...next.email,run,last:{at:updatedAt,status:'sent',message:emailSummary(run)+(note?' '+note:'')}};
     }
     finishJob(next,active,'complete',message);
@@ -535,24 +548,27 @@ function emailFiles(value:unknown):EmailParcel['files']{
     return {name,data,...(cid?{cid:cid as string}:{})};
   });
 }
-/** O portal reserva a rodada: duas abas abertas não montam os mesmos e-mails. */
-async function takeEmailRequest(db:PortalDatabase,data:Record<string,unknown>){
+/** O portal reserva a rodada: duas abas abertas não fazem o mesmo trabalho. */
+async function claimRound(db:PortalDatabase,data:Record<string,unknown>){
   const tab=String(data.tab||'');
   if(!/^[a-f0-9-]{36}$/.test(tab))throw new UpdateError('Aba inválida.');
   const taken=await mutate(db,state=>{
-    const request=emailRequest(state);
-    if(!request||request.id!==data.id)throw new UpdateError('Esta rodada de e-mails já terminou.',409);
-    if(emailClaimed(request)&&request.tab!==tab)throw new UpdateError('Outra aba já está montando os e-mails.',409);
-    state.email={...state.email!,request:{...request,tab,claimedAt:nowText()}};
-    return {since:request.since,done:request.done,signatures:state.email.signatures||{},to:state.email.to,cc:state.email.cc};
+    const request=roundRequest(state);
+    if(!request||request.id!==data.id)throw new UpdateError('Esta rodada já terminou.',409);
+    if(roundClaimed(request)&&request.tab!==tab)throw new UpdateError('Outra aba já está cuidando desta rodada.',409);
+    state.round={...request,tab,claimedAt:nowText()};
+    return {mail:request.mail&&!!state.email?.enabled,done:request.done,email:state.email};
   });
-  const boms=await emailBoms(db,await postedRound(db,taken.since||nowText()));
-  return {boms:boms.filter(bom=>!taken.done.includes(bom.dataset)),signatures:Object.fromEntries(Object.entries(taken.signatures).map(([id,value])=>[id,value.items])),to:taken.to,cc:taken.cc};
+  // OPs registradas desde o último envio (ou nas últimas 24 horas): a BOM que terminou ontem ainda sai no e-mail de hoje.
+  const yesterday=new Date(Date.now()-24*3600_000).toISOString(),since=[taken.email?.sentAt||yesterday,yesterday].sort()[0];
+  const posted=(await postedRound(db,since)).filter(result=>result.status==='posted').map(result=>result.op),{day}=brazilClock();
+  const boms=await roundBoms(db,new Set(posted));
+  return {mail:taken.mail,posted,to:taken.email?.to||[],cc:taken.email?.cc||[],boms:boms.map(bom=>({...bom,sent:taken.done.includes(bom.dataset)||taken.email?.days?.[bom.dataset]===day}))};
 }
 async function queueEmail(db:PortalDatabase,data:Record<string,unknown>){
   const test=data.test===true,subject=cleanText(data.subject,200),html=data.html,files=emailFiles(data.files);
   if(!subject||typeof html!=='string'||!html||html.length>MAX_HTML)throw new UpdateError('O e-mail está vazio ou grande demais.');
-  const bom=(await emailBoms(db,[],true)).find(entry=>entry.dataset===data.dataset);
+  const bom=(await emailBoms(db)).find(entry=>entry.dataset===data.dataset);
   if(!bom)throw new UpdateError(NO_EMAIL,409);
   const {state}=await current(db),settings=state.email,to=test?[]:parseRecipients(data.to),cc=test?[]:parseRecipients(data.cc).filter(address=>!to.includes(address));
   if(!test){
@@ -561,7 +577,6 @@ async function queueEmail(db:PortalDatabase,data:Record<string,unknown>){
     // Endereço de fora da empresa só entra depois de confirmado na tela.
     const known=new Set([...(settings?.to||[]),...(settings?.cc||[])]),outside=externalRecipients([...to,...cc]).filter(address=>!known.has(address));
     if(outside.length)throw new UpdateError(`Fora do domínio byd.com e ainda não confirmado: ${outside.join(', ')}. Salve os destinatários em Atualizar saldos.`,422);
-    if(typeof data.signature!=='string'||!/^[a-f0-9]{64}$/.test(data.signature))throw new UpdateError('Conferência do e-mail inválida.');
   }
   const id=crypto.randomUUID();
   await storeParcel(db,id,{subject:(test?'[Teste] ':'')+subject,html,files,to,cc},nowText());
@@ -572,10 +587,13 @@ async function queueEmail(db:PortalDatabase,data:Record<string,unknown>){
         if(!publicState(next).connected)throw new UpdateError('Conecte o Windows antes de enviar o teste.',409);
         if(activeStockJob(next.job))throw new UpdateError('Já existe uma consulta em andamento. Aguarde a conclusão.',409);
       }else{
-        const request=emailRequest(next);
-        if(!request||request.id!==data.id||request.tab!==data.tab)throw new UpdateError('Esta rodada de e-mails já terminou.',409);
-        if(request.done.includes(bom.dataset))throw new UpdateError('Esta BOM já foi montada nesta rodada.',409);
-        next.email={...next.email!,to,cc,signatures:{...next.email!.signatures,[bom.dataset]:{items:data.signature as string}},request:{...request,claimedAt:nowText(),done:[...request.done,bom.dataset]}};
+        const request=roundRequest(next),{day}=brazilClock();
+        if(!request?.mail||!next.email?.enabled||request.id!==data.id||request.tab!==data.tab)throw new UpdateError('Esta rodada de e-mails já terminou.',409);
+        if(request.done.includes(bom.dataset)||next.email.days?.[bom.dataset]===day)throw new UpdateError('O e-mail desta BOM já saiu hoje.',409);
+        // Guarda só os envios de hoje: amanhã a lista começa vazia.
+        const days=Object.fromEntries(Object.entries(next.email.days||{}).filter(([,sent])=>sent===day));
+        next.email={...next.email,to,cc,sentAt:request.at,days:{...days,[bom.dataset]:day}};
+        next.round={...request,claimedAt:nowText(),done:[...request.done,bom.dataset]};
       }
       const job=emailJob({mail:id,dataset:bom.dataset,name:bom.name,...(test?{test:true}:{})});
       if(activeStockJob(next.job))next.queue=[...(next.queue||[]),job];else{next.job=job;next.queue=[];}
@@ -583,19 +601,26 @@ async function queueEmail(db:PortalDatabase,data:Record<string,unknown>){
     });
   }catch(error){await dropParcel(db,id);throw error;}
 }
-/** O portal terminou: o que não mudou e o que não deu para montar aparecem na tela. */
-async function closeEmailRequest(db:PortalDatabase,data:Record<string,unknown>){
+/** O portal terminou a rodada: situação das OPs, o que não deu para montar e as OPs para a próxima MB51 reler. */
+async function closeRound(db:PortalDatabase,data:Record<string,unknown>){
   const texts=(value:unknown)=>Array.isArray(value)?value.slice(0,40).map(entry=>cleanText(entry,240)).filter(Boolean):[];
-  const same=texts(data.same),failed=texts(data.failed);
+  const total=(value:unknown)=>Number.isInteger(value)&&Number(value)>=0?Math.min(Number(value),100_000):0;
+  const failed=texts(data.failed),unread=texts(data.unread);
   const known=new Set(((await list(db)) as any[]).flatMap(bom=>String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)?bom.ops.map(String):[]));
   const recheck=(Array.isArray(data.recheck)?data.recheck:[]).map(String).filter(op=>known.has(op)).slice(0,MAX_RECHECK);
   return mutate(db,state=>{
-    const request=emailRequest(state);
-    if(!request||request.id!==data.id||request.tab!==data.tab)throw new UpdateError('Esta rodada de e-mails já terminou.',409);
+    const request=roundRequest(state);
+    if(!request||request.id!==data.id||request.tab!==data.tab)throw new UpdateError('Esta rodada já terminou.',409);
     state.recheck=recheck;
-    const run={sent:state.email!.run?.sent||[],same,failed},queued=request.done.length>run.sent.length;
-    const message=run.sent.length||failed.length?emailSummary(run):'Nenhum e-mail enviado: nada mudou no BOM × OP desde o último envio.';
-    state.email={...state.email!,run,request:undefined,...(queued&&!failed.length?{}:{last:{at:nowText(),status:failed.length?'failed' as const:run.sent.length?'sent' as const:'skipped' as const,message}})};
+    state.statusRound={at:nowText(),waiting:total(data.waiting),complete:total(data.complete),failed:unread};
+    if(request.mail&&state.email){
+      const run={sent:state.email.run?.sent||[],failed},queued=request.done.length>run.sent.length;
+      state.email={...state.email,run};
+      // Com e-mail ainda na fila, quem escreve o resultado é o envio; sem nada novo, vale o que já estava na tela.
+      if(failed.length)state.email.last={at:nowText(),status:'failed',message:emailSummary(run)};
+      else if(!queued&&!run.sent.length&&!sentToday(state))state.email.last={at:nowText(),status:'skipped',message:'Nenhuma BOM com OP em andamento para enviar hoje.'};
+    }
+    delete state.round;
     return publicState(state);
   });
 }
@@ -621,25 +646,27 @@ async function freshLine(db:PortalDatabase,coois?:CooisReader):Promise<LineSnaps
   return readLineOrders(db);
 }
 /** OPs marcadas "Aguardando Warehouse" no BOM × OP, com o depósito de consumo pelo modelo da BOM (BC12 → 7000, BC10 → 7001). */
-export async function migoOrders(db:PortalDatabase,line?:{snapshot:LineSnapshot|null;skip?:Record<string,string>}):Promise<{orders:MigoOrder[];skipped:number}>{
+export async function migoOrders(db:PortalDatabase,line?:{snapshot:LineSnapshot|null;skip?:Record<string,string>},only?:string):Promise<{orders:MigoOrder[];skipped:number;/** Amarelas que só o robô marcou e que não estão na linha: não são lançadas sozinhas. */held:Pick<MigoOrder,'op'|'depot'|'bom'>[]}>{
   const boms=(await list(db)).filter((bom:any)=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)&&bom.ops.length);
-  const orders:MigoOrder[]=[],seen=new Set<string>();let skipped=0;
+  const orders:MigoOrder[]=[],seen=new Set<string>(),held:Pick<MigoOrder,'op'|'depot'|'bom'>[]=[];let skipped=0;
   for(const bom of boms as any[]){
     const depot=migoDepot(`${bom.name} ${bom.revision}`);
-    const {statuses}=await listOpStatuses(db,bom.id).catch(()=>({statuses:{} as Record<string,{status:string}>}));
+    const {statuses}=await listOpStatuses(db,bom.id).then(listed=>withAuto(db,bom.id,listed)).catch(()=>({statuses:{} as Record<string,{status:string;auto?:string}>}));
     const onLine=new Map((line?.snapshot?.boms.find(entry=>entry.dataset===bom.id)?.orders||[]).map(order=>[order.op,order]));
     for(const op of bom.ops as string[]){
       if(!/^\d{8,16}$/.test(op)||seen.has(op))continue;
       const status=statuses[op]?.status,fromLine=onLine.get(op);
-      // Amarela sempre entra. Pela linha entra a que ainda não foi marcada e cujo chassi já entrou.
-      const byLine=status!=='waiting'&&status!=='complete'&&!!fromLine&&!(Date.now()-Date.parse(line?.skip?.[op]||'')<24*3600_000);
-      if(status!=='waiting'&&!byLine)continue;
+      // Amarela marcada pela equipe sempre entra. Pela linha entra a que tem chassi na linha.
+      // A que o robô pintou sozinho não basta para lançar no SAP: só entra pela linha ou a pedido.
+      const own=status==='waiting'&&(!statuses[op].auto||op===only);
+      const byLine=!own&&status!=='complete'&&!!fromLine&&!(Date.now()-Date.parse(line?.skip?.[op]||'')<24*3600_000);
+      if(!own&&!byLine){if(status==='waiting'&&depot)held.push({op,depot,bom:cleanText(`${bom.name} ${bom.revision}`,80)});continue;}
       seen.add(op);
       if(depot)orders.push({op,depot,bom:cleanText(`${bom.name} ${bom.revision}`,80),dataset:bom.id,...(byLine?{line:true,...(fromLine!.forecast?{forecast:true}:{})}:{})});else skipped++;
     }
   }
   orders.sort((a,b)=>a.op.localeCompare(b.op));
-  return {orders:orders.slice(0,MIGO_MAX_ORDERS),skipped};
+  return {orders:orders.slice(0,MIGO_MAX_ORDERS),skipped,held:held.sort((a,b)=>a.op.localeCompare(b.op))};
 }
 const MIGO_MAX_ORDERS=100;
 function scheduleDue(state:State){
@@ -668,8 +695,10 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
   const line=reports.includes('MIGO')?(await current(db)).state.line:undefined;
   // Uma OP avulsa usa a leitura guardada; a rodada completa relê a linha.
   const snapshot=line?.enabled?options.op?await readLineOrders(db):await freshLine(db,options.coois):null;
-  const migo=reports.includes('MIGO')?await migoOrders(db,line?.enabled?{snapshot,skip:options.op?undefined:line.skip}:undefined):null,post=options.post===true;
+  const migo=reports.includes('MIGO')?await migoOrders(db,line?.enabled?{snapshot,skip:options.op?undefined:line.skip}:undefined,options.op):null,post=options.post===true;
   if(migo&&options.op)migo.orders=migo.orders.filter(order=>order.op===options.op);
+  // Na rotina, sem OP para a MIGO a rodada segue com a MB51 e os depósitos: é ela que diz quem começou.
+  if(scheduledAgent&&kind==='migo'&&!migo?.orders.length&&reports.includes('MB51'))reports=reports.filter(report=>report!=='MIGO');
   const mb51=reports.includes('MB51')?await activeMb51Orders(db,(await current(db)).state.coois?.orders||[]):null;
   // O que a MIGO acabou de lançar sempre é lido na MB51, mesmo com a COOIS do robô desatualizada.
   if(mb51)mb51.orders=[...new Set([...(migo?.orders||[]).map(order=>order.op),...mb51.orders,...((await current(db)).state.recheck||[])])].slice(0,2500);
@@ -702,9 +731,9 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
       ...(report==='MB51'?{orders:mb51?.orders.length?mb51.orders:state.coois!.orders}:{}),
       ...(report==='MIGO'?{migo:migo!.orders,post}:{}),
     }));
-    // Rodada completa (com registro na MIGO, ou MB51 e todos os depósitos): os e-mails fecham a fila.
-    const whole=reports.includes('MIGO')?post&&!options.op:reports.includes('MB51')&&UPDATER_DEPOTS.every(depot=>reports.includes(depot));
-    if(whole&&state.email?.enabled&&state.email.to.length&&state.agent?.email)jobs.push(emailJob({since:nowText()}));
+    // Rodada completa (MIGO, ou MB51, e todos os depósitos): a situação das OPs e os e-mails do dia fecham a fila.
+    // Simular a MIGO também atualiza a situação, mas não manda e-mail.
+    if(!options.op&&(reports.includes('MIGO')||reports.includes('MB51'))&&UPDATER_DEPOTS.every(depot=>reports.includes(depot)))jobs.push(emailJob(kind==='migo'&&!post?{statusOnly:true}:{}));
     state.job=jobs[0];
     state.queue=jobs.slice(1);
     if(scheduledAgent&&kind==='migo'&&state.migo)state.migo={...state.migo,lastQueuedAt:nowText(),nextAt:new Date(Date.now()+3600_000).toISOString()};
@@ -726,7 +755,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       const report=url.searchParams.get('report');
       if(report==='MIGO'){
         const line=(await current(db)).state.line,orders=await migoOrders(db,line?.enabled?{snapshot:await readLineOrders(db),skip:line.skip}:undefined);
-        return response({simulation:await latestMigoSimulation(db),orders:orders.orders.map(({op,depot,bom,line,forecast})=>({op,depot,bom,line,forecast}))});
+        return response({simulation:await latestMigoSimulation(db),held:orders.held,orders:orders.orders.map(({op,depot,bom,line,forecast})=>({op,depot,bom,line,forecast}))});
       }
       if(report==='LINE'){
         // Prévia: o último chassi de cada BOM e as OPs que entrariam na fila da MIGO.
@@ -740,10 +769,12 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
         const orders=(snapshot?.boms||[]).flatMap(bom=>bom.orders.filter(order=>order.state==='out'&&!order.forecast&&!done.has(order.op)).map(order=>({op:order.op,vin:order.vin,exit:order.exit,bom:bom.name})));
         return response({log:log.slice(0,20),orders:orders.sort((a,b)=>b.exit.localeCompare(a.exit)).slice(0,60)});
       }
-      if(report==='EMAIL'){
-        const {state}=await current(db),request=emailRequest(state);
-        return response({request:request?{id:request.id,claimed:emailClaimed(request)}:null,...(url.searchParams.has('list')?{boms:await emailBoms(db,[],true)}:{})});
+      if(report==='ROUND'){
+        const request=roundRequest((await current(db)).state);
+        return response({request:request?{id:request.id,claimed:roundClaimed(request)}:null});
       }
+      // Abas abertas na versão anterior ainda perguntam aqui: request nulo, para elas não pegarem a rodada.
+      if(report==='EMAIL')return response({request:null,...(url.searchParams.has('list')?{boms:await emailBoms(db)}:{})});
       if(report==='MB51'||updaterDepot(report)){
         const snapshot=await read(db,datasetId(report));
         if(!snapshot?.stockJobId)throw new UpdateError('Este relatório ainda não foi atualizado pelo SAP.',404);
@@ -806,11 +837,12 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       if(to.length+cc.length>MAX_RECIPIENTS)throw new UpdateError(`Use no máximo ${MAX_RECIPIENTS} destinatários.`);
       const outside=externalRecipients([...to,...cc]);
       if(outside.length&&data.allowExternal!==true)throw new UpdateError('Fora do domínio byd.com: '+outside.join(', ')+'. Confirme para salvar.',422);
-      return response(await mutate(db,state=>{state.email={...state.email,enabled,to,cc};return publicState(state);}));
+      if(data.hour!==undefined&&!(Number.isInteger(data.hour)&&Number(data.hour)>=0&&Number(data.hour)<=23))throw new UpdateError('Escolha uma hora de 0 a 23.');
+      return response(await mutate(db,state=>{state.email={...state.email,enabled,to,cc,...(data.hour!==undefined?{hour:Number(data.hour)}:{})};return publicState(state);}));
     }
-    if(data.action==='email-claim')return response(await takeEmailRequest(db,data));
+    if(data.action==='round-claim')return response(await claimRound(db,data));
     if(data.action==='email-queue')return response(await queueEmail(db,data),202);
-    if(data.action==='email-done')return response(await closeEmailRequest(db,data));
+    if(data.action==='round-done')return response(await closeRound(db,data));
     if(data.action==='migo-release'){
       return response(await mutate(db,state=>{
         if(activeStockJob(state.job))throw new UpdateError('Aguarde a consulta atual.',409);

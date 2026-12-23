@@ -1,5 +1,15 @@
 // PT → EN · GRÁFICO, BOM × OP (pendências), WAREHOUSE, status das OPs, MB51 e SCRAP.
 export const text: Record<string, string> = {
+  "Automático": "Automatic",
+  "1 OP ainda não começou.": "1 order has not started yet.",
+  "O robô consultou essa OP no SAP e não há nenhum consumo. Ela fica fora das diferenças até começar.": "The robot checked this order in SAP and there is no consumption. It stays out of the differences until it starts.",
+  "O robô consultou essas OPs no SAP e não há nenhum consumo. Elas ficam fora das diferenças até começar.": "The robot checked these orders in SAP and there is no consumption. They stay out of the differences until they start.",
+  "Ainda não começou: nenhum consumo na MB51 lida pelo robô.": "Not started yet: no consumption in the MB51 read by the robot.",
+  "OP não começou": "Order not started",
+  "Situação das OPs": "Order status",
+  "A partir das": "From",
+  "O e-mail de hoje já saiu. O próximo é amanhã.": "Today's email has been sent. The next one is tomorrow.",
+  "Nenhuma rodada ainda. Precisa de uma aba do portal aberta com a senha de ADM.": "No round yet. It needs a portal tab open with the admin password.",
   "Previsão SAP da OP: ZPP009 · BOM QTY. Cadastro preservado:": "SAP order plan: ZPP009 · BOM QTY. Registered BOM preserved:",
   ". Leitura:": ". Read at:",
   ". A correção está registrada no histórico.": ". The correction is recorded in the history.",
@@ -584,6 +594,12 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "{} OPs ainda não começaram.": "{} orders have not started yet.",
+  "Mudou sozinha. {}.": "Changed automatically. {}.",
+  "{} OPs mudaram de situação pela MB51.": "{} orders changed status based on MB51.",
+  "MB51: {} materiais já consumidos": "MB51: {} materials already consumed",
+  "MB51: os {} materiais da BOM foram consumidos": "MB51: all {} BOM materials were consumed",
+  "Chassi entrou na linha em {}": "Chassis entered the line on {}",
   "· cadastro: {}": "· registered: {}",
   "{} · MB51 · Material + Ordem do SAP · {} movimentos 261/262 · {} ignorados · {} chaves auxiliares corrigidas pelas colunas SAP": "{} · MB51 · SAP Material + Order · {} 261/262 postings · {} ignored · {} helper keys corrected using SAP columns",
   "{} · MB51 · {} movimentos 261/262 · {} ignorados · {} duplicatas removidas · {} conflitos": "{} · MB51 · {} 261/262 postings · {} ignored · {} duplicate copies removed · {} conflicts",

@@ -10,6 +10,18 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-210 — Situação da OP automática, BOM × OP preciso e e-mail uma vez por dia
+
+- **Situação da OP**: no fim de cada rodada do robô (e ao abrir a BOM como ADM), a OP muda sozinha. **Não iniciada → Aguardando Warehouse** quando o chassi confirmado entra na linha (BOM × VIN) ou a MB51 já tem consumo de 5 ou mais materiais. **→ Concluída** quando a MB51 mostra todos os materiais da BOM consumidos. Só anda para a frente. Embaixo do botão aparece **Automático**, com o motivo ao passar o mouse.
+- O que a equipe muda à mão vale: uma situação desfeita não volta sozinha. Se a MIGO ainda pede uma peça que não está na BOM do site, a OP não é concluída.
+- **SAP**: a OP que ficou amarela só pela marcação do robô não é lançada na MIGO automática. Ela entra pela opção **seguir a linha**, quando alguém marca a OP à mão, ou uma por vez em Atualizar saldos.
+- **BOM × OP**: OP que o robô consultou no SAP e que não tem nenhum movimento é consumo zero confirmado. Enquanto não começa, sai de Diferenças e de Conferir dados. No CHECK BOMS, a busca por part number responde **Não** em vez de Conferir.
+- **E-mail do BOM × OP**: um por BOM por dia, depois da primeira rodada completa a partir do horário escolhido (padrão 07:00), já com a situação nova das OPs. Se o Outlook falhar, tenta na rodada seguinte.
+- A rotina de 1 hora continua com a MB51 e os depósitos mesmo quando não há OP para a MIGO.
+- O conector do Windows não mudou.
+
+---
+
 # MB51-209 — FO.FI.C.007 numa página só até 40 itens
 
 - **Baixa em CC**: com até 40 itens, a tabela, os REMARKS e as quatro assinaturas saem na mesma página. Antes, de 25 a 40 itens as assinaturas iam para uma segunda página.

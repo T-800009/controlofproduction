@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {responseError,pollRetryMs} from '@/lib/api';
+import type {AutoStatus} from '@/lib/op-auto-status';
 import {OP_STATUSES,OP_STATUS_LABELS,type OpStatus,type OpStatuses} from '@/lib/op-status';
+import {saveAutoStatuses} from './auto-round';
 
 type StatusPayload={error?:string;revision:number;statuses?:OpStatuses;unchanged?:boolean;canEdit:boolean;mb51At?:string;stockAt?:string};
 
@@ -51,15 +53,27 @@ export function useOpStatuses(dataset:string|null){
   }catch(e){if(gen===generation.current)setError((e as Error).message);return false;}
   finally{if(gen===generation.current){writeInFlight.current=false;setSaving('');}}
  }
- return {states,canEdit,loading,saving,error,mb51At,stockAt,save,saveMany,retry:()=>setRetryEpoch(value=>value+1)};
+ /** A tela acabou de ler a MB51: aplica o que ela prova, sem esperar a próxima rodada do robô. */
+ async function saveAuto(changes:AutoStatus[]){
+  if(!dataset||!canEdit||writeInFlight.current||!changes.length)return 0;
+  const gen=generation.current;writeInFlight.current=true;
+  try{
+   const result=await saveAutoStatuses(dataset,changes);
+   if(gen!==generation.current)return 0;
+   setStates(result.statuses);revision.current=result.revision;return result.applied.length;
+  }catch{return 0;/* Sem pressa: a rodada do robô repete a conta. */}
+  finally{if(gen===generation.current)writeInFlight.current=false;}
+ }
+ return {states,canEdit,loading,saving,error,mb51At,stockAt,save,saveMany,saveAuto,retry:()=>setRetryEpoch(value=>value+1)};
 }
 export type OpStatusControls=ReturnType<typeof useOpStatuses>;
 
 export function OpStatusButton({op,control}:{op:string;control:OpStatusControls}){
  const [open,setOpen]=useState(false);
- const current=control.states[op]?.status||'not_started';
+ const current=control.states[op]?.status||'not_started',auto=control.states[op]?.auto;
  return <div className={`op-status-control status-${current}`} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOpen(false);}} onKeyDown={event=>{if(event.key==='Escape')setOpen(false);}}>
-  <button type="button" className="op-status-button" disabled={!control.canEdit||control.loading||!!control.saving} aria-label={`Status manual da OP ${op}: ${OP_STATUS_LABELS[current]}`} aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(!open)} title="Status de acompanhamento definido pela equipe"><i aria-hidden="true"/>{control.saving===op?'Salvando…':OP_STATUS_LABELS[current]}<span aria-hidden="true">▾</span></button>
+  <button type="button" className="op-status-button" disabled={!control.canEdit||control.loading||!!control.saving} aria-label={`Status manual da OP ${op}: ${OP_STATUS_LABELS[current]}`} aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(!open)} title={auto?`Mudou sozinha. ${auto}.`:'Status de acompanhamento definido pela equipe'}><i aria-hidden="true"/>{control.saving===op?'Salvando…':OP_STATUS_LABELS[current]}<span aria-hidden="true">▾</span></button>
+  {auto&&<small className="op-status-auto" title={auto}>Automático</small>}
   {open&&<div className="op-status-menu" role="menu" aria-label={`Definir status da OP ${op}`}>{OP_STATUSES.map(status=><button type="button" className={`status-${status}`} role="menuitemradio" aria-checked={current===status} key={status} onClick={()=>{setOpen(false);void control.save(op,status);}}><i aria-hidden="true"/>{OP_STATUS_LABELS[status]}</button>)}</div>}
  </div>;
 }

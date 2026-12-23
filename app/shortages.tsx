@@ -4,7 +4,8 @@ import {lazy,Suspense,useDeferredValue,useEffect,useMemo,useRef,useState} from '
 import type {Dataset,Row} from '@/lib/materials';
 import {productionDepot,rowProductionDepot} from '@/lib/production-depots';
 import {stockModule} from '@/lib/stock-modules';
-import {markOkRows,shortageReport} from '@/lib/shortages';
+import {holdUnstarted,markOkRows,shortageReport} from '@/lib/shortages';
+import {autoStatuses} from '@/lib/op-auto-status';
 import {applyPartFlags,flagsMap,type PartFlag} from '@/lib/part-flags';
 import {toast} from 'sonner';
 import {scrapLabel} from '@/lib/scrap';
@@ -164,7 +165,8 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   return()=>{alive=false;if(timer)clearTimeout(timer);};
  },[data.id,data.version]);
  const selectedManualKeys=useMemo(()=>op==='all'?[]:Object.keys(manualChecks).filter(key=>manualChecks[key]&&key.split('|',1)[0]===op),[manualChecks,op]);
- const missingMb51Orders=Object.entries(data.mb51OrderCoverage||{}).filter(([,count])=>count===0).map(([op])=>op);
+ const readOps=new Set(data.mb51ReadOps||[]);
+ const missingMb51Orders=Object.entries(data.mb51OrderCoverage||{}).filter(([op,count])=>count===0&&!readOps.has(op)).map(([op])=>op);
  /** The server accepts a bounded list per request. Marks are stored in pages
   * (one per OP group), so keys go sorted by OP: each chunk touches few pages and
   * costs a handful of D1 writes. If one chunk fails, what was already saved
@@ -266,7 +268,9 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   requestJson('/api/part-flags?id='+encodeURIComponent(data.id)).then(payload=>{if(alive)setPartFlags(Array.isArray(payload?.flags)?payload.flags:[]);}).catch(()=>{});
   return()=>{alive=false;};
  },[data.id]);
- const baseReport=useMemo(()=>sourceReady?shortageReport(data,depot==='7000'?stocks[0]:null,stocks[2],stocks[1],depot==='7001'?stocks[0]:null,true):EMPTY_REPORT,[data,stocks,sourceReady,depot]);
+ const sapReport=useMemo(()=>sourceReady?shortageReport(data,depot==='7000'?stocks[0]:null,stocks[2],stocks[1],depot==='7001'?stocks[0]:null,true):EMPTY_REPORT,[data,stocks,sourceReady,depot]);
+ // OP que o robô leu sem nenhum consumo e que não começou: não é diferença nem dado para conferir.
+ const baseReport=useMemo(()=>holdUnstarted(sapReport,data,opStatus.states),[sapReport,data,opStatus.states]);
  // Peça removida sai de tudo; peça KIT continua na conferência, mas não pede ao 2000.
  const flaggedReport=useMemo(()=>applyPartFlags(baseReport,flagsMap(partFlags)),[baseReport,partFlags]);
  // Item marcado OK (ADM) ou de OP concluída: fica na lista para auditoria, mas não pede ao 2000 e conta 100% no gráfico.
@@ -277,12 +281,21 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   for(const row of baseReport.allRows){const key=rowKey(row);seen.add(key);const marked=!!manualChecks[key]||opStatus.states[String(row.op)]?.status==='complete';
    if(row.completion==='complete'){automatic++;if(marked)manualConfirmed++;}
    if(!marked)continue;
-   if(row.completion==='complete')confirmed++;else {if(row.completion==='pending')pending++;else review++;discrepancies.push(row);}
+   if(row.completion==='complete')confirmed++;else {if(row.completion==='review')review++;else pending++;discrepancies.push(row);}
   }
   const orphan=Object.keys(manualChecks).filter(key=>manualChecks[key]&&!seen.has(key)).length;
   return {automatic,confirmed,manualConfirmed,pending,review,orphan,discrepancies};
  },[baseReport,manualChecks,opStatus.states]);
  const auditReady=sourceReady&&!syncing;
+ // Uma vez por leitura da MB51: a situação das OPs acompanha o que ela mostra.
+ const autoTried=useRef('');
+ useEffect(()=>{
+  const key=data.id+'|'+data.updatedAt;
+  if(!isAdmin||!auditReady||busy||opStatus.loading||opStatus.saving||!opStatus.canEdit||!data.mb51Sources?.length||autoTried.current===key)return;
+  autoTried.current=key;
+  const changes=autoStatuses({rows:mb51Report.allRows,ops:data.ops||[],statuses:opStatus.states});
+  if(changes.length)void opStatus.saveAuto(changes).then(changed=>{if(changed)toast.success(changed===1?'1 OP mudou de situação pela MB51.':`${changed} OPs mudaram de situação pela MB51.`);});
+ },[data,mb51Report,isAdmin,auditReady,busy,opStatus]);
 
  const showMaterialsIndex=sourceReady&&view!=='chart'&&view!=='warehouse';
  const materialRows=useMemo(()=>showMaterialsIndex?mb51MaterialRows(data,report.allRows,report.removedParts.map(part=>part.material)):[],[showMaterialsIndex,data,report]);
@@ -373,7 +386,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   return stats;
  },[report]);
  const opCounts=(value:string)=>opStats.get(value)||{missing:0,complete:0,review:0};
- function selectOrder(value:string){const counts=opCounts(value);setOp(value);setStockFilter('all');setView(view==='materials'?'materials':counts.missing?'missing':counts.review?'review':'complete');}
+ function selectOrder(value:string){const counts=opCounts(value);if(baseReport.unstarted.includes(value)){setOp(value);setStockFilter('all');setView('materials');return;}setOp(value);setStockFilter('all');setView(view==='materials'?'materials':counts.missing?'missing':counts.review?'review':'complete');}
  function selectChartOrder(value:string){setCls('all');setSearch('');selectOrder(value);}
 
  async function exportExcel(){
@@ -438,6 +451,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   {view!=='chart'&&view!=='materials'&&<div className="stock-rule-banner"><div><b>1 · Conferir consumo da OP</b><span>BOM − MB51</span></div><div><b>2 · Usar o saldo do {depot}</b><span>Se cobre, não solicitar ao 2000</span></div><div><b>3 · Conferir o restante no 2000</b><span>Mostrar quanto pode transferir e quanto falta nos dois</span></div></div>}
   {sourceReady&&baseReport.sparseMb51Orders.length>0&&<div className="notice mb51-coverage-note" role="alert"><b>MB51 possivelmente filtrada ou incompleta.</b><p>{baseReport.sparseMb51Orders.length} OP(s) de uma BOM extensa têm somente um material localizado (ou nenhum movimento válido de material) na leitura do Google Sheets. As diferenças dessas OPs ficam em Conferir dados, não em faltas confirmadas. Exporte a MB51 do SAP sem filtro de material, com o período completo da OP, e use Adicionar MB51.</p>{op!=='all'&&baseReport.sparseMb51Orders.includes(op)&&<p><b>OP {op}: não há base suficiente para confirmar o total de faltas.</b></p>}</div>}
   {sourceReady&&missingMb51Orders.length>0&&<div className="notice mb51-coverage-note"><b>{missingMb51Orders.length} OPs sem movimentos 261/262 nesta MB51.</b> {hasZppActual?'Quando o consumo está informado na ZPP009, essa fonte permite conferir a OP. A ausência na MB51 permanece indicada para auditoria.':'Essas ordens não têm cobertura comprovada e não entram como falta confirmada. Confira o período e a extração completa.'}</div>}
+  {sourceReady&&baseReport.unstarted.length>0&&<div className="notice mb51-coverage-note is-info"><b>{baseReport.unstarted.length===1?'1 OP ainda não começou.':`${baseReport.unstarted.length} OPs ainda não começaram.`}</b> {baseReport.unstarted.length===1?'O robô consultou essa OP no SAP e não há nenhum consumo. Ela fica fora das diferenças até começar.':'O robô consultou essas OPs no SAP e não há nenhum consumo. Elas ficam fora das diferenças até começar.'}</div>}
   <div hidden={view==='chart'} className="shortage-view-tabs" role="tablist" aria-label="Situação BOM × SAP">
    <button role="tab" aria-selected={view==='overview'} aria-pressed={view==='overview'} onClick={()=>setView('overview')}>Visão geral</button>
    <button role="tab" aria-selected={view==='chart'} aria-pressed={view==='chart'} onClick={()=>{setOp('all');setCls('all');setSearch('');setView('chart');}}>Gráfico por OP</button>
@@ -452,7 +466,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
    <button aria-pressed={op==='all'} onClick={()=>setOp('all')}><span>Todas as OPs</span><small>Visualizar ordens desta BOM</small></button>
     {allOps.map(o=>{const status=opStatus.states[o]?.status||'not_started';return <div key={o} className={`op-card status-${status}`}><OpStatusButton op={o} control={opStatus}/><button className="op-select" aria-pressed={op===o} onClick={()=>selectOrder(o)}><span>OP {o}</span>{status!=='complete'&&!!migoOpen[o]?.items.length&&<small className="migo-missing">MIGO: {migoOpen[o].items.length} em falta</small>}<small>Ver materiais da OP →</small></button></div>})}
    </nav>
-   <div className="shortage-content">{op!=='all'&&<div className="selected-op-status"><OpStatusButton op={op} control={opStatus}/><b>OP {op}</b><small>{opStatus.states[op]?.status==='complete'?'Status operacional da equipe; não altera a conferência MB51.':'Status manual de acompanhamento'}</small><small>MB51 nesta OP: {count(data.mb51OrderCoverage?.[op]||0)} lançamento(s) · {count(opCounts(op).complete)} atendidos · {count(opCounts(op).missing)} diferenças · {count(opCounts(op).review)} a conferir</small>{isAdmin&&<button type="button" disabled={!checksReady||checksSaving||!selectedManualKeys.length&&opStatus.states[op]?.status!=='complete'} onClick={()=>void clearSelectedOpChecks()}>Remover OKs desta OP</button>}</div>}
+   <div className="shortage-content">{op!=='all'&&<div className="selected-op-status"><OpStatusButton op={op} control={opStatus}/><b>OP {op}</b><small>{opStatus.states[op]?.status==='complete'?'Status operacional da equipe; não altera a conferência MB51.':opStatus.states[op]?.auto?`Mudou sozinha. ${opStatus.states[op].auto}.`:baseReport.unstarted.includes(op)?'Ainda não começou: nenhum consumo na MB51 lida pelo robô.':'Status manual de acompanhamento'}</small><small>MB51 nesta OP: {count(data.mb51OrderCoverage?.[op]||0)} lançamento(s) · {count(opCounts(op).complete)} atendidos · {count(opCounts(op).missing)} diferenças · {count(opCounts(op).review)} a conferir</small>{isAdmin&&<button type="button" disabled={!checksReady||checksSaving||!selectedManualKeys.length&&opStatus.states[op]?.status!=='complete'} onClick={()=>void clearSelectedOpChecks()}>Remover OKs desta OP</button>}</div>}
     <div className="filters"><label className="search"><input aria-label={view==='materials'?'Buscar material, OP, MIGO ou usuário':'Buscar material ou OP'} placeholder={view==='materials'?'SAP, descrição, OP, MIGO ou usuário':'SAP, descrição ou OP'} value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Classe" value={cls} onChange={e=>setCls(e.target.value)}><option value="all">Todas as classes</option>{['A','B','C'].map(c=><option key={c} value={c}>Classe {c}</option>)}</select><span>{view==='overview'?`${count(overviewRows.length)} combinações no resumo`:`${count(filtered.length)} ${view==='missing'?'diferenças SAP':view==='complete'?'atendidos no SAP':view==='scrap'?'diagnósticos SCRAP/duplicidade':view==='materials'?'combinações material/OP':'itens para conferir'}`}</span></div>
     {report.removedParts.length>0&&<details className="removed-parts"><summary>Peças removidas desta BOM ({report.removedParts.length})</summary><ul>{report.removedParts.map(part=><li key={part.material}><b translate="no">{part.material}</b><span translate="no">{part.description||'—'}</span><small>{part.rows?`${part.rows} linha(s) fora da conferência`:'sem linhas nesta leitura'}</small>{isAdmin&&<button type="button" className="text-button" disabled={!!flagsBusy} onClick={()=>void setPartFlag(part.material,part.description,{removed:false})}>Restaurar</button>}</li>)}</ul></details>}
     {view==='missing'&&!busy&&<div className="stock-filter-tabs" role="group" aria-label="Solicitação ao Warehouse">

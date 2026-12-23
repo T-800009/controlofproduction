@@ -6,7 +6,7 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
 const {build}=require(require.resolve('esbuild',{paths:[require.resolve('wrangler')]}));
 let stockUpdaterRoute,stockUpdaterAgentRoute,storage,handler,connectorZip,CONNECTOR_FILES,readAutomatic,readConsumptionMany,readPcpMigos,pcpOperation,scrapSchema,runScrapReminders,scrapReminderPreview;
 before(async()=>{
- await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts','lib/email-recipients.ts','worker/chassis.ts','worker/part-flags.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
+ await build({entryPoints:['worker/stock-updater.ts','worker/storage.ts','worker/index.ts','lib/connector-zip.ts','worker/stock-connector-source.ts','lib/automatic-client.ts','lib/pcp-operations.ts','worker/scrap-forms.ts','worker/pcp-reminders.ts','lib/email-recipients.ts','worker/chassis.ts','worker/part-flags.ts','worker/op-auto.ts','worker/migo-open.ts'].map(p=>path.join(root,p)),outdir:temp,outbase:root,bundle:true,platform:'node',format:'cjs',outExtension:{'.js':'.cjs'},logLevel:'error'});
  ({stockUpdaterRoute,stockUpdaterAgentRoute,activeMb51Orders,migoOrders,migoResults}=require(temp+'/worker/stock-updater.cjs'));storage=require(temp+'/worker/storage.cjs');handler=require(temp+'/worker/index.cjs').default;
  ({connectorZip}=require(temp+'/lib/connector-zip.cjs'));({CONNECTOR_FILES}=require(temp+'/worker/stock-connector-source.cjs'));({readAutomatic,readConsumptionMany,readPcpMigos}=require(temp+'/lib/automatic-client.cjs'));
  ({pcpOperation}=require(temp+'/lib/pcp-operations.cjs'));({scrapSchema}=require(temp+'/worker/scrap-forms.cjs'));
@@ -459,6 +459,32 @@ test('seguir a linha: a MIGO pega as OPs até o último chassi, pinta amarelo ou
  assert.equal((await (await line.post({action:'cancel'})).json()).line.enabled,false);
 });
 
+test('situação automática: só anda para a frente, respeita o que a equipe desfez e não lança nada na MIGO sozinha',async t=>{
+ const f=await fixture(t),line=await lineFixture(f),id='consumo:bc12-line',{applyOpAuto,withAuto}=require(temp+'/worker/op-auto.cjs'),{saveMigoOpen}=require(temp+'/worker/migo-open.cjs');
+ const [first,second,third]=lineOps,go=(op,status,reason='MB51: 9 materiais já consumidos')=>({op,status,reason}),apply=async(...changes)=>(await applyOpAuto(f.db,id,changes)).applied.map(change=>change.op);
+ const listed=async()=>(await withAuto(f.db,id,await storage.listOpStatuses(f.db,id))).statuses,queue=async()=>{const {orders,held}=await line.get('MIGO');return [orders.map(order=>order.op),held.map(order=>order.op)];};
+ assert.deepEqual(await apply(go(first,'waiting'),go(second,'waiting'),go('19000000000','waiting'),go(first,'complete')),[first,second],'OP de outra BOM e repetida ficam de fora');
+ assert.deepEqual([(await listed())[first].status,(await listed())[first].auto],['waiting','MB51: 9 materiais já consumidos']);
+ assert.deepEqual(await queue(),[[],[first,second]],'amarela só do robô não vai para o registro no SAP');
+ // A pedido, uma OP dessas pode ser registrada; e a marca da equipe põe na fila.
+ assert.deepEqual((await migoOrders(f.db,undefined,first)).orders.map(order=>order.op),[first]);
+ await storage.updateOpStatus(f.db,id,second,'waiting');assert.equal((await listed())[second].auto,undefined);assert.deepEqual(await queue(),[[second],[first]]);
+ // Com "seguir a linha" ligado, vale o chassi na linha.
+ await line.get('LINE&fresh=1');await line.post({action:'line',enabled:true});assert.deepEqual(await queue(),[[first,second,third],[]]);await line.post({action:'line',enabled:false});
+ // A equipe desfez: não volta sozinha para a mesma situação, mas pode concluir quando a MB51 provar.
+ await storage.updateOpStatus(f.db,id,first,'not_started');assert.deepEqual(await apply(go(first,'waiting')),[]);
+ assert.deepEqual(await apply(go(first,'complete','MB51: os 2 materiais da BOM foram consumidos')),[first]);assert.deepEqual(await apply(go(first,'waiting')),[],'nunca volta');
+ // A MIGO ainda pede uma peça que não está na BOM do site: não conclui.
+ await saveMigoOpen(f.db,id,{[second]:{items:[{material:'10000099-00',description:'',unit:'PCS',depot:'7000',missing:1,reason:'Sem saldo',inBom:false}]}},'2026-12-23T10:00:00Z');
+ assert.deepEqual(await apply(go(second,'complete')),[]);
+ await saveMigoOpen(f.db,id,{[second]:{items:[{material:'10000001-00',description:'',unit:'PCS',depot:'7000',missing:1,reason:'Sem saldo',inBom:true}]}},'2026-12-23T10:00:00Z');
+ assert.deepEqual(await apply(go(second,'complete')),[second],'item da BOM quem decide é a MB51, mais nova');
+ for(const bad of [[],[{op:'1',status:'waiting',reason:''}],[go(third,'not_started')],'x'])await assert.rejects(applyOpAuto(f.db,id,bad),/inválida/);
+ // Pela rota: só ADM, e a resposta já traz o motivo.
+ const call=(body,extra={})=>handler.fetch(f.req('/api/op-status?id='+encodeURIComponent(id),body,extra),line.env);
+ assert.equal((await call({id,auto:[go(third,'waiting')]})).status,403,'consulta não muda a situação');
+});
+
 test('CO11N: confere antes de registrar, uma vez por OP, só OP da BOM, e trava sem confirmação',async t=>{
  const f=await fixture(t),line=await lineFixture(f),{token}=await f.pair(2);
  const poll=async(features=['migo-sim','migo-post','co11n'])=>(await (await f.native('poll',{features},token)).json()).job;
@@ -541,9 +567,10 @@ test('respostas para o Windows só têm ASCII e dizem o charset: o WinHTTP não 
  }
 });
 
-const PNG='iVBORw0KGgo=',XLSX='UEsDBAo=',emailHash=char=>char.repeat(64),emailTab=n=>`00000000-0000-4000-8000-00000000000${n}`;
+const PNG='iVBORw0KGgo=',XLSX='UEsDBAo=',emailTab=n=>`00000000-0000-4000-8000-00000000000${n}`;
 /** Duas BOMs com OP amarela, robô conectado e e-mail ligado: devolve os atalhos do fluxo. */
 async function emailFixture(t){
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-23T09:00:00-03:00')});
  const f=await fixture(t),boms=[['consumo:a-bc12','BC12S01','1447','19000009011'],['consumo:b-bc10','BC10S01','9100','19000009021'],['consumo:c-verde','BC22S02','1363','19000009031']];
  for(const [id,name,revision,op] of boms){
   await storage.save(f.db,{id,name,revision,source:'Teste',ops:[op],version:'new',rows:[{id:'1',material:'10000001-00',description:'Peça',unit:'PCS',classification:'C',required:4,consumption:{[op]:0}}]});
@@ -551,78 +578,92 @@ async function emailFixture(t){
  }
  const {token}=await f.pair(2),full=['migo-sim','migo-post','email','email-files'];
  const raw=async(features=full)=>(await f.native('poll',{features},token)).json(),poll=async features=>(await raw(features)).job,status=async()=>(await f.api()).json();
- const request=async()=>(await stockUpdaterRoute(f.req('/api/stock-updater?report=EMAIL'),f.db,admin)).json();
- // "Atualizar tudo": MB51 e depósitos; a rodada termina com o pedido de e-mails.
+ const request=async()=>(await stockUpdaterRoute(f.req('/api/stock-updater?report=ROUND'),f.db,admin)).json();
+ // "Atualizar tudo": MB51 e depósitos; a rodada termina com o pedido para o portal.
  async function round(broken=[]){
+  await poll();
   assert.equal((await f.api({action:'start-all'})).status,202);const seen=[];
   for(let job=await poll();job;job=await poll()){seen.push(job.depot);
    if(broken.includes(job.depot))await f.native('fail',{id:job.id,error:'SAP não respondeu'},token);
    else await f.native('complete',{id:job.id,rows:job.depot==='MB51'?[mb51Head,['2026-12-22','4900000001',1,'BR02','7000',boms[0][3],'10000001-00','Peça',-4,'PCS','261']]:matrix(job.depot)},token);}
   return seen;
  }
- const mail=(id,dataset,data={})=>f.api({action:'email-queue',id,tab:emailTab(1),dataset,subject:'Acompanhamento das OPs · 1447',html:'<p>Peça em falta</p><img src="cid:grafico-status@wbyd">',files:[{name:'status.png',cid:'grafico-status@wbyd',data:PNG},{name:'Materiais a enviar BC12S01 1447.xlsx',data:XLSX}],signature:emailHash('a'),to:'warehouse@byd.com; pcp@byd.com',cc:'chefe@byd.com',...data});
- const done=(id,data={})=>f.api({action:'email-done',id,tab:emailTab(1),same:[],failed:[],...data}),claim=(id,n=1)=>f.api({action:'email-claim',id,tab:emailTab(n)});
+ const mail=(id,dataset,data={})=>f.api({action:'email-queue',id,tab:emailTab(1),dataset,subject:'Acompanhamento das OPs · 1447',html:'<p>Peça em falta</p><img src="cid:grafico-status@wbyd">',files:[{name:'status.png',cid:'grafico-status@wbyd',data:PNG},{name:'Materiais a enviar BC12S01 1447.xlsx',data:XLSX}],to:'warehouse@byd.com; pcp@byd.com',cc:'chefe@byd.com',...data});
+ const done=(id,data={})=>f.api({action:'round-done',id,tab:emailTab(1),failed:[],unread:[],recheck:[],waiting:0,complete:0,...data}),claim=(id,n=1)=>f.api({action:'round-claim',id,tab:emailTab(n)});
+ // Relógio do teste: a rotina do dia depende da hora de Brasília (UTC−3).
+ const at=iso=>t.mock.timers.setTime(Date.parse(iso));
  async function sendAll(){const sent=[];for(let job=await poll();job;job=await poll()){assert.equal(job.depot,'EMAIL');sent.push(job.email);await f.native('complete',{id:job.id,rows:[{note:''}]},token);}return sent;}
  await poll();await f.api({action:'coois',name:'COOIS',orders:boms.map(bom=>bom[3])});
- return {...f,boms,token,raw,poll,status,request,round,mail,done,claim,sendAll};
+ return {...f,boms,token,raw,poll,status,request,round,mail,done,claim,sendAll,at};
 }
-test('e-mail do BOM × OP: o portal monta no fim da rodada, com as pessoas do BOM × OP, e o robô envia com anexos',async t=>{
+test('e-mail do BOM × OP: uma vez por dia, no fim da rodada, com as pessoas do BOM × OP e anexos',async t=>{
  const f=await emailFixture(t);
  assert.equal((await f.api({action:'email',enabled:true,to:'',cc:''})).status,400,'ligar sem destinatário');
  assert.equal((await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:'fora@exemplo.com'})).status,422,'endereço de fora pede confirmação');
- await f.round();assert.equal((await f.request()).request,null,'desligado, não pede e-mail');
- assert.equal((await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''})).status,200);
- assert.deepEqual(await f.round(),['MB51','7000','7001','2000','1500']);
- const {request}=await f.request();assert.equal(request.claimed,false);assert.equal((await f.status()).email.waiting,true);
- assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,409,'precisa reservar a rodada');
- const taken=await (await f.claim(request.id)).json();
- assert.deepEqual(taken.boms.map(bom=>bom.name),['BC10S01 9100','BC12S01 1447'],'só BOM com OP em espera');
- assert.equal((await f.claim(request.id,2)).status,409,'a segunda aba não repete');
+ assert.equal((await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:'',hour:24})).status,400);
+ // Desligado: a rodada ainda pede a situação das OPs, sem e-mail.
+ await f.round();let {request}=await f.request();assert.equal(request.claimed,false);
+ let taken=await (await f.claim(request.id)).json();assert.equal(taken.mail,false);assert.deepEqual(taken.boms.map(bom=>bom.name),['BC10S01 9100','BC12S01 1447'],'BOM toda concluída não é relida');
+ assert.equal((await f.done(request.id,{waiting:3,complete:1})).status,200);
+ let now=await f.status();assert.deepEqual([now.statusRound.waiting,now.statusRound.complete,now.email],[3,1,undefined]);assert.equal((await f.request()).request,null);
 
- for(const bad of [{to:''},{to:'fora@exemplo.com'},{files:[{name:'x.exe',data:PNG}]},{files:[{name:'../x.png',data:PNG}]},{files:[{name:'x.png',data:XLSX}]},{html:''},{signature:'x'},{dataset:'consumo:nenhuma'}])
+ assert.equal((await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:'',hour:10})).status,200);
+ await f.round();({request}=await f.request());assert.equal((await (await f.claim(request.id)).json()).mail,false,'antes da hora escolhida');await f.done(request.id);
+ f.at('2026-12-23T10:05:00-03:00');assert.deepEqual(await f.round(),['MB51','7000','7001','2000','1500']);
+ ({request}=await f.request());assert.equal((await f.status()).email.waiting,true);
+ assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,409,'precisa reservar a rodada');
+ taken=await (await f.claim(request.id)).json();assert.deepEqual([taken.mail,taken.boms.map(bom=>bom.sent)],[true,[false,false]]);
+ assert.equal((await f.claim(request.id,2)).status,409,'a segunda aba não repete');
+ for(const bad of [{to:''},{to:'fora@exemplo.com'},{files:[{name:'x.exe',data:PNG}]},{files:[{name:'../x.png',data:PNG}]},{files:[{name:'x.png',data:XLSX}]},{html:''},{dataset:'consumo:nenhuma'}])
   assert.ok([400,409,422].includes((await f.mail(request.id,'consumo:a-bc12',bad)).status),JSON.stringify(bad));
  assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,202);
  assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,409,'uma vez por BOM');
- assert.equal((await f.mail(request.id,'consumo:b-bc10',{signature:emailHash('b')})).status,202);
- assert.equal((await f.done(request.id)).status,200);
+ assert.equal((await f.mail(request.id,'consumo:b-bc10')).status,202);
+ assert.equal((await f.done(request.id,{recheck:['19000009031','19000000000']})).status,200);
  const sent=await f.sendAll();
  assert.equal(sent.length,2);assert.deepEqual([sent[0].self,sent[0].to,sent[0].cc],[false,['warehouse@byd.com','pcp@byd.com'],['chefe@byd.com']]);
  assert.match(sent[0].html,/Peça em falta/);assert.deepEqual(sent[0].files,[{name:'status.png',cid:'grafico-status@wbyd',data:PNG},{name:'Materiais a enviar BC12S01 1447.xlsx',data:XLSX}]);
- const now=await f.status();
- assert.deepEqual(now.email.to,['warehouse@byd.com','pcp@byd.com'],'a lista do BOM × OP passa a ser a do automático');
- assert.match(now.email.last.message,/^2 e-mails enviados \(BC12S01 1447, BC10S01 9100\)\.$/);assert.ok(!/signature|"tab"|warehouse@byd.com.*warehouse@byd.com/.test(JSON.stringify(now)));
+ now=await f.status();
+ assert.deepEqual(now.email.to,['warehouse@byd.com','pcp@byd.com'],'a lista do BOM × OP passa a ser a do automático');assert.equal(now.email.sentToday,true);
+ assert.match(now.email.last.message,/^2 e-mails enviados \(BC12S01 1447, BC10S01 9100\)\.$/);assert.ok(!/"days"|"tab"|warehouse@byd.com.*warehouse@byd.com/.test(JSON.stringify(now)));
  assert.equal((await f.db.prepare('SELECT COUNT(*) total FROM email_parcels').first()).total,0,'nada fica guardado depois do envio');
 
- // Rodada seguinte: o portal recebe as assinaturas para pular o que não mudou.
- await f.round();const next=(await f.request()).request,again=await (await f.claim(next.id)).json();
- assert.deepEqual(again.signatures,{'consumo:a-bc12':emailHash('a'),'consumo:b-bc10':emailHash('b')});
- await f.done(next.id,{same:['BC12S01 1447','BC10S01 9100'],recheck:['19000009031','19000000000']});
- assert.equal(await f.poll(),null);assert.match((await f.status()).email.last.message,/nada mudou/);
+ // Outra rodada no mesmo dia: a situação das OPs roda, o e-mail não.
+ f.at('2026-12-23T16:00:00-03:00');await f.round();({request}=await f.request());taken=await (await f.claim(request.id)).json();
+ assert.deepEqual(taken.boms.map(bom=>bom.sent),[true,true]);assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,409,'já saiu hoje');
+ await f.done(request.id);assert.equal(await f.poll(),null);assert.match((await f.status()).email.last.message,/^2 e-mails enviados/,'o resultado do dia continua na tela');
+ // No dia seguinte sai de novo, mesmo sem mudança. O conector fica ligado durante a noite.
+ for(const at of ['2026-12-23T23:00:00-03:00','2026-12-24T06:00:00-03:00']){f.at(at);await f.raw();}
+ f.at('2026-12-24T09:59:00-03:00');await f.round();({request}=await f.request());assert.equal((await (await f.claim(request.id)).json()).mail,false);await f.done(request.id,{recheck:['19000009031','19000000000']});
+ f.at('2026-12-24T10:30:00-03:00');await f.round();({request}=await f.request());assert.deepEqual((await (await f.claim(request.id)).json()).boms.map(bom=>bom.sent),[false,false]);
+ assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,202);await f.done(request.id,{recheck:['19000009031','19000000000']});assert.equal((await f.sendAll()).length,1);
  await f.api({action:'start-all'});assert.deepEqual([...(await f.poll()).orders].sort(),['19000009011','19000009021','19000009031'],'a concluída com item em aberto volta para a MB51; OP desconhecida não entra');
 });
 
-test('e-mail do BOM × OP: falha no SAP não segura os depósitos, Outlook fechado devolve a novidade e BOM não lida aparece',async t=>{
+test('e-mail do BOM × OP: falha no SAP não segura os depósitos, e o que não saiu tenta de novo na rodada seguinte',async t=>{
  const f=await emailFixture(t);await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''});
  assert.deepEqual(await f.round(['MB51','7001']),['MB51','7000','7001','2000','1500'],'a MB51 falhou e os depósitos seguiram');
  const {request}=await f.request();await f.claim(request.id);
- await f.mail(request.id,'consumo:a-bc12');await f.mail(request.id,'consumo:b-bc10',{signature:emailHash('b')});await f.done(request.id,{failed:['BC99 (MB51 vazia)']});
- assert.match((await f.status()).email.last.message,/Não montado: BC99 \(MB51 vazia\)/);
+ await f.mail(request.id,'consumo:a-bc12');await f.mail(request.id,'consumo:b-bc10');await f.done(request.id,{failed:['BC99 (MB51 vazia)'],unread:['BC99 (MB51 vazia)']});
+ assert.match((await f.status()).email.last.message,/Não montado: BC99 \(MB51 vazia\)/);assert.deepEqual((await f.status()).statusRound.failed,['BC99 (MB51 vazia)']);
  const job=await f.poll();await f.native('fail',{id:job.id,error:'Outlook fechado'},f.token);
  assert.equal(await f.poll(),null,'sem Outlook, o resto também não sai');
  assert.match((await f.status()).email.last.message,/^Outlook fechado\. Não enviados: BC12S01 1447, BC10S01 9100\.$/);
- await f.round();const again=(await f.request()).request;assert.deepEqual((await (await f.claim(again.id)).json()).signatures,{},'os dois voltam na próxima rodada');
+ await f.round();const again=(await f.request()).request;assert.deepEqual((await (await f.claim(again.id)).json()).boms.map(bom=>bom.sent),[false,false],'os dois voltam na próxima rodada');
 });
 
-test('e-mail do BOM × OP: sem portal aberto o conector abre uma vez, a reserva parada é liberada e o pedido vence',async t=>{
- const f=await emailFixture(t);await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''});await f.round();
- const {request}=await f.request(),real=Date.now;let ahead=0;Date.now=()=>real()+ahead;t.after(()=>{Date.now=real;});
+test('fim da rodada: sem portal aberto o conector abre uma vez só para o e-mail do dia, a reserva parada é liberada e o pedido vence',async t=>{
+ const f=await emailFixture(t);await f.round();f.at('2026-12-23T09:05:00-03:00');
+ assert.equal((await f.raw()).openPortal,undefined,'só pela situação das OPs não abre janela');
+ await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''});await f.round();const {request}=await f.request();
  assert.equal((await f.raw()).openPortal,undefined,'espera um minuto por uma aba');
- ahead=90_000;assert.equal((await f.raw()).openPortal,true);assert.equal((await f.raw()).openPortal,undefined,'uma vez por rodada');
+ f.at('2026-12-23T09:07:00-03:00');assert.equal((await f.raw()).openPortal,true);assert.equal((await f.raw()).openPortal,undefined,'uma vez por rodada');
  assert.equal((await f.claim(request.id)).status,200);assert.equal((await f.claim(request.id,2)).status,409);
- ahead+=5*60_000;assert.equal((await f.claim(request.id,2)).status,200,'a aba que parou perde a reserva');
+ f.at('2026-12-23T09:12:30-03:00');assert.equal((await f.claim(request.id,2)).status,200,'a aba que parou perde a reserva');
  assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,409);
- ahead+=4*3600_000;await f.raw();
+ f.at('2026-12-23T13:00:00-03:00');await f.raw();
  const now=await f.status();assert.equal(now.email.waiting,false);assert.match(now.email.last.message,/não estava aberto/);
+ const old=await (await stockUpdaterRoute(f.req('/api/stock-updater?report=EMAIL'),f.db,admin)).json();assert.equal(old.request,null,'aba na versão anterior não pega a rodada');
 });
 
 test('e-mail de teste: só para quem está logado no Outlook, sem mexer na rodada, e exige o conector novo',async t=>{
