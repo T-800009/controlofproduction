@@ -17,6 +17,7 @@ import { exitShort, exitText, type OpChassis } from "./chassis.ts";
 import type { Row } from "./materials.ts";
 import { graficoKpis, KPI_METHOD, type KpiSource } from "./grafico-kpis.ts";
 import type { ScrapOrderItem, ScrapOrders, ScrapState } from "./scrap-orders.ts";
+import type { OrderItem, OrderSituation } from "./order-situation.ts";
 
 export type ChartId = "status" | "consumo";
 export type ChartSvg = { id: ChartId; title: string; alt: string; svg: string; width: number; height: number; file: string };
@@ -248,6 +249,8 @@ export type GraficoEmailInput = {
   /** Disponibilidade do Warehouse, independente de incluir a lista no corpo. */
   warehouseReady?: boolean;
   sources?: KpiSource[];
+  /** Itens OK e em falta de cada OP pela MB51 (lib/order-situation.ts). */
+  situations?: OrderSituation[];
   /** SCRAP das OPs deste e-mail; sem ele a seção não aparece. */
   scrap?: ScrapOrders;
   /** Nome da planilha anexada (se houver). */
@@ -390,6 +393,18 @@ export function graficoEmail(input: GraficoEmailInput): FormEmail & { toSend: Wa
     { type: "facts", title: "Resumo", rows: facts },
   ];
   const link: Block[] = input.link ? [{ type: "link", text: "O acompanhamento também pode ser consultado no portal Controle de Produção:", href: input.link }] : [];
+  const orderBlocks: Block[] = !input.situations?.length ? [] : [
+    {
+      type: "table",
+      title: "Itens OK e em falta de cada OP (MB51)",
+      head: ["OP", "Situação", "OK", "Em falta", "Conferir", "O que falta"],
+      right: [2, 3, 4],
+      nowrap: [0],
+      prefix: ["OP ", "", "OK: ", "em falta: ", "conferir: ", ""],
+      rows: input.situations.map((item) => [item.op, orderState(item).text, count(item.ok), count(item.missing.length), count(item.review), orderMissing(item, "; ", !!input.attachment) || "—"]),
+      more: "",
+    },
+  ];
   const scrapBlocks: Block[] = !input.scrap || !input.consumption ? [] : input.scrap.items.length ? [
     {
       type: "table",
@@ -402,7 +417,7 @@ export function graficoEmail(input: GraficoEmailInput): FormEmail & { toSend: Wa
       more: scrapMore(input.scrap),
     },
   ] : [{ type: "p", text: `SCRAP das OPs: ${scrapNone(input.scrap)}` }];
-  const blocks: Block[] = [...opening, ...kpiBlocks, ...imageBlocks, ...table, ...scrapBlocks, ...sourceBlocks, ...link, ...ending];
+  const blocks: Block[] = [...opening, ...kpiBlocks, ...imageBlocks, ...table, ...orderBlocks, ...scrapBlocks, ...sourceBlocks, ...link, ...ending];
   // mailto tem limite de tamanho: sem gráficos e sem a tabela.
   const short_: Block[] = [
     ...opening,
@@ -424,6 +439,19 @@ const STATUS_TONE: Record<keyof typeof STATUS, Tone> = { complete: "green", wait
 const situationPill = (item: WarehouseItem): ReportCell =>
   item.state === "short" ? { text: "Reposição", tone: "red" } : item.state === "transfer" ? { text: "Transferir do 2000", tone: "blue" } : { text: "Conferir saldo do 2000", tone: "amber" };
 
+/** Até quantos materiais em falta aparecem por OP no corpo; todos vão na planilha. */
+const ORDER_ITEMS = 5;
+const orderState = (item: OrderSituation): { text: string; tone: Tone } =>
+  item.divergent ? { text: "Concluída, em aberto na MB51", tone: "red" }
+  : item.missing.length ? { text: "Com falta", tone: "amber" }
+  : item.review ? { text: "Conferir", tone: "gray" }
+  : item.total ? { text: "Completa", tone: "green" }
+  : { text: "Sem dados", tone: "gray" };
+const missingItem = (item: OrderItem) => `${item.material} ${item.description}`.trim() + `: ${num(item.pending)} ${item.unit}`.trimEnd();
+function orderMissing({ missing }: OrderSituation, line: string, sheet: boolean) {
+  const extra = missing.length - ORDER_ITEMS;
+  return missing.slice(0, ORDER_ITEMS).map(missingItem).join(line) + (extra > 0 ? `${line}e mais ${count(extra)}${sheet ? " na planilha" : ""}` : "");
+}
 /** Até quantas linhas de SCRAP vão no corpo. */
 export const EMAIL_SCRAP = 40;
 const SCRAP_TONE: Record<ScrapState, Tone> = { matched: "green", posted: "green", different: "red", "no-form": "amber", "not-posted": "amber", excess: "gray", review: "red" };
@@ -572,6 +600,20 @@ function reportBlocks(input: ReportInput): ReportBlock[] {
     if (chart.id === "status" && chassis) blocks.push(...chassisBlocks(ops, chassis, statuses));
   }
   if (chassis && !charts.some((chart) => chart.id === "status")) blocks.push(...chassisBlocks(ops, chassis, statuses));
+  if (input.situations?.length) {
+    const list = input.situations,
+      divergent = list.filter((item) => item.divergent).length,
+      full = list.filter((item) => item.total && item.ok === item.total).length;
+    blocks.push(
+      { type: "section", title: "Itens OK e em falta de cada OP", note: `Todos os materiais da BOM contra a MB51 (261 − 262), sem marcação manual. ${count(full)} de ${plural(list.length, "OP está completa", "OPs estão completas")}.${input.attachment ? " A planilha em anexo traz todos os itens, OP por OP." : ""}` },
+      ...(divergent ? [{ type: "callout" as const, tone: "red" as const, title: `${plural(divergent, "OP concluída", "OPs concluídas")} com item em aberto na MB51`, text: "A equipe marcou como Concluída, mas o SAP ainda não tem todo o consumo. Confira antes de encerrar a ordem." }] : []),
+      {
+        type: "table",
+        columns: [{ label: "OP", bold: true, nowrap: true }, { label: "OK", align: "right", nowrap: true }, { label: "Em falta", align: "right", nowrap: true }, { label: "Conferir", align: "right", nowrap: true }, { label: "O que falta" }, { label: "Situação", pill: true, nowrap: true }],
+        rows: list.map((item) => [item.op, count(item.ok), count(item.missing.length), count(item.review), orderMissing(item, "\n", !!input.attachment) || "—", orderState(item)]),
+      },
+    );
+  }
   if (input.scrap && input.consumption) {
     const { scrap } = input;
     const stock = scrap.stock1500 ? ` Hoje, ${plural(scrap.stock1500, "material desta BOM tem", "materiais desta BOM têm")} saldo no 1500.` : "";

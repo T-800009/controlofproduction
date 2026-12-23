@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Activity,ArrowUpRight,Boxes,CheckCircle2,Copy,Download,FileSpreadsheet,ListChecks,Monitor,RefreshCw,Upload} from 'lucide-react';
 import {requestJson} from '@/lib/api';
 import MigoSimulation from './migo-simulation';
-import ShortageEmail from './shortage-email';
+import BomEmail from './bom-email';
 import Co11nPanel from './co11n-panel';
 import {readChassisLabelOrders} from '@/lib/automatic-client';
 import {clearAutomaticCache} from '@/lib/automatic-worker-client';
@@ -17,7 +17,7 @@ const REPORTS=['MB51',...UPDATER_DEPOTS] as const;
 const DEPOT_NAMES={7000:'Produção BC12',7001:'Produção BC10 / BC22',2000:'Warehouse',1500:'Conferência'};
 const formatNumber=(value:number)=>value.toLocaleString('pt-BR');
 const formatDate=(value:string)=>new Date(value).toLocaleString('pt-BR');
-const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':report==='EMAIL'?'E-mail de faltas':report==='CO11N'?'Apontamento · CO11N':`Depósito ${report} · MB52`;
+const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':report==='EMAIL'?'E-mail do BOM × OP':report==='CO11N'?'Apontamento · CO11N':`Depósito ${report} · MB52`;
 
 type Props={depot:string;model:string;onNavigate:(module:string)=>void};
 
@@ -185,7 +185,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
     </section>
     <MigoSimulation status={status} busy={busy} change={change} connected={connected}/>
     <Co11nPanel status={status} busy={busy} change={change} connected={connected}/>
-    <ShortageEmail status={status} busy={busy} change={change} connected={connected}/>
+    <BomEmail status={status} busy={busy} change={change} connected={connected}/>
     {status?.job&&<section className={'sap-updater-panel sap-updater-progress '+status.job.status} role="status">
       {active?<RefreshCw size={20} className="spin"/>:status.job.status==='complete'?<CheckCircle2 size={20}/>:<Activity size={20}/>}
       <div><strong>{reportLabel(status.job.depot)} · {active?'Em andamento':status.job.status==='complete'?'Concluída':'Interrompida'}</strong>

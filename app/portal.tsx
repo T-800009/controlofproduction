@@ -15,6 +15,7 @@ import {ThemeToggle} from './theme';
 import {STOCK_MODULES,stockModule} from '@/lib/stock-modules';
 import Shortages, {type ViewMode} from './shortages';
 import {useOpStatuses,OpStatusButton} from './op-status';
+import {useAutoEmail} from './auto-email';
 import {lazy,Suspense,useDeferredValue,useState,useEffect,useMemo,useRef} from 'react';
 import {requestJson} from '@/lib/api';
 import {Factory,BusFront,Package,Search,RefreshCw,Upload,Plus,Download,Link2,ArrowUpRight,TriangleAlert,Layers3,ChevronLeft,ChevronRight,FileSpreadsheet,ShieldCheck,Trash2,Pencil,Eye,LogIn,LogOut} from 'lucide-react';
@@ -85,6 +86,7 @@ export default function Portal(){
  const [role,setRole]=useState<'admin'|'analyst'|'viewer'|null>(null),[session,setSession]=useState<Session|null>(null);
  const isAdmin=role==='admin';
  const canUpdateSap=isAdmin&&session?.via==='password';
+ useAutoEmail(canUpdateSap);
  const currentScreen=module==='saldos'?depot:module==='consumo'?(view==='chart'?'grafico':view==='warehouse'?'warehouse':'consumo'):module;
  const previousScreen=useRef(currentScreen);
  useEffect(()=>{

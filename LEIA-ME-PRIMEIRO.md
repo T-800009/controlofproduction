@@ -10,6 +10,24 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-206 — O robô envia o e-mail do BOM × OP, e cada OP traz os itens OK e em falta
+
+**E-mail automático = o do botão "Enviar por e-mail" do BOM × OP**
+- No fim da rodada, o servidor deixa um pedido. O portal aberto com a senha de ADM (qualquer aba, em qualquer módulo) monta um e-mail por BOM com `lib/grafico-model.ts`, o mesmo código da janela do GRÁFICO: gráficos em PNG, materiais a enviar, SCRAP, fontes e planilha em anexo. O robô só entrega ao Outlook.
+- Assim o automático lê as mesmas fontes da tela, inclusive a MB51 importada neste navegador. Montar no servidor daria outro número.
+- As pessoas são as do BOM × OP (Para e Cópia salvos no navegador). Endereço de fora de byd.com só entra depois de confirmado em Atualizar saldos.
+- Entra a BOM com OP em Aguardando Warehouse ou registrada na rodada. Só sai se um item ou status mudou desde o último envio dela.
+- Sem nenhuma aba aberta em 1 minuto, o conector abre o portal no navegador padrão, uma vez por rodada. Sem ninguém como ADM em 3 horas, o pedido vence e a tela avisa.
+- Se a MB51 ou um depósito falha, os outros relatórios da rodada continuam.
+- O e-mail montado no servidor (MB51-200 a 203) saiu.
+
+**Itens OK e em falta de cada OP**
+- Todos os materiais da BOM contra a MB51 (261 − 262), sem marcação manual. No e-mail: quantos OK, quantos em falta e os primeiros materiais. Na planilha: abas `Situacao_por_OP` e `Itens_por_OP` (material × OP, com OK ou FALTA).
+- OP que a equipe marcou como Concluída e ainda tem item em aberto aparece como "Concluída, em aberto na MB51", e o robô relê essa OP na MB51 seguinte.
+- Precisa do conector novo no Windows (envio com imagens e anexo).
+
+---
+
 # MB51-205 — Acentos do e-mail automático
 
 - O e-mail enviado pelo robô chegava com "Â·" e "Ã§": o Windows lia a resposta do site em outra codificação. Agora a resposta diz que é UTF-8 e só usa ASCII, então vale também para o conector já instalado.

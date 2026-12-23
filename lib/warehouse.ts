@@ -1,3 +1,4 @@
+import {situationSheets,type OrderSituation} from './order-situation.ts';
 import {normalize,type Row} from './materials.ts';
 import {productionDepot,rowProductionBalance,rowProductionDepot} from './production-depots.ts';
 import {OP_STATUS_LABELS,type OpStatuses} from './op-status.ts';
@@ -84,9 +85,11 @@ type Source={source?:string;updatedAt?:string}|null|undefined;
 type XlsxModule=typeof import('xlsx');
 /** Planilha do Warehouse (Total_por_Item, Falta_por_OP e Criterios): a mesma do botão
  * "Baixar planilha para o Lougas" e do anexo do e-mail do GRÁFICO. */
-export function warehouseWorkbook(x:XlsxModule,{items,statuses,report,bom,stocks,filter,query='',classLabel,version,title='Resumo para o Warehouse / Lougas'}:{
+export function warehouseWorkbook(x:XlsxModule,{items,statuses,report,bom,stocks,filter,query='',classLabel,version,title='Resumo para o Warehouse / Lougas',situations}:{
  items:WarehouseItem[];statuses:OpStatuses;report:{closedOps:number;checkedItems:number;reviewItems:number;kitItems?:number};
  bom:{name:string;revision:string;source?:string;updatedAt?:string};stocks:Source[];filter:string;query?:string;classLabel:string;version:string;title?:string;
+ /** Situação de cada OP pela MB51: entra como duas abas a mais. */
+ situations?:{rows:Row[];orders:OrderSituation[]};
 }){
  const depot=productionDepot(bom);
  const book=x.utils.book_new(),output=warehouseExportRows(items,statuses);
@@ -96,6 +99,15 @@ export function warehouseWorkbook(x:XlsxModule,{items,statuses,report,bom,stocks
  for(const sheet of [totals,detail])if(sheet['!ref'])sheet['!autofilter']={ref:sheet['!ref']};
  x.utils.book_append_sheet(book,totals,'Total_por_Item');
  x.utils.book_append_sheet(book,detail,'Falta_por_OP');
+ if(situations?.orders.length){
+  const {summary,items:matrix}=situationSheets(situations.rows,situations.orders);
+  const orders=x.utils.json_to_sheet(summary),all=x.utils.json_to_sheet(matrix);
+  orders['!cols']=[16,24,11,8,10,10,38].map(wch=>({wch}));
+  all['!cols']=[18,42,8,8,11,9,12,11,...situations.orders.map(()=>16)].map(wch=>({wch}));
+  for(const sheet of [orders,all])if(sheet['!ref'])sheet['!autofilter']={ref:sheet['!ref']};
+  x.utils.book_append_sheet(book,orders,'Situacao_por_OP');
+  x.utils.book_append_sheet(book,all,'Itens_por_OP');
+ }
  const criteria=x.utils.aoa_to_sheet([
   [title,version],['BOM ativa',bom.name+' · '+bom.revision],['Gerado em',new Date().toLocaleString('pt-BR')],
   ['MB51',bom.source||'',readAt(bom.updatedAt)],[depot,stocks[0]?.source||'Indisponível',readAt(stocks[0]?.updatedAt)],
@@ -110,6 +122,7 @@ export function warehouseWorkbook(x:XlsxModule,{items,statuses,report,bom,stocks
   ['Excluídos',`${report.closedOps} OPs concluídas; ${report.checkedItems} itens OK; ${report.kitItems??0} itens KIT; ${report.reviewItems} itens sem conciliação confiável.`],
   ['Filtros',filter,query],['Classe selecionada',classLabel],['Filtro de OP','Localiza materiais; os totais mantêm a demanda de todas as OPs abertas da BOM.'],
   ['Detalhe por OP','A quantidade é a diferença SAP da OP. Veja o saldo compartilhado e a solicitação somente em Total_por_Item.'],
+  ...(situations?.orders.length?[['Situacao_por_OP e Itens_por_OP','Todos os materiais da BOM contra a MB51 (261 − 262), sem marcação manual: OK = quantidade da BOM atendida; FALTA = BOM − consumo; Conferir = sem conciliação confiável.']]:[]),
   ['Reserva','Esta consulta não reserva nem movimenta estoque.'],
  ]);
  criteria['!cols']=[{wch:26},{wch:110},{wch:26}];x.utils.book_append_sheet(book,criteria,'Criterios');

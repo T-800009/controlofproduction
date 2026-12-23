@@ -1,60 +1,20 @@
-import {productionDepot} from '@/lib/production-depots';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Copy, Download, Mail, Send, TriangleAlert, Upload } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { Dataset, Row } from "@/lib/materials";
-import { lotForBom, pairOps, type OpChassis } from "@/lib/chassis";
-import { bomVinReport, vinSituation } from "@/lib/bom-vin";
+import type { Row } from "@/lib/materials";
+import { lotForBom } from "@/lib/chassis";
 import { readChassisLabelOrders } from "@/lib/automatic-client";
 import { importChassisFile, loadChassisControl, type ControlState } from "./chassis-control";
-import type { OpStatuses } from "@/lib/op-status";
-import { summarizeOpProgress } from "@/lib/op-progress";
-import { warehouseReport, warehouseWorkbook } from "@/lib/warehouse";
 import { buildEml } from "@/lib/form-email";
-import { chartDates, consumoChart, emailScope, graficoEmail, graficoFileName, materialsToSend, statusChart, type ChartImage, type ChartSvg } from "@/lib/grafico-email";
+import { graficoFileName, type ChartImage } from "@/lib/grafico-email";
+import { graficoModel, safeName, WANT_ALL, type GraficoSources, type GraficoWant } from "@/lib/grafico-model";
 import { requestJson } from "@/lib/api";
-import { scrapOrders } from "@/lib/scrap-orders";
 import type { ScrapForm } from "@/lib/scrap-form";
-import { PORTAL_VERSION } from "@/lib/version";
+import { graficoWorkbook, readPeople, savePeople, svgDataUrl, svgToPng, XLSX_TYPE } from "./grafico-send";
 
-/* Destinatários e assinatura ficam no navegador, como nos outros e-mails do portal. */
-const TO_KEY = "wbyd:grafico:para",
-  CC_KEY = "wbyd:grafico:cc",
-  SENDER_KEY = "wbyd:email:nome",
-  DOSSIE_TO_KEY = "wbyd:dossie:destinatarios";
-const store = {
-  get(key: string) {
-    try {
-      return localStorage.getItem(key) || "";
-    } catch {
-      return "";
-    }
-  },
-  set(key: string, value: string) {
-    try {
-      if (value) localStorage.setItem(key, value);
-      else localStorage.removeItem(key);
-    } catch {
-      // Navegador sem armazenamento: só não lembra para a próxima vez.
-    }
-  },
-};
-const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const count = (value: number) => value.toLocaleString("pt-BR");
 const when = (value: string) => (value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
 type Control = ControlState;
-const MB51_NAMES: Record<string, string> = { "Arquivo MB51 importado": "MB51 · Arquivo importado", "Conector SAP": "MB51 · Robô SAP", "Google Sheets": "MB51 · Google Sheets" };
-/** Uma linha por MB51 lida, com a hora de cada uma e quanto ela acrescentou. */
-const mb51Rows = (data: Dataset) =>
-  data.mb51Sources?.length
-    ? data.mb51Sources.map(({ label, rows, added, readAt }, index) => ({
-        name: MB51_NAMES[label] || label,
-        source: `${count(rows)} movimentos\n${!index ? "base principal" : added ? `${count(added)} que não estavam nas anteriores` : "todos já estavam nas anteriores"}`,
-        updatedAt: readAt,
-      }))
-    : [{ name: "BOM × MB51", source: data.source, updatedAt: data.updatedAt }];
-const safeName = (text: string) => text.replace(/[\\/:*?"<>|·]+/g, " ").replace(/\s+/g, " ").trim();
-
 function saveFile(bytes: Uint8Array, name: string, type: string) {
   if (typeof URL.createObjectURL !== "function") return;
   const url = URL.createObjectURL(new Blob([bytes.slice().buffer as ArrayBuffer], { type }));
@@ -66,55 +26,15 @@ function saveFile(bytes: Uint8Array, name: string, type: string) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-const svgDataUrl = (svg: string) => `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 
-/** SVG → PNG no próprio navegador (o Outlook não mostra SVG). Sai com o dobro do tamanho, para ficar nítido. */
-async function svgToPng(chart: ChartSvg, scale = 2): Promise<Uint8Array> {
-  const url = URL.createObjectURL(new Blob([chart.svg], { type: "image/svg+xml" }));
-  try {
-    const image = new Image();
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(Error(`Não foi possível desenhar o gráfico "${chart.title}".`));
-      image.src = url;
-    });
-    const canvas = document.createElement("canvas");
-    canvas.width = chart.width * scale;
-    canvas.height = chart.height * scale;
-    const context = canvas.getContext("2d");
-    if (!context) throw Error("Este navegador não gera imagens. Use o Chrome ou o Edge.");
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.scale(scale, scale);
-    context.drawImage(image, 0, 0, chart.width, chart.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-    if (!blob) throw Error(`Não foi possível gerar a imagem do gráfico "${chart.title}".`);
-    return new Uint8Array(await blob.arrayBuffer());
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-export type GraficoEmailProps = {
-  data: Dataset;
-  rows: Row[];
-  ops: string[];
-  stocks: (Dataset | null)[];
-  statuses: OpStatuses;
-  checks: Record<string, boolean>;
-  /** Saldos 7000/2000, status das OPs e itens OK conferidos (o mesmo que o WAREHOUSE espera). */
-  ready: boolean;
-  /** MB51 lida: sem ela não há consumo por classe nem lista de faltas. */
-  sourceReady: boolean;
-};
+export type GraficoEmailProps = Omit<GraficoSources, "control" | "coois" | "forms">;
 
 /** Janela "Enviar por e-mail" do GRÁFICO (carregada só ao clicar): gráficos das OPs + materiais que o Warehouse precisa enviar. */
 export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, checks, ready, sourceReady, onClose }: GraficoEmailProps & { onClose: () => void }) {
-  const depot=productionDepot(data);
-  const [to, setTo] = useState(() => store.get(TO_KEY) || store.get(DOSSIE_TO_KEY));
-  const [cc, setCc] = useState(() => store.get(CC_KEY));
-  const [sender, setSender] = useState(() => store.get(SENDER_KEY));
-  const [want, setWant] = useState({ status: true, consumo: true, materials: true, excel: true, chassis: true, kpis: true, scrap: true });
+  const [to, setTo] = useState(() => readPeople().to);
+  const [cc, setCc] = useState(() => readPeople().cc);
+  const [sender, setSender] = useState(() => readPeople().sender);
+  const [want, setWant] = useState<GraficoWant>(WANT_ALL);
   const [busy, setBusy] = useState(""),
     [done, setDone] = useState(""),
     [error, setError] = useState("");
@@ -122,16 +42,6 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
   const [factoryCoois, setFactoryCoois] = useState<{ bomId: string; rows: Row[] } | null>(null);
   const [forms, setForms] = useState<{ list: ScrapForm[]; readAt: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const bom = { name: data.name, revision: data.revision, updatedAt: data.updatedAt };
-  const bomLabel = `${data.name} · ${data.revision}`;
-  // Só vão as OPs que a equipe já marcou: aguardando Warehouse e concluídas.
-  const scope = useMemo(() => emailScope(summarizeOpProgress(rows, ops), statuses), [rows, ops, statuses]);
-  const summary = scope.included;
-  // Materiais: só das OPs aguardando Warehouse (as concluídas já não pedem material).
-  const waitingRows = useMemo(() => rows.filter((row) => statuses[String(row.op)]?.status === "waiting"), [rows, statuses]);
-  const report = useMemo(() => warehouseReport(waitingRows, statuses, checks), [waitingRows, statuses, checks]);
-  const pending = useMemo(() => materialsToSend(report.items), [report]);
-  const unknownStocks = report.items.filter((item) => item.request === null || item.state === "review").length;
   // O e-mail usa o mesmo cruzamento por data do BOM × VIN.
   useEffect(() => {
     let alive = true;
@@ -157,54 +67,18 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
     );
     return () => { alive = false; };
   }, []);
-  const scrap = useMemo(
-    () => (sourceReady ? scrapOrders({ ops: summary.map((item) => item.op), rows, evidence: data.mb51Evidence, forms: forms?.list ?? null }) : null),
-    [sourceReady, summary, rows, data.mb51Evidence, forms],
+  const model = useMemo(
+    () => graficoModel({ data, rows, ops, stocks, statuses, checks, ready, sourceReady, control: control.data, coois: factoryCoois?.bomId === data.id ? factoryCoois.rows : null, forms }, want),
+    [data, rows, ops, stocks, statuses, checks, ready, sourceReady, control.data, factoryCoois, forms, want],
   );
-  const lot = useMemo(() => (control.data ? lotForBom(control.data.rows, data) : null), [control.data, data.name, data.revision]);
-  const factoryReport = useMemo(() => control.data && factoryCoois?.bomId === data.id
-    ? bomVinReport(data, control.data.rows, factoryCoois.rows) : null, [control.data, data, factoryCoois, ops]);
-  const byOp = useMemo(() => {
-    if (!lot?.lot || !control.data) return new Map<string, OpChassis>();
-    if (factoryReport) {
-      const linked = new Map<string, OpChassis>();
-      for (const { op, chassis, position } of factoryReport.rows) {
-        if (op && chassis) linked.set(op, { ...chassis, position });
-      }
-      return linked;
-    }
-    return new Map([...pairOps(ops, control.data.rows)].filter(([, row]) => row.lot === lot.lot));
-  }, [control.data, factoryReport, lot, ops]);
-  const linked = summary.filter((item) => byOp.has(item.op)).length;
-  // O que dá para mandar agora: o consumo precisa da MB51; a lista, também dos saldos e das marcações.
-  const can = { status: summary.length > 0, consumo: sourceReady && summary.length > 0, materials: sourceReady && ready, chassis: linked > 0, scrap: !!scrap && summary.length > 0 };
-  const use = { status: want.status && can.status, consumo: want.consumo && can.consumo, materials: want.materials && can.materials, chassis: want.chassis && can.chassis, kpis: want.kpis && can.status, scrap: want.scrap && can.scrap };
-  const excel = use.materials && want.excel;
-  const chassis = use.chassis && lot?.lot && control.data ? { lot: lot.lot, importedAt: control.data.importedAt, byOp, factoryLine: factoryReport?.factoryLine, dateBased: factoryReport?.dateBased, reviewByOp: new Map((factoryReport?.rows||[]).filter(row=>row.op&&!row.chassis).map(row=>[row.op!,vinSituation(row)])) } : undefined;
-  const charts = useMemo(() => {
-    const list: ChartSvg[] = [];
-    if (use.status) list.push(statusChart(summary, statuses, bomLabel, use.chassis ? chartDates(byOp) : undefined));
-    if (use.consumo) list.push(consumoChart(summary, statuses, bomLabel));
-    return list;
-  }, [use.status, use.consumo, use.chassis, summary, statuses, bomLabel, byOp]);
+  const { depot, bomLabel, scope, summary, pending, unknownStocks, situations, scrap, lot, linked, can, use, excel, charts } = model;
   const now = new Date();
   const link = typeof location !== "undefined" ? `${location.origin}/?bom=${encodeURIComponent(data.id)}&modulo=grafico` : "";
-  const excelName = `Materiais a enviar ${safeName(bomLabel)} ${now.toLocaleDateString("pt-BR").replace(/\//g, "-")}.xlsx`;
-  const message = (images: ChartImage[]) =>
-    graficoEmail({ bom, summary, statuses, items: report.items, consumption: sourceReady, materials: use.materials, charts: images, attachment: excel ? excelName : undefined, sender, link, now, skipped: scope.skipped, chassis, kpis: use.kpis, rows, warehouseReady: can.materials, scrap: use.scrap && scrap ? scrap : undefined, sources: [
-      ...mb51Rows(data),
-      ...(use.scrap && scrap
-        ? [
-            { name: "SCRAP · depósito 1500", source: `MB51, saídas 261 − 262\n${scrap.postings ? `${count(scrap.postings)} ${scrap.postings === 1 ? "movimento" : "movimentos"} em ${count(scrap.postedOps)} ${scrap.postedOps === 1 ? "OP" : "OPs"}` : "nenhum movimento nestas OPs"}`, updatedAt: data.updatedAt },
-            { name: "SCRAP FORM", source: forms ? `Portal\n${scrap.forms ? `${count(scrap.forms)} ${scrap.forms === 1 ? "formulário" : "formulários"} com estas OPs` : "nenhum formulário com estas OPs"}` : "", updatedAt: forms?.readAt },
-          ]
-        : []),
-      ...(can.materials ? [{ name: `${depot} · Produção`, source: stocks[0]?.source, updatedAt: stocks[0]?.updatedAt }, { name: "2000 · Warehouse", source: stocks[1]?.source, updatedAt: stocks[1]?.updatedAt }] : []),
-      ...(use.scrap && stocks[2] ? [{ name: "1500 · Saldo", source: stocks[2].source, updatedAt: stocks[2].updatedAt }] : []),
-    ] });
+  const excelName = model.excelName(now);
+  const message = (images: ChartImage[]) => model.message(images, { sender, link, now });
   const preview = useMemo(
     () => message(charts.map((chart) => ({ id: chart.id, title: chart.title, alt: chart.alt, width: chart.width, height: chart.height, src: svgDataUrl(chart.svg) }))),
-    [charts, report, use.materials, use.kpis, excel, sender, sourceReady, scope.skipped, chassis?.lot, byOp, use.chassis, rows, stocks, can.materials, data, summary, statuses, scrap, use.scrap, forms],
+    [model, sender],
   );
   const states = { complete: 0, waiting: 0 };
   for (const op of ops) {
@@ -213,26 +87,8 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
     else if (state === "waiting") states.waiting++;
   }
 
-  function remember() {
-    store.set(TO_KEY, to.trim());
-    store.set(CC_KEY, cc.trim());
-    store.set(SENDER_KEY, sender.trim());
-  }
-  async function excelBytes() {
-    const x = await import("xlsx");
-    const book = warehouseWorkbook(x, {
-      items: pending,
-      statuses,
-      report,
-      bom: data,
-      stocks,
-      filter: "Solicitar ao Warehouse · OPs aguardando Warehouse",
-      classLabel: "Todas as classes",
-      version: PORTAL_VERSION,
-      title: "Materiais a enviar pelo Warehouse",
-    });
-    return new Uint8Array(x.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
-  }
+  const remember = () => savePeople({ to, cc, sender });
+  const excelBytes = () => graficoWorkbook(model, data, statuses, stocks, rows);
   async function run(label: string, task: () => Promise<string>) {
     setBusy(label);
     setError("");
@@ -407,6 +263,13 @@ export default function GraficoEmailDialog({ data, rows, ops, stocks, statuses, 
               <span>
                 Planilha em anexo
                 <small>com as quantidades por OP (a mesma do WAREHOUSE)</small>
+              </span>
+            </label>
+            <label>
+              <input type="checkbox" checked={use.orders} disabled={!can.orders} onChange={toggle("orders")} />
+              <span>
+                Itens OK e em falta de cada OP
+                <small>{!can.orders ? "precisa da MB51 atualizada" : `${count(situations.reduce((sum, item) => sum + item.ok, 0))} OK · ${count(situations.reduce((sum, item) => sum + item.missing.length, 0))} em falta, pela MB51`}</small>
               </span>
             </label>
             <label>

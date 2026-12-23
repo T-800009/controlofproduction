@@ -3336,7 +3336,7 @@ test('GRÁFICO: Enviar por e-mail leva os gráficos no corpo, as faltas do Wareh
  assert.match(text,/Atenciosamente,\nPessoa do PCP$/);
  assert.match(html,/<img src="cid:grafico-status@wbyd" width="720"/);
  const book=x.read(part('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),{type:'buffer'});
- assert.deepEqual(book.SheetNames,['Total_por_Item','Falta_por_OP','Criterios']);
+ assert.deepEqual(book.SheetNames,['Total_por_Item','Falta_por_OP','Situacao_por_OP','Itens_por_OP','Criterios']);
  const totals=x.utils.sheet_to_json(book.Sheets.Total_por_Item);
  assert.deepEqual(totals.map(row=>[row.SAP,row['Solicitar ao Warehouse (2000)'],row['Pode transferir do 2000']]),[['001-A',1,1]]);
  assert.match(eml,/Content-Disposition: attachment; filename="Materiais a enviar BOM de teste Teste 39 \d\d-\d\d-\d{4}\.xlsx"/);

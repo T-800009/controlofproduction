@@ -1743,6 +1743,7 @@ Sub SendOutlook
     workerStage = "Montar o e-mail"
     Set mail = app.CreateItem(0)
     mail.Subject = subject
+    OutlookFiles mail
     mail.HTMLBody = html
     If Param("self", "0") = "1" Then
         OutlookRecipient mail, CStr(names.CurrentUser.Address), 1
@@ -1764,7 +1765,7 @@ Sub SendOutlook
     End If
     CheckCancel
     workerStage = "Enviar o e-mail"
-    Status "Enviando o e-mail de faltas pelo Outlook", 0, 0
+    Status "Enviando o e-mail do BOM × OP pelo Outlook", 0, 0
     missing = ""
     On Error Resume Next
     mail.Send
@@ -1775,6 +1776,45 @@ Sub SendOutlook
     Set mail = Nothing
     ' Já foi entregue ao Outlook. Daqui em diante nada pode virar erro, para o site não mandar de novo.
     SaveText outputPath, "{""ok"":true,""format"":""email"",""note"":" & Q(OutboxNote(names, subject)) & "}"
+End Sub
+' Gráficos no corpo (com cid) e a planilha em anexo. Cada linha: arquivo em base64|nome|cid.
+Sub OutlookFiles(mail)
+    Dim f, line, part, target, item, folder
+    If Param("filesFile", "") = "" Then Exit Sub
+    workerStage = "Anexar os arquivos"
+    folder = Param("filesDir", "")
+    If Not fs.FolderExists(folder) Then fs.CreateFolder folder
+    Set f = fs.OpenTextFile(Param("filesFile", ""), 1, False, -1)
+    Do Until f.AtEndOfStream
+        line = f.ReadLine
+        If Trim(line) <> "" Then
+            part = Split(line, "|")
+            target = folder & "\" & part(1)
+            Base64File part(0), target
+            Set item = mail.Attachments.Add(target, 1, 0)
+            If part(2) <> "" Then
+                ' O corpo aponta para a imagem pelo cid; escondida, ela não aparece também na lista de anexos.
+                item.PropertyAccessor.SetProperty "http://schemas.microsoft.com/mapi/proptag/0x3712001F", CStr(part(2))
+                item.PropertyAccessor.SetProperty "http://schemas.microsoft.com/mapi/proptag/0x7FFE000B", True
+            End If
+        End If
+    Loop
+    f.Close
+End Sub
+Sub Base64File(source, target)
+    Dim f, doc, node, stream
+    Set f = fs.OpenTextFile(source, 1, False, -1)
+    Set doc = CreateObject("MSXML2.DOMDocument.6.0")
+    Set node = doc.createElement("arquivo")
+    node.dataType = "bin.base64"
+    node.text = f.ReadAll
+    f.Close
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 1
+    stream.Open
+    stream.Write node.nodeTypedValue
+    stream.SaveToFile target, 2
+    stream.Close
 End Sub
 Sub OutlookRecipient(mail, address, kind)
     Dim recipient

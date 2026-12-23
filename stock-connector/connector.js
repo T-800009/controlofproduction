@@ -57,9 +57,14 @@
  function disconnected(message){token="";remove(tokenFile());if(timer)clearInterval(timer);timer=null;el("setup").className="";status(message);}
  function poll(){
   if(!token||polling||job)return;polling=true;
-  try{var result=post("/api/stock-updater/agent/poll",{features:["migo-sim","migo-post","email","co11n"]},token);if(result.job)run(result.job);}
+  try{var result=post("/api/stock-updater/agent/poll",{features:["migo-sim","migo-post","email","email-files","co11n"]},token);if(result.job)run(result.job);else if(result.openPortal===true)openPortal();}
   catch(e){if(e.httpStatus===401)disconnected(e.message);else status("Nao foi possivel consultar os pedidos. Nova tentativa em instantes. "+e.message);}
   finally{polling=false;}
+ }
+ // Os e-mails do BOM x OP sao montados pelo portal aberto como ADM. Sem nenhuma aba, abre uma no navegador padrao.
+ function openPortal(){
+  try{shell.Run(PORTAL+"/?modulo=atualizar-saldos",1,false);status("Abri o portal no navegador para montar os e-mails do BOM x OP. Se ele pedir, entre com a senha de ADM.");}
+  catch(e){status("Abra o portal no navegador, como ADM, para montar os e-mails do BOM x OP.");}
  }
  function run(request){
   if(!request||!/^[a-f0-9-]{36}$/.test(request.id)||!Object.prototype.hasOwnProperty.call(allowed,request.depot)||request.plant!=="BR02"){status("O site enviou um pedido de consulta invalido.");return;}
@@ -85,18 +90,23 @@
   if(checkSAP)params.action="check";
   if(migo){params.action=request.post===true?"migo-post":"migo-sim";params.ordersFile=input+".orders";params.journal=dataDir+"\\migo-registros.log";}
   if(co11n){params.action=request.post===true?"co11n-post":"co11n-sim";params.op=request.co11n.op;params.journal=dataDir+"\\migo-registros.log";}
-  if(email){params.action="email";params.bodyFile=input+".html";params.subject=request.email.subject;params.to=(request.email.to||[]).join(";");params.cc=(request.email.cc||[]).join(";");params.self=request.email.self===true?"1":"0";}
+  if(email){params.action="email";params.bodyFile=input+".html";params.subject=request.email.subject;params.to=(request.email.to||[]).join(";");params.cc=(request.email.cc||[]).join(";");params.self=request.email.self===true?"1":"0";params.filesFile=input+".anexos.txt";params.filesDir=input+".anexos";}
   if(mb51){params.action="mb51";params.ordersFile=input+".orders";params.exe=appDir+"\\Apoio-SAP.exe";}
   for(key in params)if(Object.prototype.hasOwnProperty.call(params,key))lines.push(key+"="+String(params[key]).replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"));
   try{
-   if(email)write(params.bodyFile,request.email.html);
+   var extra=[];
+   if(email){
+    write(params.bodyFile,request.email.html);var files=request.email.files||[],index=[];extra.push(params.filesFile);
+    for(var a=0;a<files.length;a++){var part=input+".anexo"+a;extra.push(part);write(part,files[a].data);index.push(part+"|"+files[a].name+"|"+(files[a].cid||""));}
+    write(params.filesFile,index.join("\r\n"));
+   }
    if(mb51)write(params.ordersFile,request.orders.join("\r\n"));
    if(migo){var list=[];for(var k=0;k<request.migo.length;k++)list.push(request.migo[k].op+";"+request.migo[k].depot);write(params.ordersFile,list.join("\r\n"));}
    write(input,lines.join("\r\n"));var host=cscriptHost();
    var process=shell.Exec(quote(host)+" //nologo "+quote(appDir+"\\worker.vbs")+" "+quote(input));
-   job={id:request.id,depot:request.depot,input:input,output:output,progress:progress,cancel:cancel,process:process,started:Date.now(),lastSent:0,timedOut:false,orders:request.orders,migo:request.migo,post:request.post===true,ordersFile:params.ordersFile||params.bodyFile,decimal:el("decimal51").value};
+   job={id:request.id,depot:request.depot,input:input,output:output,progress:progress,cancel:cancel,process:process,started:Date.now(),lastSent:0,timedOut:false,orders:request.orders,migo:request.migo,post:request.post===true,ordersFile:params.ordersFile||params.bodyFile,extra:extra,extraDir:params.filesDir,decimal:el("decimal51").value};
    status(jobLabel()+"...");job.timer=setInterval(check,1000);
-  }catch(e){remove(input);if(params.ordersFile)remove(params.ordersFile);if(params.bodyFile)remove(params.bodyFile);job=null;fail(request.id,"O Windows nao iniciou a consulta. "+e.message);}
+  }catch(e){remove(input);if(params.ordersFile)remove(params.ordersFile);if(params.bodyFile)remove(params.bodyFile);removeExtra(extra,params.filesDir);job=null;fail(request.id,"O Windows nao iniciou a consulta. "+e.message);}
  }
  function checkEmail(mail){
   var address=/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/,list,i;
@@ -104,15 +114,20 @@
   list=(mail.to||[]).concat(mail.cc||[]);
   if(mail.self===true?list.length:!(mail.to||[]).length||list.length>20)return "A lista de destinatarios do e-mail e invalida.";
   for(i=0;i<list.length;i++)if(!address.test(list[i]))return "Destinatario invalido no e-mail.";
+  // Anexos: so os graficos PNG e a planilha que o portal gera.
+  list=mail.files||[];
+  if(Object.prototype.toString.call(list)!=="[object Array]"||list.length>6)return "Os anexos do e-mail sao invalidos.";
+  for(i=0;i<list.length;i++)if(!list[i]||typeof list[i].name!=="string"||list[i].name.length>160||/[\\\/:*?"<>|\u0000-\u001f]/.test(list[i].name)||!/\.(png|xlsx)$/i.test(list[i].name)||typeof list[i].data!=="string"||!/^[A-Za-z0-9+\/]+={0,2}$/.test(list[i].data)||list[i].cid&&!/^[A-Za-z0-9@._-]{1,80}$/.test(list[i].cid))return "Um anexo do e-mail e invalido.";
   return "";
  }
- function jobLabel(){return job.depot==="CO11N"?(job.post?"Apontando a OP na CO11N":"Conferindo a OP na CO11N (sem gravar)"):job.depot==="EMAIL"?"Enviando o e-mail de faltas pelo Outlook":job.depot==="MIGO"?(job.post?"Consumindo na MIGO":"Simulando a MIGO (sem registrar)"):job.depot==="SAP"?"Testando a sessao SAP":job.depot==="MB51"?"Consultando MB51 das OPs da COOIS":"Consultando MB52 do deposito "+job.depot;}
+ function jobLabel(){return job.depot==="CO11N"?(job.post?"Apontando a OP na CO11N":"Conferindo a OP na CO11N (sem gravar)"):job.depot==="EMAIL"?"Enviando o e-mail do BOM x OP pelo Outlook":job.depot==="MIGO"?(job.post?"Consumindo na MIGO":"Simulando a MIGO (sem registrar)"):job.depot==="SAP"?"Testando a sessao SAP":job.depot==="MB51"?"Consultando MB51 das OPs da COOIS":"Consultando MB52 do deposito "+job.depot;}
  // started: o robo da MIGO chegou a rodar em modo de registro e nao disse como terminou.
  function fail(id,message,started){try{post("/api/stock-updater/agent/fail",{id:id,error:message,started:!!started},token);}catch(ignore){}status(message);}
- function cleanup(){if(!job)return;clearInterval(job.timer);remove(job.input);remove(job.output);remove(job.progress);remove(job.cancel);if(job.ordersFile)remove(job.ordersFile);job=null;}
+ function cleanup(){if(!job)return;clearInterval(job.timer);remove(job.input);remove(job.output);remove(job.progress);remove(job.cancel);if(job.ordersFile)remove(job.ordersFile);removeExtra(job.extra,job.extraDir);job=null;}
+ function removeExtra(files,folder){for(var i=0;files&&i<files.length;i++)remove(files[i]);try{if(folder&&fs.FolderExists(folder))fs.DeleteFolder(folder,true);}catch(ignore){}}
  function complete(id,rows,attempt){
   if(!job||job.id!==id)return;
-  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail de faltas enviado.":job.depot==="CO11N"?"CO11N concluida. Veja o resultado no site.":job.depot+": "+result.rows+" linhas atualizadas no site.");cleanup();}
+  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail do BOM x OP enviado.":job.depot==="CO11N"?"CO11N concluida. Veja o resultado no site.":job.depot+": "+result.rows+" linhas atualizadas no site.");cleanup();}
   catch(e){if(attempt<2&&(!e.httpStatus||e.httpStatus>=500||e.httpStatus===409)){status("Conferindo a confirmacao do site...");setTimeout(function(){complete(id,rows,attempt+1);},5000);return;}fail(id,"Nao foi possivel concluir o envio. "+e.message,job&&job.post);cleanup();}
  }
  function check(){

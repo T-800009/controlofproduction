@@ -34,6 +34,8 @@ function GraficoEmail(props:GraficoEmailProps){
 }
 
 export type ViewMode='overview'|'chart'|'warehouse'|'missing'|'complete'|'review'|'scrap'|'materials';
+/** No GRÁFICO só conta a MB51: o OK manual não entra (e a referência fixa evita recalcular a cada leitura). */
+const NO_CHECKS:Record<string,boolean>={};
 const EMPTY_REPORT=shortageReport({id:'',name:'',revision:'',source:'',rows:[],ops:[]},null,null);
 const fmt=(v:number|null|undefined)=>v===null||v===undefined?'—':v.toLocaleString('pt-BR',{maximumFractionDigits:3});
 const count=(v:number)=>v.toLocaleString('pt-BR');
@@ -445,7 +447,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
    <button role="tab" aria-selected={view==='complete'} aria-pressed={view==='complete'} onClick={()=>setView('complete')}>Atendidos no SAP <b>{count(visibleComplete.length)}</b></button>
    <button role="tab" aria-selected={view==='review'} aria-pressed={view==='review'} onClick={()=>setView('review')}>Conferir dados <b>{count(visibleReview.length)}</b></button>
   </div>
-  {view==='chart'?<OpProgressChart rows={report.allRows} ops={allOps} revision={`${data.name} · ${data.revision}`} updatedAt={data.updatedAt} onSelect={selectChartOrder} statuses={opStatus.states} control={opStatus} sourceReady={sourceReady} actions={<GraficoEmail data={data} rows={report.allRows} ops={allOps} stocks={stocks} statuses={opStatus.states} checks={{}} sourceReady={sourceReady} ready={!busy&&!opStatus.loading&&!opStatus.error&&checksReady&&!checksSaving&&!checksError}/>}/>:<div className="shortage-layout">
+  {view==='chart'?<OpProgressChart rows={report.allRows} ops={allOps} revision={`${data.name} · ${data.revision}`} updatedAt={data.updatedAt} onSelect={selectChartOrder} statuses={opStatus.states} control={opStatus} sourceReady={sourceReady} actions={<GraficoEmail data={data} rows={report.allRows} ops={allOps} stocks={stocks} statuses={opStatus.states} checks={NO_CHECKS} sourceReady={sourceReady} ready={!busy&&!opStatus.loading&&!opStatus.error&&checksReady&&!checksSaving&&!checksError}/>}/>:<div className="shortage-layout">
    <nav className="op-rail" aria-label="OPs">
    <button aria-pressed={op==='all'} onClick={()=>setOp('all')}><span>Todas as OPs</span><small>Visualizar ordens desta BOM</small></button>
     {allOps.map(o=>{const status=opStatus.states[o]?.status||'not_started';return <div key={o} className={`op-card status-${status}`}><OpStatusButton op={o} control={opStatus}/><button className="op-select" aria-pressed={op===o} onClick={()=>selectOrder(o)}><span>OP {o}</span>{status!=='complete'&&!!migoOpen[o]?.items.length&&<small className="migo-missing">MIGO: {migoOpen[o].items.length} em falta</small>}<small>Ver materiais da OP →</small></button></div>})}
