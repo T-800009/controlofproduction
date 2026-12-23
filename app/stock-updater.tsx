@@ -237,7 +237,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
       </section>
     </>}
     {view==='arquivos'&&<section className="sap-updater-panel">
-      <h2>Arquivos exportados</h2><p>Baixe a última versão gravada de cada relatório.</p>
+      <h2>Arquivos exportados</h2><p>Baixe a última versão gravada de cada relatório. O robô também salva a última leitura na pasta <b>Downloads</b> do computador conectado, com nomes que começam em <b>WBYD_</b>.</p>
       {REPORTS.map(id=>{
         const job=completed(id);
         return <div key={id} className="sap-updater-record"><div><b>{reportLabel(id)}</b><p>{job?`${formatNumber(job.rows||0)} linhas · ${formatDate(job.updatedAt)}`:'Aguardando atualização'}</p></div>

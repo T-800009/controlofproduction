@@ -416,6 +416,32 @@ test('conector: o e-mail não passa pelo login do SAP e só aceita destinatário
  assert.equal((vbs.match(/mail\.Send\b/g)||[]).length,1);
 });
 
+test('conector: guarda a última MB51 e os depósitos em Downloads, sem tocar em arquivo de outra pessoa',()=>{
+ const js=CONNECTOR_FILES['connector.js'],source='('+js.slice(js.indexOf('function saveCopy'),js.lastIndexOf(' function openPortal'))+')';
+ const base='C:\\Dados\\WBYD',down='C:\\Users\\teste\\Downloads',exports=base+'\\exportacoes\\';
+ function desk(files,{locked=[],folder=true,full=false}={}){
+  const disk=new Map(Object.entries(files)),fs={FileExists:p=>disk.has(p),FolderExists:p=>folder&&p===down,GetExtensionName:p=>p.split('.').pop(),GetFileName:p=>p.split('\\').pop(),
+   CopyFile(from,to){if(full)throw Error('Disco cheio');disk.set(to,disk.get(from));},DeleteFile(p){if(locked.includes(p))throw Error('Permissão negada');disk.delete(p);},MoveFile(from,to){if(disk.has(to))throw Error('Arquivo já existe');disk.set(to,disk.get(from));disk.delete(from);}};
+  const save=vm.runInNewContext(source,{fs,shell:{ExpandEnvironmentStrings:()=>'C:\\Users\\teste'},dataDir:base,remove:p=>disk.delete(p),Date,String});
+  return {disk,save,down:()=>[...disk.keys()].filter(p=>p.startsWith(down)).map(p=>p.slice(down.length+1)).sort()};
+ }
+ const mine=down+'\\MB51.xlsx',first=desk({[exports+'MB51_1.xlsx']:'nova',[mine]:'minha',[down+'\\WBYD_MB51.xlsx']:'velha'});
+ assert.equal(first.save('MB51',exports+'MB51_1.xlsx'),' Copia em Downloads: WBYD_MB51.xlsx.');
+ assert.deepEqual(first.down(),['MB51.xlsx','WBYD_MB51.xlsx']);assert.equal(first.disk.get(down+'\\WBYD_MB51.xlsx'),'nova');assert.equal(first.disk.get(mine),'minha');
+ // A MB52 é lida em .xls; a cópia é o .xlsx original. Sem ele, vai o .xls.
+ const stock=desk({[exports+'MB52_7000_1.xls']:'xls',[exports+'MB52_7000_1.xlsx']:'original',[exports+'MB52_2000_1.xls']:'xls'});
+ stock.save('7000',exports+'MB52_7000_1.xls');stock.save('2000',exports+'MB52_2000_1.xls');
+ assert.deepEqual(stock.down(),['WBYD_MB52_2000.xls','WBYD_MB52_7000.xlsx']);assert.equal(stock.disk.get(down+'\\WBYD_MB52_7000.xlsx'),'original');
+ // Aberto no Excel: a nova leitura sai com a hora e a aberta fica como está.
+ const open=desk({[exports+'MB51_2.xlsx']:'nova',[down+'\\WBYD_MB51.xlsx']:'aberta'},{locked:[down+'\\WBYD_MB51.xlsx']});
+ assert.match(open.save('MB51',exports+'MB51_2.xlsx'),/WBYD_MB51_\d\dh\d\d\.xlsx\.$/);assert.equal(open.down().length,2);assert.equal(open.disk.get(down+'\\WBYD_MB51.xlsx'),'aberta');
+ // Nada disso para a rodada, nem deixa arquivo pela metade.
+ const broken=desk({[exports+'MB51_3.xlsx']:'nova'},{full:true});assert.match(broken.save('MB51',exports+'MB51_3.xlsx'),/nao foi salva: Disco cheio/);assert.deepEqual(broken.down(),[]);
+ assert.match(desk({[exports+'MB51_4.xlsx']:'x'},{folder:false}).save('MB51',exports+'MB51_4.xlsx'),/Nao achei a pasta Downloads/);
+ for(const path of [undefined,'C:\\Outra\\MB51.xlsx',exports+'..\\segredo.xlsx',exports+'falta.xlsx'])assert.equal(desk({'C:\\Outra\\MB51.xlsx':'x',[exports+'..\\segredo.xlsx']:'x'}).save('MB51',path),'');
+ assert.match(js,/job\.saved=saveCopy\(job\.depot,result\.exportFile\);/);
+});
+
 // Linha com quatro chassis: dois saíram, um entrou e um ainda não. OP explícita no controle (dados fictícios).
 const lineOps=['19000009001','19000009002','19000009003','19000009004'];
 async function lineFixture(f){

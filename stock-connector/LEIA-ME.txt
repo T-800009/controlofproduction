@@ -8,7 +8,9 @@ ATUALIZAR SALDOS - CONTROLE DE PRODUÇÃO
 
 O conector usa as rotinas de leitura MB51 e MB52 do T-800 Automático. A MB51 lê os movimentos 261 e 262 das OPs da COOIS no centro BR02, em todos os depósitos. A MB52 consulta 7000, 7001, 2000 ou 1500. O arquivo Apoio-SAP.exe é o auxiliar do T-800, usado para preparar a seleção múltipla de OPs da MB51.
 
-Os relatórios SAP exportados ficam em %LOCALAPPDATA%\WBYD-Atualizar-Saldos\exportacoes. Use Abrir exportações na janela do conector. Os relatórios validados também ficam disponíveis para download na aba do site.
+A última leitura de cada relatório fica na sua pasta Downloads: WBYD_MB51, WBYD_MB52_7000, WBYD_MB52_7001, WBYD_MB52_2000 e WBYD_MB52_1500. Cada leitura nova substitui a anterior. Se o arquivo estiver aberto no Excel, a nova leitura é salva com a hora no nome.
+
+Todos os relatórios SAP exportados ficam em %LOCALAPPDATA%\WBYD-Atualizar-Saldos\exportacoes. Use Abrir exportações na janela do conector. Os relatórios validados também ficam disponíveis para download na aba do site.
 
 O código de conexão vale por dez minutos e só pode ser usado uma vez. O conector fica ligado ao site por até oito horas. Se o Windows ou o SAP bloquear a execução de scripts, contate o suporte do seu ambiente de trabalho.
 

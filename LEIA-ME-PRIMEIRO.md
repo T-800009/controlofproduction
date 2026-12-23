@@ -10,6 +10,15 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-212 — Cópia da MB51 e dos depósitos em Downloads
+
+- A cada leitura, o robô salva o Excel do SAP na pasta **Downloads** do usuário do Windows: `WBYD_MB51.xlsx`, `WBYD_MB52_7000`, `WBYD_MB52_7001`, `WBYD_MB52_2000` e `WBYD_MB52_1500` (`.xlsx` ou `.xls`, conforme o SAP exportar).
+- A leitura nova substitui a anterior. O robô só troca os arquivos `WBYD_` que ele mesmo cria. Com o arquivo aberto no Excel, a leitura nova sai com a hora no nome (`WBYD_MB51_14h05.xlsx`).
+- Se a cópia falhar, a atualização do site segue normal e a janela do conector mostra o motivo.
+- **Precisa do conector novo**: baixe em Atualizar saldos.
+
+---
+
 # MB51-211 — MIGO: escolher quais OPs de BC12 e BC10 consumir
 
 - Em **Atualizar saldos → Consumo na MIGO** há a escolha **Quais OPs consumir**: **Só amarelas**, **Normal · BOM × VIN** (as amarelas e as OPs até o último chassi da linha), **10**, **20**, **30** ou **Todas**. Ela substitui o botão "Seguir a linha" e vale para simular, registrar e para a rotina de 1 hora. Nada muda até alguém escolher.

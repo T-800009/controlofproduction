@@ -127,7 +127,7 @@
  function removeExtra(files,folder){for(var i=0;files&&i<files.length;i++)remove(files[i]);try{if(folder&&fs.FolderExists(folder))fs.DeleteFolder(folder,true);}catch(ignore){}}
  function complete(id,rows,attempt){
   if(!job||job.id!==id)return;
-  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail do BOM x OP enviado.":job.depot==="CO11N"?"CO11N concluida. Veja o resultado no site.":job.depot+": "+result.rows+" linhas atualizadas no site.");cleanup();}
+  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail do BOM x OP enviado.":job.depot==="CO11N"?"CO11N concluida. Veja o resultado no site.":job.depot+": "+result.rows+" linhas atualizadas no site."+(job.saved||""));cleanup();}
   catch(e){if(attempt<2&&(!e.httpStatus||e.httpStatus>=500||e.httpStatus===409)){status("Conferindo a confirmacao do site...");setTimeout(function(){complete(id,rows,attempt+1);},5000);return;}fail(id,"Nao foi possivel concluir o envio. "+e.message,job&&job.post);cleanup();}
  }
  function check(){
@@ -147,6 +147,7 @@
     var raw=result.format==="sap-text"?window.T800Core.sapText(result.text):result.rows;
     var rows=job.depot==="MB51"?window.T800Core.mb51Export(raw,job.orders,"BR02",job.decimal):window.T800Core.stockExport(raw,job.depot,"BR02");
     if(rows.length<2)throw new Error("O relatorio SAP nao trouxe linhas. A leitura anterior permanece disponivel.");
+    job.saved=saveCopy(job.depot,result.exportFile);
     status("Validando e enviando "+(rows.length-1)+" linhas ao site...");complete(job.id,rows,0);return;
    }
    if(!job.timedOut&&Date.now()-job.lastSent>20000){
@@ -158,6 +159,27 @@
     job.lastSent=Date.now();
    }
   }catch(e){if(job){fail(job.id,e.message,job.post);write(job.cancel,"cancel");cleanup();}else status(e.message);}
+ }
+ // Ultima leitura de cada relatorio na pasta Downloads deste usuario, no Excel que o SAP gerou.
+ // So troca os arquivos WBYD_ que o proprio robo cria. Falha aqui nunca para a consulta.
+ function saveCopy(source,file){
+  var part="";
+  try{
+   var folder=shell.ExpandEnvironmentStrings("%USERPROFILE%")+"\\Downloads",exports=(dataDir+"\\exportacoes\\").toLowerCase(),original;
+   file=String(file||"");
+   if(file.toLowerCase().indexOf(exports)!==0||file.indexOf("..")>=0)return "";
+   // A MB52 vira .xls para a leitura; a copia prefere o .xlsx original, quando ele existe.
+   original=file.replace(/\.xls$/i,".xlsx");if(fs.FileExists(original))file=original;
+   if(!fs.FileExists(file))return "";
+   if(!fs.FolderExists(folder))return " Nao achei a pasta Downloads; use Abrir exportacoes.";
+   var name="WBYD_"+(source==="MB51"?"MB51":"MB52_"+source),extension="."+fs.GetExtensionName(file).toLowerCase(),target=folder+"\\"+name+extension;
+   // Copia inteira primeiro e troca depois: quem abrir Downloads nunca pega um arquivo pela metade.
+   part=folder+"\\"+name+".parcial";fs.CopyFile(file,part,true);
+   try{if(fs.FileExists(target))fs.DeleteFile(target,true);}
+   catch(inUse){var now=new Date();target=folder+"\\"+name+"_"+("0"+now.getHours()).slice(-2)+"h"+("0"+now.getMinutes()).slice(-2)+extension;if(fs.FileExists(target))fs.DeleteFile(target,true);}
+   fs.MoveFile(part,target);
+   return " Copia em Downloads: "+fs.GetFileName(target)+".";
+  }catch(e){if(part)remove(part);return " A copia em Downloads nao foi salva: "+e.message;}
  }
  function openPortal(){shell.Run(quote(PORTAL+"/?modulo=atualizar-saldos"),1,false);}
  function openExports(){shell.Run(quote(dataDir+"\\exportacoes"),1,false);}
