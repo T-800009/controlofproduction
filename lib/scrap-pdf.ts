@@ -25,7 +25,7 @@ import { bytesToBase64 } from "./base64.ts";
 import { SCRAP_FORM_LOGO_JPEG } from "./scrap-logo.ts";
 import { pdfInfoRef, preparePdfForSigning } from "./pdf-incremental.ts";
 import { pageText } from "./pdf-text.ts";
-import { CC_SINGLE_PAGE_ROWS, CC_TITLE, MAX_CC_ITEMS, ccItemTotal, ccLayout, ccTotals, periodLabel, type CcFormData } from "./cc-form.ts";
+import { CC_TITLE, MAX_CC_ITEMS, ccItemTotal, ccLayout, ccTotals, periodLabel, type CcFormData } from "./cc-form.ts";
 import {
   CAUSES,
   CC_SLOTS,
@@ -548,62 +548,37 @@ export async function buildCcPdf({ number, data, generatedAt = new Date(), signa
   };
   const approvalSpace = band + subHeader;
 
-  if (count <= CC_SINGLE_PAGE_ROWS) {
-    // Página única: tabela com pelo menos 10 linhas e o quadro de aprovação logo abaixo.
+  let start = 0;
+  layout.chunks.forEach((size, index) => {
     const page = doc.addPage([CC_PAGE.width, CC_PAGE.height]);
-    let y = header(page) - 8;
-    const rows = Math.max(10, count);
+    const single = layout.pages === 1;
+    const last = index === layout.pages - 1;
+    const range = `itens ${start + 1} a ${start + size} de ${count}`;
+    let y = header(page, single ? "" : index === 0 ? range.replace(/^i/, "I") : `Continuação · ${range}`) - 8 - tableHeaderHeight;
+    tableHeader(page, y);
+    // Uma página só: pelo menos 10 linhas na tabela.
+    const rows = single ? Math.max(10, size) : size;
+    // Na página das assinaturas, a linha afina conforme a quantidade para o quadro caber embaixo do TOTAL.
     const fixed = headerHeight + 8 + tableHeaderHeight + totalHeight + 10 + approvalSpace + 16;
     const space = CC_PAGE.height - CC_PAGE.margin * 2 - fixed;
-    const rowHeight = Math.max(15, Math.min(22, Math.floor((space - 4 * 60) / rows)));
-    const approvalHeight = Math.max(60, Math.min(92, Math.floor((space - rowHeight * rows) / 4)));
-    y -= tableHeaderHeight;
-    tableHeader(page, y);
-    for (let index = 0; index < rows; index++) {
+    const signatureHeight = rows <= 24 ? 60 : rows <= 33 ? 52 : 44;
+    const rowHeight = last ? Math.max(11, Math.min(single ? 22 : 16, Math.floor((space - signatureHeight * 4) / rows))) : 16;
+    for (let row = 0; row < rows; row++) {
       y -= rowHeight;
-      itemRow(page, y, rowHeight, data.items[index], index);
+      itemRow(page, y, rowHeight, data.items[start + row], start + row);
     }
-    y -= totalHeight;
-    totalRow(page, y, "TOTAL");
-    footer(page, approval(page, 0, y - 10, approvalHeight) - 12, 1, true);
-  } else {
-    // Várias páginas: 40 itens por página; TOTAL e assinaturas depois do último item.
-    const rowHeight = 16;
-    let start = 0;
-    layout.chunks.forEach((size, index) => {
-      const page = doc.addPage([CC_PAGE.width, CC_PAGE.height]);
-      const last = index === layout.chunks.length - 1;
-      const range = `itens ${start + 1} a ${start + size} de ${count}`;
-      const subtitle = layout.pages === 1 ? "" : index === 0 ? range.replace(/^i/, "I") : `Continuação · ${range}`;
-      let y = header(page, subtitle) - 8 - tableHeaderHeight;
-      tableHeader(page, y);
-      for (let row = 0; row < size; row++) {
-        y -= rowHeight;
-        itemRow(page, y, rowHeight, data.items[start + row], start + row);
-      }
-      start += size;
-      const signing = layout.approvalPage === index;
-      if (last) {
-        y -= totalHeight;
-        totalRow(page, y, `TOTAL (${count} itens)`);
-      } else {
-        const next = `Continua na página ${index + 2}`;
-        page.drawText(next, { x: left + width - regular.widthOfTextAtSize(next, 8), y: y - 12, size: 8, font: regular, color: MUTED });
-      }
-      if (signing) {
-        const room = y - 10 - approvalSpace - (CC_PAGE.margin + 4);
-        approval(page, index, y - 10, Math.max(60, Math.min(80, Math.floor(room / 4))));
-      }
-      footer(page, CC_PAGE.margin - 8, index + 1, signing);
-    });
-    if (layout.approvalPage === layout.chunks.length) {
-      // Último bloco cheio: as assinaturas ganham uma página só delas.
-      const page = doc.addPage([CC_PAGE.width, CC_PAGE.height]);
-      const top = header(page, `Aprovação · ${count} itens nas páginas anteriores · total ${money(totals.cost)}`) - 8;
-      approval(page, layout.approvalPage, top, 80);
-      footer(page, CC_PAGE.margin - 8, layout.pages, true);
+    start += size;
+    if (last) {
+      y -= totalHeight;
+      totalRow(page, y, count > 20 ? `TOTAL (${count} itens)` : "TOTAL");
+      const end = approval(page, index, y - 10, Math.max(signatureHeight, Math.min(92, Math.floor((space - rowHeight * rows) / 4))));
+      footer(page, single ? end - 12 : CC_PAGE.margin - 8, index + 1, true);
+    } else {
+      const next = `Continua na página ${index + 2}`;
+      page.drawText(next, { x: left + width - regular.widthOfTextAtSize(next, 8), y: y - 12, size: 8, font: regular, color: MUTED });
+      footer(page, CC_PAGE.margin - 8, index + 1, false);
     }
-  }
+  });
   return finish(doc, { title: `${CC_TITLE} ${number}`, subject: "Baixa / ajuste de estoque em centro de custo", keyword: "FO.FI.C.007", number, generatedAt, boxes, kind: "cc", data });
 }
 

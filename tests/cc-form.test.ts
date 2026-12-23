@@ -309,15 +309,16 @@ test("planilha de verdade (.xlsx feito pelo SheetJS) lida como no portal", () =>
   assert.equal(ccTotals(result).cost, -2500.36);
 });
 
-test("PDF com muitos itens: 40 por página e as assinaturas embaixo do último item", async () => {
-  const { PDFDocument } = await import("pdf-lib");
+test("PDF com muitos itens: até 40 numa página só; acima disso, as assinaturas ficam embaixo do último item", async () => {
+  const { PDFArray, PDFDict, PDFDocument, PDFName } = await import("pdf-lib");
   const generatedAt = new Date("2026-09-24T12:00:00-03:00");
   const items = Array.from({ length: 75 }, (_, index) => ({ ...item, material: `1000${String(index + 1).padStart(4, "0")}-00`, quantity: -(index + 1), unitCost: 1.2345 }));
   const texts = (doc: Awaited<ReturnType<typeof PDFDocument.load>>) => doc.getPages().map((_, index) => pageText(doc, index).runs.map((run) => run.text).join(" | "));
   const annots = (doc: Awaited<ReturnType<typeof PDFDocument.load>>) => doc.getPages().map((page) => page.node.Annots()?.size() ?? 0);
-  assert.deepEqual(ccLayout(20), { chunks: [20], approvalPage: 0, pages: 1 });
-  assert.deepEqual(ccLayout(57), { chunks: [40, 17], approvalPage: 1, pages: 2 });
-  assert.deepEqual(ccLayout(75), { chunks: [40, 35], approvalPage: 2, pages: 3 });
+  assert.deepEqual([0, 20, 31, 40].map((count) => ccLayout(count).pages), [1, 1, 1, 1]);
+  assert.deepEqual(ccLayout(41), { chunks: [40, 1], pages: 2 });
+  assert.deepEqual(ccLayout(57), { chunks: [40, 17], pages: 2 });
+  assert.deepEqual(ccLayout(80), { chunks: [40, 40], pages: 2 });
 
   // 57 itens (como a LOSS 7000): 40 + 17, TOTAL e assinaturas na página 2.
   const data57 = { ...data, items: items.slice(0, 57) };
@@ -342,21 +343,26 @@ test("PDF com muitos itens: 40 por página e as assinaturas embaixo do último i
   assert.deepEqual(reading.fields.map((field) => field.slot), ["requester", "manager", "scm", "finance"]);
   assert.match(new TextDecoder("latin1").decode(bytes57), /WBYDSignatureBoxes \(requester:[\d.,]+@1;/, "Quadros gravados com a página");
 
-  // 75 itens: 40 + 35 não deixa espaço; as assinaturas ganham a página 3.
+  // 75 itens: 40 + 35, com as assinaturas ainda na página 2.
   const bytes = await buildCcPdf({ signatureFields: true, number: "CC-2026-0003", data: { ...data, items }, generatedAt });
   const doc = await PDFDocument.load(bytes);
   const pages = texts(doc);
-  assert.equal(pages.length, 3);
-  assert.match(pages[1], /TOTAL \(75 itens\)/);
-  assert.doesNotMatch(pages[1], /APPROVAL/);
-  assert.match(pages[2], /Aprovação · 75 itens nas páginas anteriores/);
-  assert.match(pages[2], /APPROVAL/);
-  assert.deepEqual(annots(doc), [0, 0, 4]);
+  assert.equal(pages.length, 2);
+  assert.match(pages[1], /TOTAL \(75 itens\).*APPROVAL/s);
+  assert.deepEqual(annots(doc), [0, 4]);
 
-  // 22 itens: página única, tudo junto.
-  const single = await PDFDocument.load(await buildCcPdf({ signatureFields: true, number: "CC-2026-0003", data: { ...data, items: items.slice(0, 22) }, generatedAt }));
-  assert.equal(single.getPageCount(), 1);
-  assert.match(texts(single)[0], /TOTAL \(22 itens\).*APPROVAL/s);
+  // De 1 a 40 itens: página única, tudo dentro da folha e sem sobrepor a tabela.
+  const reasons = { mainReason: "Class C materials kept only as system balance. ".repeat(12).trim(), reason: "Consumption not posted to the production order", action: "Write off the quantities through the cost center. ".repeat(6).trim() };
+  for (const count of [1, 20, 21, 24, 25, 31, 33, 34, 40]) {
+    const one = await PDFDocument.load(await buildCcPdf({ signatureFields: true, number: "CC-2026-0003", data: { ...data, ...reasons, items: items.slice(0, count) }, generatedAt }));
+    assert.equal(one.getPageCount(), 1, `${count} itens`);
+    const runs = pageText(one, 0).runs, text = runs.map((run) => run.text).join(" | ");
+    assert.match(text, count > 20 ? new RegExp(`TOTAL \\(${count} itens\\).*APPROVAL`, "s") : /TOTAL.*APPROVAL/s);
+    assert.match(text, /Página 1\/1/);assert.doesNotMatch(text, /…|\.\.\./, "nenhum texto cortado");
+    const rects = one.getPage(0).node.Annots()!.asArray().map((ref) => one.context.lookup(ref, PDFDict).lookup(PDFName.of("Rect"), PDFArray).asRectangle());
+    assert.equal(rects.length, 4);
+    for (const rect of rects) assert.ok(rect.height >= 40 && rect.width >= 160 && rect.y > CC_PAGE.margin, `quadro de assinatura com ${rect.height} de altura em y ${rect.y}`);
+  }
 
   // Item trocado só na última página: não é o mesmo formulário.
   const same = await buildCcPdf({ signatureFields: true, number: "CC-2026-0003", data: { ...data, items }, generatedAt });
@@ -364,7 +370,7 @@ test("PDF com muitos itens: 40 por página e as assinaturas embaixo do último i
   const changed = await buildCcPdf({ signatureFields: true, number: "CC-2026-0003", data: { ...data, items: items.map((entry, index) => (index === 74 ? { ...entry, quantity: -1 } : entry)) }, generatedAt });
   const comparison = await compareWithGenerated(bytes, changed);
   assert.equal(comparison.sameContent, false);
-  assert.equal(comparison.originalPages, 3);
+  assert.equal(comparison.originalPages, 2);
   // Limite máximo cabe no que o servidor guarda.
   const full = await buildCcPdf({ signatureFields: true, number: "CC-2026-0004", data: { ...data, items: Array.from({ length: MAX_CC_ITEMS }, (_, index) => ({ ...items[index % items.length] })) }, generatedAt });
   assert.equal((await PDFDocument.load(full)).getPageCount(), 8, "7 × 40 + 20 com as assinaturas");

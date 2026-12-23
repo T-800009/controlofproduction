@@ -10,6 +10,14 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-209 — FO.FI.C.007 numa página só até 40 itens
+
+- **Baixa em CC**: com até 40 itens, a tabela, os REMARKS e as quatro assinaturas saem na mesma página. Antes, de 25 a 40 itens as assinaturas iam para uma segunda página.
+- Acima de 40 itens, o PDF continua em blocos de 40, e as assinaturas ficam sempre embaixo do último bloco, sem página separada.
+- Os PDFs já gerados não mudam: a devolução assinada continua sendo conferida com o PDF guardado. Para usar o formato novo num formulário que ainda não foi assinado, reabra e gere o PDF de novo.
+
+---
+
 # MB51-208 — Arquivo do SAP incompleto e KOB1 cortada
 
 - O erro **"Bad compressed size: 0 != 282"** aparecia quando a exportação do SAP parava antes do fim: o arquivo existe, mas falta o índice que fica no final. Agora, em todas as abas que leem planilha, a mensagem diz que o arquivo está incompleto e o que fazer.
