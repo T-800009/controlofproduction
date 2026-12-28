@@ -369,6 +369,8 @@ export const templates: Record<string, string> = {
   "O arquivo tem {} itens; cabem {} por formulário. Divida o arquivo em mais de uma baixa.": "The file has {} items; {} fit per form. Split the file into more than one write-off.",
   "{} itens importados de \"{}\" · Qtd. {} · {}.": "{} items imported from \"{}\" · Qty {} · {}.",
   "{} itens lidos do Relatório de Avarias{} · Qtd. {} · {}.": "{} items read from the damage report{} · Qty {} · {}.",
+  "Sem valor no relatório, custo da MM60: {}{}.": "No value in the report, cost from MM60: {}{}.",
+  "Item {} ({}): o valor total do relatório não bate com quantidade × valor unitário; usei o unitário.": "Item {} ({}): the report total does not match quantity × unit value; the unit value was used.",
   "Sem custo na MM60, digite: {}{}.": "No cost in MM60, type it: {}{}.",
   "O relatório não informa depósito nem centro de custo: confira WH {} e {}.": "The report gives no warehouse or cost center: check WH {} and {}.",
   "Item {} ({}): não li a quantidade.": "Item {} ({}): quantity not read.",

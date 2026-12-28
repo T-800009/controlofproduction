@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { pageText } from "../lib/pdf-text.ts";
 import { isDamageReport, readDamageReport } from "../lib/damage-report.ts";
+import { ccTotals } from "../lib/cc-form.ts";
 
 const pagesOf = async (bytes: Uint8Array) => {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
@@ -43,6 +44,22 @@ test("Remarks só com o que o relatório diz", async () => {
   assert.equal(second.mainReason, "Damaged materials listed in the Quality damage report RA-0099-2026, identified and segregated.");
 });
 
+test("rev.01 com valores: custo do relatório, total centavo a centavo e linha de total fora da lista", async () => {
+  const report = readDamageReport(await fixture("avarias/rev01-valores.pdf"));
+  assert.equal(report.number, "99/2026");
+  assert.deepEqual(report.items.map((item) => [item.material, item.quantity, item.description]), [
+    ["99000001-00", -3, "Caixa de alumínio de teste para alojamento - C4"],
+    ["99000002-00", -1, "Caixa de alumínio de teste para alojamento - A6"],
+    ["99000004-00", -356, "Parafuso de fixação"],
+    ["99000003-00", -5, "Etiqueta"],
+    ["BR99000005", -3, "Adesivo de teste modelo X"],
+  ]);
+  assert.deepEqual(report.items.slice(1).map((item) => item.unitCost), [2100.6, 0.1989, null, null], '"---" é sem valor');
+  // 3 × 1.234,49 = 3.703,47, mas o relatório diz 3.703,48: vale o total dele.
+  assert.equal(ccTotals({ items: report.items }).cost, -5874.89);
+  assert.deepEqual(report.notes, []);
+});
+
 async function drawn(cells: [string, number, number][]) {
   const doc = await PDFDocument.create();
   const page = doc.addPage([600, 400]), font = await doc.embedFont(StandardFonts.Helvetica);
@@ -54,6 +71,11 @@ test("quantidade ilegível é avisada, nunca trocada pelo número do item", asyn
   const report = readDamageReport(await drawn([...HEADER, ["99000001-00", 50, 280], ["1", 167, 280], ["dois", 215, 280], ["Peça A", 410, 280], ["99000002-00", 50, 265], ["2", 167, 265], ["7", 222, 265], ["Peça B", 410, 265]]));
   assert.deepEqual(report.items.map((item) => item.quantity), [null, -7]);
   assert.deepEqual(report.notes, ["Item 1 (99000001-00): não li a quantidade."]);
+});
+test("total que não bate com quantidade × unitário: usa o unitário e avisa", async () => {
+  const report = readDamageReport(await drawn([...HEADER, ["Valor unit. (R$)", 480, 300], ["Valor total (R$)", 540, 300], ["99000001-00", 50, 280], ["1", 167, 280], ["2", 222, 280], ["Peça A", 410, 280], ["10,00", 500, 280], ["200,00", 560, 280]]));
+  assert.deepEqual([report.items[0].unitCost, report.items[0].description], [10, "Peça A"]);
+  assert.match(report.notes[0], /não bate com quantidade × valor unitário; usei o unitário/);
 });
 test("PDF escaneado, tabela vazia e outro formulário: erro claro", async () => {
   const blank = await PDFDocument.create();

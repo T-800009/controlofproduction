@@ -2350,7 +2350,7 @@ async function pdfPages(bytes: Uint8Array) {
   const doc = await openScrapPdf(bytes, 30_000_000);
   return Array.from({ length: doc.getPageCount() }, (_, index) => pageText(doc, index));
 }
-/** Relatório de Avarias (FO.QA.A.049) → itens da baixa, com o custo da MM60 quando ela tem o código. */
+/** Relatório de Avarias (FO.QA.A.049) → itens da baixa. Vale o custo do relatório; o que ele não traz vem da MM60. */
 async function readDamagePdf(file: File, defaults: Partial<CcDefaults>, prices: Mm60 | null) {
   const { readDamageReport } = await import("@/lib/damage-report");
   const report = readDamageReport(await pdfPages(new Uint8Array(await file.arrayBuffer())), defaults);
@@ -2360,7 +2360,10 @@ async function readDamagePdf(file: File, defaults: Partial<CcDefaults>, prices: 
   } catch {
     // Sem a MM60 os itens entram do mesmo jeito; o custo fica para digitar.
   }
-  return { ...report, mm60, items: report.items.map((item) => ({ ...item, unitCost: mm60?.get(item.material)?.price ?? null })) };
+  const priced = report.items.map((item) => ({ ...item, unitCost: item.unitCost ?? mm60?.get(item.material)?.price ?? null }));
+  // Relatório sem valores: tudo vem da MM60 e não precisa listar.
+  const fromMm60 = report.items.some((item) => item.unitCost !== null) ? priced.filter((item, index) => item.unitCost !== null && report.items[index].unitCost === null).map((item) => item.material) : [];
+  return { ...report, mm60, fromMm60, items: priced };
 }
 /** Itens e textos de "Remarks" a partir dos Scrap Forms escolhidos; texto editado à mão é mantido. */
 function withScrapForms(data: CcFormData, add: ScrapForm[], all: ScrapForm[]): CcFormData {
@@ -2575,7 +2578,8 @@ function CcFormDialog({
           kind: "ok",
           text:
             `${found.items.length} itens lidos do Relatório de Avarias${report.number ? ` ${report.number}` : ""} · Qtd. ${qtyInput(total.quantity)} · ${brMoney(total.cost)}.` +
-            (!report.mm60 ? " Não consegui ler a MM60: clique em Buscar custos na MM60 ou digite o custo." : free.length ? ` Sem custo na MM60, digite: ${free.slice(0, 8).join(", ")}${free.length > 8 ? "…" : ""}.` : "") +
+            (report.fromMm60.length ? ` Sem valor no relatório, custo da MM60: ${report.fromMm60.slice(0, 8).join(", ")}${report.fromMm60.length > 8 ? "…" : ""}.` : "") +
+            (free.length && !report.mm60 ? " Não consegui ler a MM60: clique em Buscar custos na MM60 ou digite o custo." : free.length ? ` Sem custo na MM60, digite: ${free.slice(0, 8).join(", ")}${free.length > 8 ? "…" : ""}.` : "") +
             report.notes.map((note) => ` ${note}`).join("") +
             ` O relatório não informa depósito nem centro de custo: confira WH ${first.wh} e ${first.costCenter}.`,
         });

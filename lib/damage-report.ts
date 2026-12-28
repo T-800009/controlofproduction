@@ -1,17 +1,17 @@
 /**
  * Relatório de Avarias da Qualidade (FO.QA.A.049, rev.01 e rev.02) em PDF → itens
  * da baixa em centro de custo. Lê a tabela de Rastreabilidade pela posição do texto:
- * código, quantidade e observação. O relatório não traz depósito, centro de custo
- * nem valor: isso continua sendo do formulário (e da MM60).
+ * código, quantidade, observação e, quando a tabela tem, o valor. O relatório não traz
+ * depósito nem centro de custo: isso continua sendo do formulário.
  */
 import type { PageText, TextRun } from "./pdf-text.ts";
-import { CC_DEFAULTS, type CcDefaults, type CcItem } from "./cc-form.ts";
+import { CC_DEFAULTS, unitFromTotal, type CcDefaults, type CcItem } from "./cc-form.ts";
 import { legacyQuantity } from "./legacy-import.ts";
-import { materialCode, text } from "./scrap-form.ts";
+import { materialCode, parseBrNumber, text } from "./scrap-form.ts";
 
 export type DamageReport = {
   items: CcItem[];
-  /** RA-0017-2026, quando o modelo tem número. */
+  /** RA-0017-2026 (rev.02) ou 10/2026 (rev.01). */
   number: string;
   mainReason: string;
   reason: string;
@@ -41,46 +41,59 @@ const HEAD = {
   quantity: /^(qtd|qtde|quantidade)\b/,
   invoice: /^nota( fiscal)?$/,
   note: /^(observac|descricao do componente)/,
+  unit: /^(valor|custo|preco) unit/,
+  total: /^(valor|custo|preco) total/,
 };
 /** Próximo quadro do formulário: a tabela acabou. */
-const NEXT = /^(evidencia|foto \d|plano de acao|acoes de correcao|acao de contencao|acao corretiva|descricao do problema|tipo de acao|elaborado|responsavel|aprovac)/;
+const NEXT = /^(evidencia|foto \d|plano de acao|acoes de correcao|acao de contencao|acao corretiva|descricao do problema|tipo de acao|elaborado|responsavel|aprovac|assinatura|valor total|total geral|valores\b)/;
 const isCode = (value: string) => /^[A-Z0-9][A-Z0-9./-]{4,39}$/.test(value) && /\d{3}/.test(value) && !/^FO\.|^RA-|^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(value);
 /** "3", "356", "5 PC". Zero não é baixa. */
 const amountOf = (value: string) => {
   const amount = legacyQuantity(value.replace(/\s*(pcs?|pecas?|peças?|und?)\.?$/i, ""));
   return amount ? Math.abs(amount) : null;
 };
+/** "2.373,49", "0,1989", "R$ 93,33"; "---" = sem valor. */
+const moneyOf = (value: string) => {
+  const clean = value.replace(/R\$|\s/g, "");
+  if (!/^\d[\d.,]*$/.test(clean)) return null;
+  const amount = parseBrNumber(/^\d{1,3}(,\d{3})*\.\d+$/.test(clean) && clean.includes(",") ? clean.replace(/,/g, "") : clean);
+  return amount && amount > 0 ? amount : null;
+};
 
-type Row = { code: string; quantity: number | null; note: string };
-type Head = { [key in "code" | "quantity" | "note"]: Piece } & { item?: Piece; invoice?: Piece };
+type Row = { code: string; quantity: number | null; note: string; unit: number | null; total: number | null };
+type Head = { [key in "code" | "quantity" | "note"]: Piece } & { item?: Piece; invoice?: Piece; unit?: Piece; total?: Piece };
 /** Títulos da tabela nesta página. */
 function header(all: Piece[]): Head | null {
   for (const quantity of all.filter((piece) => HEAD.quantity.test(plain(piece.text)))) {
     const line = all.filter((piece) => Math.abs(piece.y - quantity.y) <= 8);
     const find = (key: keyof typeof HEAD) => line.find((piece) => HEAD[key].test(plain(piece.text)));
     const code = find("code"), note = find("note");
-    if (code && note && code.center < quantity.center && quantity.center < note.center) return { code, quantity, note, item: find("item"), invoice: find("invoice") };
+    if (code && note && code.center < quantity.center && quantity.center < note.center) return { code, quantity, note, item: find("item"), invoice: find("invoice"), unit: find("unit"), total: find("total") };
   }
   return null;
 }
 /** Linhas abaixo dos títulos; `top` infinito = continuação da tabela na página seguinte. */
 function rowsBelow(all: Piece[], head: Head, top: number): { rows: Row[]; ended: boolean } {
-  const { code, quantity, note, item, invoice } = head;
+  const { code, quantity, note, item, invoice, unit, total } = head;
   const below = all.filter((piece) => piece.y < top - 4);
-  const stop = Math.max(-Infinity, ...below.filter((piece) => NEXT.test(plain(piece.text))).map((piece) => piece.y));
   // Título quebrado em duas linhas não é descrição do primeiro item.
-  const titles = (piece: Piece) => piece.y > top - 16 && (Object.values(HEAD).some((test) => test.test(plain(piece.text))) || /^(do )?componente$|^fiscal$/.test(plain(piece.text)));
+  const titles = (piece: Piece) => piece.y > top - 16 && (Object.values(HEAD).some((test) => test.test(plain(piece.text))) || /^(do )?componente$|^fiscal$|^(unit|total)( r)?$/.test(plain(piece.text)));
+  const stop = Math.max(-Infinity, ...below.filter((piece) => !titles(piece) && NEXT.test(plain(piece.text))).map((piece) => piece.y));
   const body = below.filter((piece) => piece.y > stop + 1 && !titles(piece));
   // Item também é coluna: é um número ao lado da quantidade e não pode ser lido no lugar dela.
-  const columns = [code, ...(item ? [item] : []), quantity, ...(invoice ? [invoice] : []), note];
+  const columns = [code, ...(item ? [item] : []), quantity, ...(invoice ? [invoice] : []), note, ...(unit ? [unit] : []), ...(total ? [total] : [])];
+  // Colunas de valor depois da observação (relatório "com valores").
+  const values = [unit, total].filter((column): column is Piece => !!column && column.center > note.center);
+  const valuesAt = Math.min(Infinity, ...values.map((column) => column.x));
   const side = (piece: Piece) => {
+    if (values.length && (piece.x >= valuesAt - 12 || (piece.x > note.end && moneyOf(piece.text) !== null))) return values.reduce((best, column) => (Math.abs(column.center - piece.center) < Math.abs(best.center - piece.center) ? column : best));
     // Descrição curta alinhada à esquerda fica longe do título centralizado, mas já passou da coluna anterior.
     if (piece.center > (invoice || quantity).end && legacyQuantity(piece.text) === null) return note;
     return columns.reduce((best, column) => (Math.abs(column.center - piece.center) < Math.abs(best.center - piece.center) ? column : best));
   };
   const rows = body
     .filter((piece) => side(piece) === code && isCode(materialCode(piece.text)))
-    .map((piece) => ({ y: piece.y, code: materialCode(piece.text), quantity: null as number | null, parts: [] as Piece[] }));
+    .map((piece) => ({ y: piece.y, code: materialCode(piece.text), quantity: null as number | null, unit: null as number | null, total: null as number | null, parts: [] as Piece[] }));
   if (rows.length)
     for (const piece of [...body].sort((a, b) => Math.abs(a.center - quantity.center) - Math.abs(b.center - quantity.center))) {
       const column = side(piece);
@@ -88,9 +101,11 @@ function rowsBelow(all: Piece[], head: Head, top: number): { rows: Row[]; ended:
       const distance = Math.abs(row.y - piece.y);
       if (column === note && distance <= 30) row.parts.push(piece);
       else if (column === quantity && row.quantity === null && distance <= 14) row.quantity = amountOf(piece.text);
+      else if (column === unit && distance <= 14) row.unit ??= moneyOf(piece.text);
+      else if (column === total && distance <= 14) row.total ??= moneyOf(piece.text);
     }
   return {
-    rows: rows.map((row) => ({ code: row.code, quantity: row.quantity, note: row.parts.sort((a, b) => b.y - a.y || a.x - b.x).map((part) => part.text).join(" ") })),
+    rows: rows.map((row) => ({ code: row.code, quantity: row.quantity, unit: row.unit, total: row.total, note: row.parts.sort((a, b) => b.y - a.y || a.x - b.x).map((part) => part.text).join(" ") })),
     ended: stop > -Infinity,
   };
 }
@@ -116,6 +131,18 @@ export function isDamageReport(pages: PageText[]): boolean {
   return /relatorio de avarias|fo qa a 049|rastreabilidade/.test(words) && readRows(all) !== null;
 }
 
+/**
+ * Custo unitário da linha. O total dividido pela quantidade preserva os centavos do SAP
+ * (3 × 2.373,49 = 7.120,47, mas o relatório diz 7.120,48); se os dois não combinam, vale
+ * o unitário e a pessoa é avisada.
+ */
+function rowCost({ quantity, unit, total }: Row): { cost: number | null; differs: boolean } {
+  const divided = quantity && total !== null ? unitFromTotal(total, quantity) : null;
+  if (unit === null) return { cost: divided, differs: false };
+  if (divided === null || Math.round(unit * quantity! * 100) === Math.round(total! * 100)) return { cost: unit, differs: false };
+  return Math.abs(unit * quantity! - total!) <= 0.01 * quantity! + 0.01 ? { cost: divided, differs: false } : { cost: unit, differs: true };
+}
+
 /** Junta as linhas da tabela em todas as páginas. Erros vêm prontos para a tela. */
 export function readDamageReport(pages: PageText[], defaults: Partial<CcDefaults> = {}): DamageReport {
   const all = pages.map((page) => pieces(page.runs));
@@ -124,9 +151,9 @@ export function readDamageReport(pages: PageText[], defaults: Partial<CcDefaults
   if (!rows) throw Error("Não achei a tabela de Rastreabilidade neste PDF. Use o Relatório de Avarias (FO.QA.A.049) com as colunas Código, Quantidade e Observação.");
   if (!rows.length) throw Error("A tabela de Rastreabilidade deste relatório está vazia.");
   const base = { ...CC_DEFAULTS, ...Object.fromEntries(Object.entries(defaults).filter(([, value]) => value)) } as CcDefaults;
-  const items = rows.map((row): CcItem => ({ company: base.company, plant: base.plant, wh: base.wh, material: row.code.slice(0, 40), description: text(row.note, 120), quantity: row.quantity === null ? null : -row.quantity, unitCost: null, costCenter: base.costCenter, costCenterDescription: base.costCenterDescription }));
+  const items = rows.map((row): CcItem => ({ company: base.company, plant: base.plant, wh: base.wh, material: row.code.slice(0, 40), description: text(row.note, 120), quantity: row.quantity === null ? null : -row.quantity, unitCost: rowCost(row).cost, costCenter: base.costCenter, costCenterDescription: base.costCenterDescription }));
   const whole = all.flat(), words = plain(whole.map((piece) => piece.text).join(" "));
-  const number = whole.map((piece) => piece.text.match(/\bRA-\d{3,5}-\d{4}\b/)?.[0]).find(Boolean) || "";
+  const number = whole.map((piece) => piece.text.match(/\bRA-\d{3,5}-\d{4}\b/)?.[0]).find(Boolean) || whole.map((piece) => piece.text.match(/^N\S{0,2}\s*Rel(?:at[oó]rio)?\s*[.:]*\s*(\d{1,5}\s*[/-]\s*\d{2,4})\b/i)?.[1].replace(/\s/g, "")).find(Boolean) || "";
   const state = [/identificado e( \S+){0,8}? segregado/.test(words) ? "identified and segregated" : "", /aguardando( \S+){0,8}? descarte/.test(words) ? "awaiting disposal" : ""].filter(Boolean).join(", ");
   return {
     items,
@@ -134,6 +161,9 @@ export function readDamageReport(pages: PageText[], defaults: Partial<CcDefaults
     mainReason: `Damaged materials listed in the Quality damage report${number ? ` ${number}` : ""}${state ? `, ${state}` : ""}.`,
     reason: "Damaged material",
     action: `Write off the damaged quantities through cost center ${base.costCenter} - ${base.costCenterDescription}.`,
-    notes: rows.flatMap((row, index) => (row.quantity === null ? [`Item ${index + 1} (${row.code}): não li a quantidade.`] : [])),
+    notes: rows.flatMap((row, index) => [
+      ...(row.quantity === null ? [`Item ${index + 1} (${row.code}): não li a quantidade.`] : []),
+      ...(rowCost(row).differs ? [`Item ${index + 1} (${row.code}): o valor total do relatório não bate com quantidade × valor unitário; usei o unitário.`] : []),
+    ]),
   };
 }

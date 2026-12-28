@@ -3189,6 +3189,19 @@ test('BAIXA EM CC: o PDF do Relatório de Avarias preenche itens, custos da MM60
  await closeDialog(ui);
  ui.assertHealthy();
 });
+test('BAIXA EM CC: relatório com valores usa o custo dele e só completa com a MM60',async t=>{
+ const server=scrapServer();
+ const ui=await mount(t,{url:'https://portal.test/?modulo=baixas&doc=cc',respond:(url,init)=>damageMm60(url)||server.respond(url,init)});
+ await ui.settle(()=>ui.container.querySelector('input[aria-label="Planilha ou PDF para nova baixa"]'));
+ await attach(ui.container.querySelector('input[aria-label="Planilha ou PDF para nova baixa"]'),damagePdf('rev01-valores.pdf'),'10-2026.pdf');
+ await ui.settle(()=>/5 itens lidos do Relatório de Avarias 99\/2026/.test(document.querySelector('.cc-dialog .scrap-message.ok')?.textContent||''));
+ const message=document.querySelector('.cc-dialog .scrap-message.ok').textContent;
+ assert.match(message,/-R\$\s5\.899,89\./,'5.874,89 do relatório + 5 × 5,00 da MM60');
+ assert.match(message,/Sem valor no relatório, custo da MM60: 99000003-00\. Sem custo na MM60, digite: BR99000005\./);
+ window.confirm=()=>true;
+ await closeDialog(ui);
+ ui.assertHealthy();
+});
 test('ADICIONAR PDFs: Relatório de Avarias não vira formulário vazio; abre uma baixa em CC com os itens',async t=>{
  const server=scrapServer();
  const ui=await mount(t,{url:'https://portal.test/?modulo=baixas',respond:(url,init)=>damageMm60(url)||server.respond(url,init)});

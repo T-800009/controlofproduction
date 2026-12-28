@@ -10,6 +10,17 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-214 — Relatório de Avarias com valores
+
+- O PDF do Relatório de Avarias com as colunas **Valor unit.** e **Valor total** entra na baixa com o custo do próprio relatório, centavo a centavo. Antes, os valores se misturavam com a descrição.
+- Item sem valor no relatório ("---") recebe o custo da MM60, e o aviso diz quais foram.
+- A linha VALOR TOTAL e a observação embaixo dela não entram na lista.
+- Se o total de uma linha não bate com quantidade × unitário, vale o unitário e aparece um aviso.
+- O número da rev.01 ("Nº Rel. 10/2026") também vai para o Remarks.
+- O conector do Windows não mudou.
+
+---
+
 # MB51-213 — Baixa em CC pelo PDF do Relatório de Avarias
 
 - **SCRAP FORM → Baixa em CC → Baixa pelo Excel ou PDF** aceita o PDF do **Relatório de Avarias** (FO.QA.A.049, rev.01 e rev.02). A baixa abre com o código, a quantidade (negativa = saída) e a descrição de cada linha da tabela de Rastreabilidade. O mesmo vale para **Importar Excel ou PDF** dentro da baixa.
