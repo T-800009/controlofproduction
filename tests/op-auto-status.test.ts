@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {joinExcelMB51} from '../lib/excel-mb51.ts';
 import type {Dataset,Row} from '../lib/materials.ts';
-import {autoStatuses} from '../lib/op-auto-status.ts';
+import {autoStatuses,REOPENED,sapReadAt,unprovenOrders} from '../lib/op-auto-status.ts';
+import {manualCheckKey} from '../lib/warehouse.ts';
 import type {OpStatuses} from '../lib/op-status.ts';
 import {orderSituations} from '../lib/order-situation.ts';
 import {holdUnstarted,shortageReport,unstartedOps} from '../lib/shortages.ts';
@@ -21,12 +22,15 @@ const report=(data:Dataset)=>shortageReport(data,stock('7000',1),null,stock('200
 const status=(value:Record<string,'waiting'|'complete'|'not_started'>):OpStatuses=>Object.fromEntries(Object.entries(value).map(([op,state])=>[op,{status:state,updatedAt:''}]));
 const line=(...orders:[string,boolean?][])=>({dataset:'consumo:t',name:'',lot:'',last:null,orders:orders.map(([op,forecast=false])=>({op,vin:'',state:'line' as const,entry:'2026-12-22',exit:'',forecast}))});
 
-test('MB51 completa conclui, consumo de vários materiais começa, lançamento solto não mexe',()=>{
+test('cada OP: verde se está completa, amarela se falta material, e só fica branca sem nenhum consumo',()=>{
  const rows=report(dataset()).allRows,run=(statuses:OpStatuses={},onLine?:ReturnType<typeof line>)=>autoStatuses({rows,ops,statuses,line:onLine}).map(change=>[change.op,change.status,change.reason]);
- assert.deepEqual(run(),[[ops[0],'complete','MB51: os 8 materiais da BOM foram consumidos'],[ops[1],'waiting','MB51: 5 materiais já consumidos']],'2 materiais ou consumo estornado não começam a OP');
- assert.deepEqual(run(status({[ops[1]]:'waiting',[ops[0]]:'waiting'})),[[ops[0],'complete','MB51: os 8 materiais da BOM foram consumidos']]);
- assert.deepEqual(run(status({[ops[0]]:'complete',[ops[1]]:'complete'})),[],'concluída pela equipe com falta não volta');
- assert.deepEqual(run(status({[ops[0]]:'complete',[ops[1]]:'waiting'}),line([ops[4]],[ops[5],true])),[[ops[4],'waiting','Chassi entrou na linha em 22/12/2026']],'vínculo previsto não muda ninguém');
+ const loose=[ops[2],'waiting','MB51: 2 materiais já consumidos'];
+ assert.deepEqual(run(),[[ops[0],'complete','MB51: os 8 materiais da BOM foram consumidos'],[ops[1],'waiting','MB51: 5 materiais já consumidos'],loose],'consumo estornado não começa a OP');
+ assert.deepEqual(autoStatuses({rows,ops,statuses:{}}).map(change=>!!change.weak),[false,false,true],'2 materiais podem ser lançamento na ordem errada');
+ assert.deepEqual(run(status({[ops[1]]:'waiting',[ops[0]]:'waiting'})),[[ops[0],'complete','MB51: os 8 materiais da BOM foram consumidos'],loose]);
+ assert.deepEqual(run(status({[ops[0]]:'complete',[ops[1]]:'complete'})),[[ops[1],'waiting',REOPENED+', mas faltam 3 materiais na MB51'],loose],'verde com falta volta para amarela');
+ assert.deepEqual(run(status({[ops[0]]:'complete',[ops[4]]:'complete',[ops[2]]:'waiting'})).filter(([op])=>op===ops[4]),[[ops[4],'waiting',REOPENED+', mas faltam 8 materiais na MB51']],'verde lida no SAP sem consumo');
+ assert.deepEqual(run(status({[ops[0]]:'complete',[ops[1]]:'waiting'}),line([ops[4]],[ops[5],true])),[loose,[ops[4],'waiting','Chassi entrou na linha em 22/12/2026']],'vínculo previsto não muda ninguém');
 });
 test('OP que o robô leu sem consumo: não é diferença nem dado para conferir enquanto não começa',()=>{
  const data=dataset(),full=report(data);
@@ -48,4 +52,17 @@ test('sem a leitura do robô, OP sem movimento continua em Conferir dados',()=>{
  assert.deepEqual(unstartedOps(data),[]);assert.equal(full.reviewRows.filter(row=>row.op===ops[4]).length,8);
  assert.equal(holdUnstarted(full,data).reviewRows.length,full.reviewRows.length);
  assert.deepEqual(autoStatuses({rows:full.allRows,ops:[ops[4]],statuses:{}}),[]);
+});
+
+test('OK manual conta como atendido, e verde sem leitura da MB51 vai para o robô conferir',()=>{
+ const rows=report(dataset()).allRows,missing=rows.filter(row=>row.op===ops[1]&&row.pending!==0),checks=Object.fromEntries(missing.map(row=>[manualCheckKey(row),true]));
+ assert.equal(missing.length,3);
+ const change=autoStatuses({rows,ops:[ops[1]],statuses:status({[ops[1]]:'waiting'}),checks});
+ assert.deepEqual(change,[{op:ops[1],status:'complete',reason:'5 de 8 materiais consumidos na MB51 e 3 com OK manual'}]);
+ assert.deepEqual(autoStatuses({rows,ops:[ops[1]],statuses:status({[ops[1]]:'complete'}),checks}),[],'verde com o resto em OK manual não volta');
+ delete checks[manualCheckKey(missing[0])];assert.match(autoStatuses({rows,ops:[ops[1]],statuses:status({[ops[1]]:'complete'}),checks})[0].reason,/falta 1 material na MB51$/);
+ // OP que nunca foi lida: não dá para provar nem desmentir pela tela.
+ const unread=report(dataset([])).allRows,green=status({[ops[0]]:'complete',[ops[4]]:'complete'});
+ assert.deepEqual(unprovenOrders({rows:unread,ops,statuses:green}),[ops[4]]);assert.deepEqual(autoStatuses({rows:unread,ops:[ops[4]],statuses:green}),[]);
+ assert.equal(sapReadAt({mb51Sources:[{label:'Google Sheets',readAt:'x'},{label:'Conector SAP',readAt:'2026-12-28T17:00:00Z'}]}),'2026-12-28T17:00:00Z');assert.equal(sapReadAt({}),'');
 });

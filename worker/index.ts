@@ -4,6 +4,7 @@ import {automaticSource,automaticCoois,automaticAnaSource,automaticPostoSheet} f
 import {ensureSchema,ensureReadSchema,list,listPlans,updatePlanUnits,read,save,savePostoLayout,removeDataset,updateDatasetMeta,DatasetRemovalError,listManualChecks,manualChecksRevision,manualChecksStatus,updateManualChecks,clearManualChecks,opStatusRevision,sapReadTimes,listOpStatuses,updateOpStatus,updateOpStatuses,SAP_MB51_ID} from './storage';
 import {isOpStatus} from '../lib/op-status';
 import {applyOpAuto,withAuto} from './op-auto';
+import {askRecheck,reopenRule} from './stock-updater';
 import {anaNotesRoute} from './ana-notes';
 import {anaExplanationsRoute,type ExplanationAI} from './ana-explanations';
 import {pcpAssistantRoute} from './pcp-assistant';
@@ -321,7 +322,11 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     if(!req.headers.get('content-type')?.startsWith('application/json'))return json({error:'Formato inválido.'},415);
     try{
      const payload=await bodyLimited(req);
-     if(payload.id===id&&payload.auto!==undefined)return json({...await applyOpAuto(env.DB,id,payload.auto),canEdit:true});
+     if(payload.id===id&&payload.auto!==undefined){
+      const {recheck,...result}=await applyOpAuto(env.DB,id,payload.auto,{check:payload.check,readAt:payload.readAt,rule:()=>reopenRule(env.DB!,id)});
+      if(recheck.length)await askRecheck(env.DB,recheck);
+      return json({...result,recheck:recheck.length,canEdit:true});
+     }
      if(payload.id===id&&Array.isArray(payload.ops)&&isOpStatus(payload.status))return json({...await withAuto(env.DB,id,await updateOpStatuses(env.DB,id,payload.ops,payload.status)),canEdit:true});
      if(payload.id!==id||typeof payload.op!=='string'||!isOpStatus(payload.status))return json({error:'Status ou OP inválidos.'},400);
      return json({...await withAuto(env.DB,id,await updateOpStatus(env.DB,id,payload.op,payload.status)),canEdit:true});

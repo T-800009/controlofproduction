@@ -1,5 +1,6 @@
 // PT → EN · mensagens do servidor (erros e avisos que aparecem na tela).
 export const text: Record<string, string> = {
+  "As OPs já estão sendo conferidas.": "The orders are already being checked.",
   "Conecte o Windows antes de enviar.": "Connect Windows before sending.",
   "Escolha se a BOM está em produção.": "Choose whether the BOM is in production.",
   "Esta BOM não está mais cadastrada. Atualize a página.": "This BOM is no longer registered. Refresh the page.",

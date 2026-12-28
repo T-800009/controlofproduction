@@ -36,7 +36,7 @@ export default function BomEmail({status,busy,change,connected}:{status:UpdaterS
     },(e:Error)=>{if(alive)setError(e.message);});
     return ()=>{alive=false;};
   },[loaded,step]);
-  const missing=production.filter(item=>item.on&&!item.sent&&item.waiting+item.complete>0);
+  const pending=production.filter(item=>item.on&&!item.sent&&item.ops),missing=pending.filter(item=>item.waiting+item.complete>0);
   async function mark(item:EmailBomStatus,on:boolean){
     const paint=(value:boolean)=>setProduction(list=>list.map(entry=>entry.dataset===item.dataset?{...entry,on:value}:entry));
     setMarking(item.dataset);setError('');paint(on);
@@ -72,13 +72,13 @@ export default function BomEmail({status,busy,change,connected}:{status:UpdaterS
     </div>
     {production.length>0&&<fieldset className="email-boms">
       <legend>BOMs em produção</legend>
-      <p>Marcada recebe o e-mail do dia. Desmarcar tira só o e-mail: a MIGO e o BOM × OP continuam iguais.</p>
+      <p>Marcada recebe o e-mail do dia, e o portal pode tirar o verde de uma OP em que falta material. A MIGO não muda.</p>
       <ul>{production.map(item=><li key={item.dataset}>
         <label><input type="checkbox" checked={item.on} disabled={!!marking} onChange={e=>void mark(item,e.target.checked)}/><b>{item.name}</b></label>
         <span>{bomNote(item).map(part=><i key={part}>{part}</i>)}</span>
         <em className={item.sent?'is-sent':undefined}>{item.sent?'Enviado hoje':!item.on?'Fora do e-mail':!(item.waiting+item.complete)?'Sem OP para mostrar':saved?.enabled?'Falta enviar hoje':'Recebe o e-mail'}</em>
       </li>)}</ul>
-      {saved?.enabled&&missing.length>0&&<button type="button" disabled={busy||running||!!marking||!connected||!ready||saved.waiting} onClick={()=>void sendMissing()}>{missing.length===1?'Enviar agora o que falta':`Enviar agora os ${missing.length} que faltam`}</button>}
+      {saved?.enabled&&pending.length>0&&<button type="button" disabled={busy||running||!!marking||!connected||!ready||saved.waiting} onClick={()=>void sendMissing()}>{pending.length===1?'Enviar agora o que falta':`Enviar agora os ${pending.length} que faltam`}</button>}
     </fieldset>}
     <div className="sap-updater-buttons">
       {saved?.enabled

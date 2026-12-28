@@ -54,14 +54,14 @@ export function useOpStatuses(dataset:string|null){
   finally{if(gen===generation.current){writeInFlight.current=false;setSaving('');}}
  }
  /** A tela acabou de ler a MB51: aplica o que ela prova, sem esperar a próxima rodada do robô. */
- async function saveAuto(changes:AutoStatus[]){
-  if(!dataset||!canEdit||writeInFlight.current||!changes.length)return 0;
+ async function saveAuto(changes:AutoStatus[],proof:{check:string[];readAt:string}):Promise<AutoStatus[]>{
+  if(!dataset||!canEdit||writeInFlight.current||!changes.length&&!proof.check.length)return [];
   const gen=generation.current;writeInFlight.current=true;
   try{
-   const result=await saveAutoStatuses(dataset,changes);
-   if(gen!==generation.current)return 0;
-   setStates(result.statuses);revision.current=result.revision;return result.applied.length;
-  }catch{return 0;/* Sem pressa: a rodada do robô repete a conta. */}
+   const result=await saveAutoStatuses(dataset,changes,proof);
+   if(gen!==generation.current||!result.statuses||!Array.isArray(result.applied))return [];
+   setStates(result.statuses);revision.current=result.revision;return result.applied;
+  }catch{return [];/* Sem pressa: a rodada do robô repete a conta. */}
   finally{if(gen===generation.current)writeInFlight.current=false;}
  }
  return {states,canEdit,loading,saving,error,mb51At,stockAt,save,saveMany,saveAuto,retry:()=>setRetryEpoch(value=>value+1)};
@@ -88,7 +88,7 @@ export function AllOpsOkButton({ops,control,bomLabel}:{ops:string[];control:OpSt
  function run(){
   const message=done
    ?`Reabrir as ${list.length} OPs de ${bomLabel}?\n\nTodas voltam para "Não iniciada" e reaparecem nos pedidos do Warehouse. As marcações OK feitas item a item continuam salvas.`
-   :`Tudo OK: marcar as ${list.length} OPs de ${bomLabel} como Concluídas?\n\nTodas ficam verdes e todos os itens aparecem como OK. Elas saem dos pedidos do Warehouse e do 7000 × PROJETOS.\nNada é lançado no SAP: as diferenças continuam registradas para auditoria.\nPara desfazer, use "Reabrir todas as OPs".`;
+   :`Tudo OK: marcar as ${list.length} OPs de ${bomLabel} como Concluídas?\n\nTodas ficam verdes e todos os itens aparecem como OK. Elas saem dos pedidos do Warehouse e do 7000 × PROJETOS.\nNada é lançado no SAP: as diferenças continuam registradas para auditoria.\nCom a BOM em produção, a OP em que faltar material na MB51 volta para amarela depois que o robô ler de novo no SAP.\nPara desfazer, use "Reabrir todas as OPs".`;
   if(typeof window!=='undefined'&&!window.confirm(message))return;
   void control.saveMany(list,done?'not_started':'complete');
  }

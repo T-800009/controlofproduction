@@ -11,7 +11,8 @@ import {consolidateBomRows} from '../lib/report';
 import {opItemMaterialKey,rowAppliesToOp} from '../lib/op-items';
 import {manualCheckKey} from '../lib/warehouse';
 import {listMigoOpen,saveMigoOpen} from './migo-open';
-import {withAuto} from './op-auto';
+import {withAuto,type ReopenRule} from './op-auto';
+import {REOPENED} from '../lib/op-auto-status.ts';
 import {bomRoster,dropParcel,inProduction,readParcel,showsEmail,storeParcel,type EmailParcel} from './email-parcels';
 import {externalRecipients,MAX_RECIPIENTS,parseRecipients} from '../lib/email-recipients.ts';
 import {stockModule} from '../lib/stock-modules.ts';
@@ -605,7 +606,26 @@ async function emailLists(db:PortalDatabase){
     production:roster.map((bom):EmailBomStatus=>({dataset:bom.dataset,name:bom.name,on:inProduction(bom,email?.production),ops:bom.ops.length,waiting:bom.waiting,complete:bom.complete,sent:email?.days?.[bom.dataset]===day})),
   };
 }
-/** Marca ou desmarca uma BOM como em produção. Só o e-mail olha para isso. */
+/** O que a situação automática precisa saber antes de tirar o verde de uma OP. */
+export async function reopenRule(db:PortalDatabase,dataset:string):Promise<ReopenRule>{
+  const {state}=await current(db),bom=(await bomRoster(db,new Set(await postedLately(db,state.email)))).find(entry=>entry.dataset===dataset);
+  return {production:!!bom&&inProduction(bom,state.email?.production),read:state.mb51Read};
+}
+/** OPs verdes que a próxima MB51 do robô relê, para a cor sair de uma leitura nova. */
+export async function askRecheck(db:PortalDatabase,ops:string[]){
+  const known=new Set((await current(db)).state.recheck||[]);
+  if(known.size>=MAX_RECHECK||ops.every(op=>known.has(op)))return;
+  await mutate(db,state=>{state.recheck=[...new Set([...(state.recheck||[]),...ops])].slice(0,MAX_RECHECK);});
+}
+/** "Conferir todas as OPs agora": a mesma conta do fim da rodada, com os dados que o site já tem. */
+async function statusNow(db:PortalDatabase){
+  return mutate(db,state=>{
+    if(roundRequest(state))throw new UpdateError('As OPs já estão sendo conferidas.',409);
+    state.round={id:crypto.randomUUID(),at:nowText(),mail:false,only:true,done:[]};
+    return publicState(state);
+  });
+}
+/** Marca ou desmarca uma BOM como em produção: vale para o e-mail e para o robô poder tirar o verde de uma OP. */
 async function setProduction(db:PortalDatabase,data:Record<string,unknown>){
   if(typeof data.on!=='boolean')throw new UpdateError('Escolha se a BOM está em produção.');
   const on=data.on,known=(await bomRoster(db)).map(bom=>bom.dataset),dataset=known.find(id=>id===data.dataset);
@@ -621,7 +641,8 @@ async function setProduction(db:PortalDatabase,data:Record<string,unknown>){
 /** "Enviar os que faltam hoje": pede ao portal só os e-mails, com os dados que o site já tem. */
 async function emailNow(db:PortalDatabase){
   const {production}=await emailLists(db);
-  if(!production.some(bom=>bom.on&&!bom.sent&&bom.waiting+bom.complete>0))throw new UpdateError('Não falta nenhum e-mail hoje para as BOMs em produção.',409);
+  // A rodada confere as OPs antes de montar: BOM sem OP marcada também entra.
+  if(!production.some(bom=>bom.on&&!bom.sent&&bom.ops))throw new UpdateError('Não falta nenhum e-mail hoje para as BOMs em produção.',409);
   return mutate(db,state=>{
     if(!state.email?.enabled||!state.email.to.length)throw new UpdateError('Ligue o e-mail automático antes de enviar.',409);
     if(!state.agent?.email)throw new UpdateError('Baixe o conector Windows atual para enviar e-mail pelo Outlook.',409);
@@ -646,7 +667,7 @@ async function claimRound(db:PortalDatabase,data:Record<string,unknown>){
   });
   const posted=await postedLately(db,taken.email),{day}=brazilClock();
   // Em produção entra sempre no e-mail. As outras só têm a situação das OPs relida.
-  const boms=(await bomRoster(db,new Set(posted))).map(bom=>({...bom,on:taken.mail&&inProduction(bom,taken.email?.production)})).filter(bom=>bom.ops.length&&(bom.live||bom.on));
+  const boms=(await bomRoster(db,new Set(posted))).map(bom=>({...bom,on:inProduction(bom,taken.email?.production)})).filter(bom=>bom.ops.length&&(bom.live||bom.on));
   const everyBom=taken.extra?((await list(db)) as any[]).filter(bom=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)&&bom.ops.length).map(bom=>({dataset:bom.id as string,name:cleanText(`${bom.name} ${bom.revision}`,80)})):[];
   return {extra:everyBom,mail:taken.mail,posted,to:taken.email?.to||[],cc:taken.email?.cc||[],
     // sent = não montar: já saiu hoje ou está fora de produção. Assim a aba na versão anterior também respeita a escolha.
@@ -896,6 +917,8 @@ export async function migoOrders(db:PortalDatabase,{line,skip={},scope,only}:{li
       if(!depot){if(status==='waiting'){seen.add(op);skipped++;}continue;}
       seen.add(op);open++;
       const order:MigoOrder={op,depot,bom:name,dataset:bom.id};
+      // Estava verde e a conferência achou falta: só vai para o SAP com a marca da equipe ou a pedido.
+      if(statuses[op]?.auto?.startsWith(REOPENED)&&op!==only){held.push({...order,reopened:true});continue;}
       // Amarela marcada pela equipe sempre entra. Pela linha entra a que tem chassi na linha.
       // A que o robô pintou sozinho não basta para lançar no SAP: precisa da linha, da escolha de quantidade ou de um pedido.
       if(status==='waiting'&&(!statuses[op].auto||op===only))orders.push(order);
@@ -1030,7 +1053,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       const report=url.searchParams.get('report');
       if(report==='MIGO'){
         const {line,migoScope:scope}=(await current(db)).state,plan=await migoOrders(db,{line:line?.enabled?await readLineOrders(db):null,skip:line?.skip,scope});
-        const shown=({op,depot,bom,line,forecast,extra}:MigoOrder)=>({op,depot,bom,line,forecast,extra});
+        const shown=({op,depot,bom,line,forecast,extra,reopened}:MigoOrder)=>({op,depot,bom,line,forecast,extra,reopened});
         return response({simulation:await latestMigoSimulation(db),held:plan.held.map(shown),orders:plan.orders.map(shown),open:plan.open,idle:plan.idle});
       }
       if(report==='LINE'){
@@ -1128,6 +1151,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       return response(await mutate(db,state=>{state.email={...state.email,enabled,to,cc,...(data.hour!==undefined?{hour:Number(data.hour)}:{})};return publicState(state);}));
     }
     if(data.action==='email-bom')return response(await setProduction(db,data));
+    if(data.action==='status-now')return response(await statusNow(db),202);
     if(data.action==='email-now')return response(await emailNow(db),202);
     if(data.action==='extra-start')return response(await startExtra(db,data),202);
     if(data.action==='extra-reverse')return response(await reverseExtra(db,data),202);

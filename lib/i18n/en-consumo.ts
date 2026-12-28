@@ -1,7 +1,17 @@
 // PT → EN · GRÁFICO, BOM × OP (pendências), WAREHOUSE, status das OPs, MB51 e SCRAP.
 export const text: Record<string, string> = {
+  "Marcada recebe o e-mail do dia, e o portal pode tirar o verde de uma OP em que falta material. A MIGO não muda.": "A checked BOM gets the daily email, and the portal may turn a green order back when material is missing. MIGO does not change.",
+  "1 OP ficou verde: nada em falta.": "1 order turned green: nothing missing.",
+  "1 OP ficou amarela: falta material.": "1 order turned yellow: material is missing.",
+  "1 OP estava Concluída e voltou para amarela: falta material. O robô não lança nela sozinho. Para liberar, marque a OP como Aguardando Warehouse no BOM × OP.": "1 order was Completed and went back to yellow: material is missing. The robot does not post to it on its own. To release it, mark the order as Waiting for Warehouse in BOM × OP.",
+  "Conferir todas as OPs agora": "Check all orders now",
+  "O portal confere cada OP com a MB51:": "The portal checks every order against MB51:",
+  "Roda no fim de cada rodada, ao abrir o BOM × OP e no botão abaixo. Uma OP verde só volta para amarela se a BOM estiver marcada em produção e depois que o robô ler essa OP de novo no SAP.": "It runs at the end of each round, when BOM × OP is opened and with the button below. A green order only goes back to yellow if its BOM is marked as in production and after the robot reads that order in SAP again.",
+  "verde": "green",
+  "amarela": "yellow",
+  "se todos os materiais da BOM estão consumidos ou com OK manual,": "if every BOM material is consumed or has a manual OK,",
+  "se falta algum. Só fica Não iniciada a OP sem nenhum consumo e sem chassi na linha.": "if any is missing. Only an order with no consumption and no chassis on the line stays Not started.",
   "BOMs em produção": "BOMs in production",
-  "Marcada recebe o e-mail do dia. Desmarcar tira só o e-mail: a MIGO e o BOM × OP continuam iguais.": "A checked BOM gets the daily email. Unchecking only removes the email: MIGO and BOM × OP stay the same.",
   ", um para cada BOM marcada como em produção: gráficos, itens OK e em falta de cada OP, materiais a enviar, SCRAP e a planilha em anexo. O": ", one for each BOM marked as in production: charts, OK and missing items for each order, materials to send, SCRAP and the attached spreadsheet.",
   "Sem OP cadastrada nesta BOM.": "No orders registered in this BOM.",
   "1 OP, ainda não iniciada.": "1 order, not started yet.",
@@ -636,6 +646,9 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "{} OPs estavam Concluídas e voltaram para amarelas: falta material. O robô não lança nelas sozinho. Para liberar, marque cada OP como Aguardando Warehouse no BOM × OP.": "{} orders were Completed and went back to yellow: material is missing. The robot does not post to them on its own. To release them, mark each order as Waiting for Warehouse in BOM × OP.",
+  "{} OPs ficaram amarelas: falta material.": "{} orders turned yellow: material is missing.",
+  "{} OPs ficaram verdes: nada em falta.": "{} orders turned green: nothing missing.",
   "{} aguardando Warehouse": "{} waiting for Warehouse",
   "{} concluídas": "{} completed",
   "{} não iniciadas": "{} not started",
@@ -695,7 +708,7 @@ export const templates: Record<string, string> = {
   "Status manual da OP {}: {}": "Manual status of order {}: {}",
   "Definir status da OP {}": "Set the status of order {}",
   "Reabrir as {} OPs de {}? Todas voltam para \"Não iniciada\" e reaparecem nos pedidos do Warehouse. As marcações OK feitas item a item continuam salvas.": "Reopen the {} orders of {}? They all go back to \"Not started\" and reappear in the Warehouse requests. OK marks made item by item stay saved.",
-  "Tudo OK: marcar as {} OPs de {} como Concluídas? Todas ficam verdes e todos os itens aparecem como OK. Elas saem dos pedidos do Warehouse e do 7000 × PROJETOS. Nada é lançado no SAP: as diferenças continuam registradas para auditoria. Para desfazer, use \"Reabrir todas as OPs\".": "All OK: mark the {} orders of {} as Completed? They all turn green and every item shows as OK. They leave the Warehouse requests and 7000 × PROJECTS. Nothing is posted in SAP: the differences stay on record for audit. To undo, use \"Reopen all orders\".",
+  "Tudo OK: marcar as {} OPs de {} como Concluídas? Todas ficam verdes e todos os itens aparecem como OK. Elas saem dos pedidos do Warehouse e do 7000 × PROJETOS. Nada é lançado no SAP: as diferenças continuam registradas para auditoria. Com a BOM em produção, a OP em que faltar material na MB51 volta para amarela depois que o robô ler de novo no SAP. Para desfazer, use \"Reabrir todas as OPs\".": "All OK: mark the {} orders of {} as Completed? They all turn green and every item shows as OK. They leave the Warehouse requests and 7000 × PROJECTS. Nothing is posted in SAP: the differences stay on record for audit. If the BOM is in production, an order with material missing in MB51 goes back to yellow after the robot reads it in SAP again. To undo, use \"Reopen all orders\".",
   "Reabrir todas as OPs ({})": "Reopen all orders ({})",
   "✓ Tudo OK ({} OPs)": "✓ All OK ({} orders)",
   "Classe {}": "Class {}",

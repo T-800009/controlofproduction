@@ -3,7 +3,7 @@ import type {PortalDatabase} from './database';
 import {listMigoOpen} from './migo-open';
 import {missingTable,schemaGate} from './schema-gate';
 import {listOpStatuses,read} from './storage';
-import type {AutoStatus} from '../lib/op-auto-status.ts';
+import {REOPENED,type AutoStatus} from '../lib/op-auto-status.ts';
 import type {OpStatus,OpStatuses} from '../lib/op-status.ts';
 
 type Mark={status:OpStatus;reason:string;at:string};
@@ -23,26 +23,48 @@ export async function withAuto<T extends Listed>(db:PortalDatabase,dataset:strin
     return [op,mark&&mark.status===entry.status&&mark.at===entry.updatedAt?{...entry,auto:mark.reason}:entry];
   }))};
 }
-const RANK:Record<OpStatus,number>={not_started:0,waiting:1,complete:2};
+/** A BOM está em produção? E quais OPs a última MB51 do robô leu, e quando. */
+export type ReopenRule={production:boolean;read?:{at:string;orders:string[]}};
+type Options={/** Verdes sem prova na tela: só pede a leitura. */check?:unknown;/** Hora da MB51 do robô usada na conta. */readAt?:unknown;rule?:()=>Promise<ReopenRule>};
 /**
- * Grava só o que anda para a frente. Uma situação que o robô já marcou e a equipe
- * desfez não volta sozinha. OP em que a MIGO ainda pede peça fora da BOM do site
- * não é concluída: a BOM está completa, mas a ordem do SAP não.
+ * Grava a situação que os dados provam. O que a equipe decidiu à mão contra o robô vale:
+ * amarela que ele tinha posto verde, e verde que ele tinha reaberto. Verde só volta para
+ * amarela em BOM em produção e com a OP lida no SAP depois da marcação; sem isso, ela
+ * entra em `recheck` para a próxima MB51. OP em que a MIGO ainda pede peça fora da BOM
+ * do site não é concluída: a BOM está completa, mas a ordem do SAP não.
  */
-export async function applyOpAuto(db:PortalDatabase,dataset:string,changes:unknown):Promise<Listed&{applied:AutoStatus[]}>{
-  if(!Array.isArray(changes)||!changes.length||changes.length>1000)throw Error('Situação automática inválida.');
+export async function applyOpAuto(db:PortalDatabase,dataset:string,changes:unknown,options:Options={}):Promise<Listed&{applied:AutoStatus[];recheck:string[]}>{
+  const check=(Array.isArray(options.check)?options.check:[]).slice(0,1000).map(String);
+  if(!Array.isArray(changes)||!changes.length&&!check.length||changes.length>1000)throw Error('Situação automática inválida.');
   const wanted=changes.map(entry=>{
-    const {op,status,reason}=(entry||{}) as Record<string,unknown>;
+    const {op,status,reason,weak}=(entry||{}) as Record<string,unknown>;
     if(typeof op!=='string'||!/^\d{8,18}$/.test(op)||status!=='waiting'&&status!=='complete'||typeof reason!=='string')throw Error('Situação automática inválida.');
-    return {op,status,reason:reason.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,160)} as AutoStatus;
+    return {op,status,reason:reason.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,160),...(weak===true?{weak}:{})} as AutoStatus;
   });
   const [bom,{statuses},marks,open]=await Promise.all([read(db,dataset),listOpStatuses(db,dataset),readMarks(db,dataset),listMigoOpen(db,dataset).catch(()=>({} as Awaited<ReturnType<typeof listMigoOpen>>))]);
-  const known=new Set((bom?.ops||[]).map(String)),seen=new Set<string>();
-  const applied=wanted.filter(({op,status})=>{
-    if(!known.has(op)||seen.has(op)||RANK[status]<=RANK[statuses[op]?.status||'not_started']||marks.get(op)?.status===status)return false;
-    if(status==='complete'&&open[op]?.items.some(item=>!item.inBom))return false;
-    seen.add(op);return true;
-  });
+  const known=new Set((bom?.ops||[]).map(String)),seen=new Set<string>(),applied:AutoStatus[]=[],recheck:string[]=[];
+  const statusOf=(op:string):OpStatus=>statuses[op]?.status||'not_started';
+  // Verde que o robô já reabriu e a equipe fechou de novo fica como a equipe deixou.
+  const closedAgain=(op:string)=>{const mark=marks.get(op);return mark?.status==='waiting'&&mark.reason.startsWith(REOPENED);};
+  const doubtful=(op:string)=>known.has(op)&&statusOf(op)==='complete'&&!closedAgain(op);
+  const rule=wanted.some(change=>change.status==='waiting'&&doubtful(change.op))||check.some(doubtful)?await options.rule?.():undefined;
+  const readNow=new Set(rule?.read?.orders||[]),sameRead=!!rule?.read&&typeof options.readAt==='string'&&Date.parse(options.readAt)>=Date.parse(rule.read.at);
+  for(const change of wanted){
+    const {op}=change,current=statusOf(op),mark=marks.get(op);
+    if(!known.has(op)||seen.has(op)||change.status===current)continue;
+    seen.add(op);
+    if(change.status==='complete'){
+      const outside=open[op]?.items.filter(item=>!item.inBom).length||0;
+      if(outside){if(current==='not_started')applied.push({op,status:'waiting',reason:`A MIGO ainda pede ${outside===1?'1 peça':`${outside} peças`} fora da BOM do site`});continue;}
+      if(current==='waiting'&&mark?.status==='complete')continue;
+    }else if(current==='complete'){
+      if(!rule?.production||closedAgain(op))continue;
+      if(!readNow.has(op)||Date.parse(rule.read!.at)<=Date.parse(statuses[op].updatedAt)){recheck.push(op);continue;}
+      if(!sameRead)continue;
+    }else if(change.weak&&mark)continue;
+    applied.push(change);
+  }
+  if(rule?.production)recheck.push(...check.filter(op=>doubtful(op)&&!seen.has(op)));
   if(applied.length){
     await schema.write(db);
     const now=new Date().toISOString(),statements=[];
@@ -54,5 +76,5 @@ export async function applyOpAuto(db:PortalDatabase,dataset:string,changes:unkno
     statements.push(db.prepare('INSERT INTO op_status_state(dataset,revision,updated_at) VALUES(?,1,?) ON CONFLICT(dataset) DO UPDATE SET revision=op_status_state.revision+1,updated_at=excluded.updated_at').bind(dataset,now));
     await db.batch(statements);
   }
-  return {...await withAuto(db,dataset,await listOpStatuses(db,dataset)),applied};
+  return {...await withAuto(db,dataset,await listOpStatuses(db,dataset)),applied,recheck:[...new Set(recheck)]};
 }

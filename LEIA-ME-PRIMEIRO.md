@@ -10,6 +10,25 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-224 — Amarela se falta, verde se não
+
+O portal confere cada OP do BOM × OP com a MB51 e pinta sozinho.
+
+| Situação da OP na MB51 | Cor |
+|---|---|
+| Todos os materiais da BOM consumidos, ou com OK manual | Verde (Concluída) |
+| Falta algum material e já houve consumo, ou o chassi está na linha | Amarela (Aguardando Warehouse) |
+| Nenhum consumo e sem chassi na linha | Não iniciada |
+
+- **Quando roda:** no fim de cada rodada do robô, ao abrir o BOM × OP com a senha de ADM (a cada leitura da MB51 ou OK manual) e no botão **Conferir todas as OPs agora**, em Atualizar saldos → Situação das OPs. Esse botão não abre o SAP.
+- **Verde que volta para amarela:** só em BOM marcada em produção, e só depois que o robô ler a OP no SAP de novo. O portal põe a OP na próxima MB51 e decide com essa leitura.
+- **O que a equipe decide vale:** se ela fechar de novo uma OP que o robô reabriu, ou tirar o verde que ele pôs, ele não insiste. OP reaberta para Não iniciada é conferida outra vez.
+- **MIGO:** OP que estava verde e voltou para amarela não é lançada no SAP sozinha, nem em 10, 20, 30 ou Todas. Precisa da marca da equipe no BOM × OP, ou de um pedido daquela OP.
+- **Antes:** a situação só andava para a frente, a OP precisava de 5 materiais consumidos para começar e a verde com falta continuava verde.
+- Regra em `lib/op-auto-status.ts` e gravação em `worker/op-auto.ts`. O conector Windows não mudou.
+
+---
+
 # MB51-223 — BOMs em produção no e-mail automático
 
 Em **Atualizar saldos → E-mail do BOM × OP** há a lista **BOMs em produção**: a marcada recebe o e-mail do dia, a desmarcada não.

@@ -32,6 +32,7 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
   },[lastJob,reload,status?.migoScope]);
   const auto=status?.migo?.enabled?(status.migo.post?'post':'sim'):'off',ready=!!status?.migoReady,proven=!!status?.migoProvenAt,hold=status?.migoHold;
   const running=!!status?.job&&['queued','running','saving'].includes(status.job.status);
+  const reopened=held.filter(order=>order.reopened).length,waitingLine=held.length-reopened;
   const blocked=busy||!connected||!ready,choices=[...orders,...held],op=choices.some(order=>order.op===picked)?picked:choices[0]?.op||'';
   const chosen=choices.find(order=>order.op===op);
   const scope=status?.migoScope||'yellow',current=SCOPES.find(item=>item.value===scope)!,unstarted=orders.filter(order=>order.extra).length;
@@ -85,7 +86,8 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
       <button type="button" disabled={blocked||running||!op} onClick={()=>void change({action:'start',depot:'MIGO',op})}>Simular esta OP</button>
       <button type="button" className="migo-post" disabled={blocked||running||!op||!!hold} onClick={postOne}>Registrar esta OP</button>
     </div>
-    {held.length>0&&<p>{held.length===1?'1 OP ficou':`${held.length} OPs ficaram`} em Aguardando Warehouse só pela marcação do robô e {held.length===1?'não é lançada':'não são lançadas'} no SAP sozinha{held.length===1?'':'s'}. Para entrar no automático, marque a OP à mão no BOM × OP ou escolha 10, 20, 30 ou Todas.</p>}
+    {reopened>0&&<p>{reopened===1?'1 OP estava Concluída e voltou para amarela: falta material. O robô não lança nela sozinho. Para liberar, marque a OP como Aguardando Warehouse no BOM × OP.':`${reopened} OPs estavam Concluídas e voltaram para amarelas: falta material. O robô não lança nelas sozinho. Para liberar, marque cada OP como Aguardando Warehouse no BOM × OP.`}</p>}
+    {waitingLine>0&&<p>{waitingLine===1?'1 OP ficou':`${waitingLine} OPs ficaram`} em Aguardando Warehouse só pela marcação do robô e {waitingLine===1?'não é lançada':'não são lançadas'} no SAP sozinha{waitingLine===1?'':'s'}. Para entrar no automático, marque a OP à mão no BOM × OP ou escolha 10, 20, 30 ou Todas.</p>}
     <p>Registrar faz uma OP atrás da outra. Se o SAP não confirmar uma, o robô para nela.{!proven&&' “Registrar a cada 1 hora” é liberado depois do primeiro documento confirmado.'}</p>
     <p role="status">{!connected?'Aguardando conexão do Windows.':!ready?'Baixe o conector Windows atual para usar a MIGO.':auto==='off'?'Automático desligado.':`${auto==='post'?'Registrando':'Simulando'} a cada 1 hora · próxima a partir de ${when(status!.migo!.nextAt)}.`}
       {status?.migo?.lastQueuedAt&&` Última rodada automática em ${when(status.migo.lastQueuedAt)}.`}</p>

@@ -3,6 +3,7 @@ import {Activity,ArrowUpRight,Boxes,CheckCircle2,Copy,Download,FileSpreadsheet,L
 import {requestJson} from '@/lib/api';
 import MigoSimulation from './migo-simulation';
 import BomEmail from './bom-email';
+import {ROUND_EVENT} from './auto-round';
 import Co11nPanel from './co11n-panel';
 import {clearAutomaticCache} from '@/lib/automatic-worker-client';
 import {activeStockJob,STOCK_SCHEDULE_HOURS,UPDATER_DEPOTS,type Mb51Orders,type SapReport,type StockJob,type StockScheduleHours,type UpdaterStatus} from '@/lib/stock-updater';
@@ -16,11 +17,14 @@ const DEPOT_NAMES={7000:'Produção BC12',7001:'Produção BC10 / BC22',2000:'Wa
 const formatNumber=(value:number)=>value.toLocaleString('pt-BR');
 const formatDate=(value:string)=>new Date(value).toLocaleString('pt-BR');
 /** O que o fim da rodada mudou na situação das OPs. */
-function OrderStatusRound({status}:{status:UpdaterStatus|null}){
+function OrderStatusRound({status,busy,change}:{status:UpdaterStatus|null;busy:boolean;change:(data:unknown)=>Promise<void>}){
   const last=status?.statusRound;
+  async function check(){await change({action:'status-now'});window.dispatchEvent(new Event(ROUND_EVENT));}
   return <section className="sap-updater-panel" aria-label="Situação das OPs">
     <h2>Situação das OPs</h2>
-    <p>No fim de cada rodada, o portal muda a situação no BOM × OP pelos dados: <b>Não iniciada → Aguardando Warehouse</b> quando o chassi entra na linha ou a MB51 já tem consumo, e <b>→ Concluída</b> quando a MB51 mostra todos os materiais da BOM consumidos. Se você mudar uma OP à mão, ele respeita.</p>
+    <p>O portal confere cada OP com a MB51: <b>verde</b> se todos os materiais da BOM estão consumidos ou com OK manual, <b>amarela</b> se falta algum. Só fica Não iniciada a OP sem nenhum consumo e sem chassi na linha.</p>
+    <p>Roda no fim de cada rodada, ao abrir o BOM × OP e no botão abaixo. Uma OP verde só volta para amarela se a BOM estiver marcada em produção e depois que o robô ler essa OP de novo no SAP.</p>
+    <div className="sap-updater-buttons"><button type="button" disabled={busy} onClick={()=>void check()}>Conferir todas as OPs agora</button></div>
     <p role="status">{!last?'Nenhuma rodada ainda. Precisa de uma aba do portal aberta com a senha de ADM.':`Última rodada em ${formatDate(last.at)}: ${last.waiting+last.complete?`${last.waiting} em Aguardando Warehouse e ${last.complete} em Concluída.`:'nenhuma OP mudou.'}`}</p>
     {!!last?.failed.length&&<p className="notice danger" role="alert">BOM não lida nesta rodada: {last.failed.join('; ')}</p>}
   </section>;
@@ -174,7 +178,7 @@ export default function StockUpdater({depot,onNavigate}:Props){
     </section>
     <MigoSimulation status={status} busy={busy} change={change} connected={connected}/>
     <Co11nPanel status={status} busy={busy} change={change} connected={connected}/>
-    <OrderStatusRound status={status}/>
+    <OrderStatusRound status={status} busy={busy} change={change}/>
     <BomEmail status={status} busy={busy} change={change} connected={connected}/>
     {status?.job&&<section className={'sap-updater-panel sap-updater-progress '+status.job.status} role="status">
       {active?<RefreshCw size={20} className="spin"/>:status.job.status==='complete'?<CheckCircle2 size={20}/>:<Activity size={20}/>}

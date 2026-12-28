@@ -5,7 +5,7 @@ import type {Dataset,Row} from '@/lib/materials';
 import {productionDepot,rowProductionDepot} from '@/lib/production-depots';
 import {stockModule} from '@/lib/stock-modules';
 import {holdUnstarted,markOkRows,shortageReport} from '@/lib/shortages';
-import {autoStatuses} from '@/lib/op-auto-status';
+import {autoStatuses,sapReadAt,unprovenOrders} from '@/lib/op-auto-status';
 import {applyPartFlags,flagsMap,type PartFlag} from '@/lib/part-flags';
 import {toast} from 'sonner';
 import {scrapLabel} from '@/lib/scrap';
@@ -287,15 +287,19 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   return {automatic,confirmed,manualConfirmed,pending,review,orphan,discrepancies};
  },[baseReport,manualChecks,opStatus.states]);
  const auditReady=sourceReady&&!syncing;
- // Uma vez por leitura da MB51: a situação das OPs acompanha o que ela mostra.
+ // A cada leitura da MB51 ou OK manual: a OP fica verde se está completa e amarela se falta algo.
  const autoTried=useRef('');
  useEffect(()=>{
-  const key=data.id+'|'+data.updatedAt;
-  if(!isAdmin||!auditReady||busy||opStatus.loading||opStatus.saving||!opStatus.canEdit||!data.mb51Sources?.length||autoTried.current===key)return;
+  const key=[data.id,data.updatedAt,Object.values(manualChecks).filter(Boolean).length].join('|');
+  if(!isAdmin||!checksReady||checksSaving||!auditReady||busy||opStatus.loading||opStatus.saving||!opStatus.canEdit||!data.mb51Sources?.length||autoTried.current===key)return;
   autoTried.current=key;
-  const changes=autoStatuses({rows:mb51Report.allRows,ops:data.ops||[],statuses:opStatus.states});
-  if(changes.length)void opStatus.saveAuto(changes).then(changed=>{if(changed)toast.success(changed===1?'1 OP mudou de situação pela MB51.':`${changed} OPs mudaram de situação pela MB51.`);});
- },[data,mb51Report,isAdmin,auditReady,busy,opStatus]);
+  const input={rows:mb51Report.allRows,ops:data.ops||[],statuses:opStatus.states,checks:manualChecks};
+  void opStatus.saveAuto(autoStatuses(input),{check:unprovenOrders(input),readAt:sapReadAt(data)}).then(applied=>{
+   const green=applied.filter(change=>change.status==='complete').length,yellow=applied.length-green;
+   if(yellow)toast.info(yellow===1?'1 OP ficou amarela: falta material.':`${yellow} OPs ficaram amarelas: falta material.`);
+   if(green)toast.success(green===1?'1 OP ficou verde: nada em falta.':`${green} OPs ficaram verdes: nada em falta.`);
+  });
+ },[data,mb51Report,manualChecks,checksReady,checksSaving,isAdmin,auditReady,busy,opStatus]);
 
  const showMaterialsIndex=sourceReady&&view!=='chart'&&view!=='warehouse';
  const materialRows=useMemo(()=>showMaterialsIndex?mb51MaterialRows(data,report.allRows,report.removedParts.map(part=>part.material)):[],[showMaterialsIndex,data,report]);

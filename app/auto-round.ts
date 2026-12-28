@@ -1,15 +1,15 @@
 import {useEffect} from 'react';
 import {toast} from 'sonner';
 import {requestJson} from '@/lib/api';
-import {autoStatuses,type AutoStatus} from '@/lib/op-auto-status';
+import {autoStatuses,sapReadAt,unprovenOrders,type AutoStatus} from '@/lib/op-auto-status';
 import type {OpStatuses} from '@/lib/op-status';
 
 const ENDPOINT='/api/stock-updater',POLL_MS=30_000;
 type Taken={mail:boolean;posted:string[];to:string[];cc:string[];boms:{dataset:string;name:string;sent:boolean}[];/** Estorno automático ligado: BOMs para procurar consumo extra. */extra?:{dataset:string;name:string}[]};
 
 /** Grava a situação que os dados provam; o servidor recusa o que a equipe desfez. */
-export async function saveAutoStatuses(dataset:string,auto:AutoStatus[]){
-  return requestJson('/api/op-status?id='+encodeURIComponent(dataset),{id:dataset,auto}) as Promise<{statuses:OpStatuses;revision:number;applied:AutoStatus[]}>;
+export async function saveAutoStatuses(dataset:string,auto:AutoStatus[],proof:{check?:string[];readAt?:string}={}){
+  return requestJson('/api/op-status?id='+encodeURIComponent(dataset),{id:dataset,auto,...proof}) as Promise<{statuses:OpStatuses;revision:number;applied:AutoStatus[]}>;
 }
 /**
  * Fim da rodada do robô (MIGO, MB51 e depósitos): atualiza a situação das OPs de cada BOM
@@ -28,9 +28,11 @@ export async function finishRound(id:string,tab:string){
       if(Date.now()-touched>90_000){await claim();touched=Date.now();}
       const sources=await send.loadGraficoSources(bom.dataset);
       const line=sources.control&&sources.coois?lineBoms([sources.data],sources.control.rows,sources.coois)[0]:null;
-      const changes=autoStatuses({rows:sources.rows,ops:sources.ops,statuses:sources.statuses,line});
-      if(changes.length){
-        const {statuses,applied}=await saveAutoStatuses(bom.dataset,changes);
+      // Sem saber o que tem OK manual, uma OP pareceria incompleta: nesta rodada a cor dela não muda.
+      const checks=await requestJson('/api/checks?id='+encodeURIComponent(bom.dataset)).then((body:{checks?:Record<string,boolean>})=>body.checks||{},()=>null);
+      const input=checks&&{rows:sources.rows,ops:sources.ops,statuses:sources.statuses,checks},changes=input?autoStatuses({...input,line}):[],check=input?unprovenOrders(input):[];
+      if(changes.length||check.length){
+        const {statuses,applied}=await saveAutoStatuses(bom.dataset,changes,{check,readAt:sapReadAt(sources.data)});
         sources.statuses=statuses;
         for(const change of applied)if(change.status==='complete')complete++;else waiting++;
       }

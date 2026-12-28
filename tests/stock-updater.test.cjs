@@ -559,7 +559,7 @@ test('seguir a linha: a MIGO pega as OPs até o último chassi, pinta amarelo ou
  assert.equal((await (await line.post({action:'cancel'})).json()).line.enabled,false);
 });
 
-test('situação automática: só anda para a frente, respeita o que a equipe desfez e não lança nada na MIGO sozinha',async t=>{
+test('situação automática: segue os dados, respeita o que a equipe decidiu e não lança nada na MIGO sozinha',async t=>{
  const f=await fixture(t),line=await lineFixture(f),id='consumo:bc12-line',{applyOpAuto,withAuto}=require(temp+'/worker/op-auto.cjs'),{saveMigoOpen}=require(temp+'/worker/migo-open.cjs');
  const [first,second,third]=lineOps,go=(op,status,reason='MB51: 9 materiais já consumidos')=>({op,status,reason}),apply=async(...changes)=>(await applyOpAuto(f.db,id,changes)).applied.map(change=>change.op);
  const listed=async()=>(await withAuto(f.db,id,await storage.listOpStatuses(f.db,id))).statuses,queue=async()=>{const {orders,held}=await line.get('MIGO');return [orders.map(order=>order.op),held.map(order=>order.op)];};
@@ -571,12 +571,15 @@ test('situação automática: só anda para a frente, respeita o que a equipe de
  await storage.updateOpStatus(f.db,id,second,'waiting');assert.equal((await listed())[second].auto,undefined);assert.deepEqual(await queue(),[[second],[first]]);
  // Com "seguir a linha" ligado, vale o chassi na linha.
  await line.get('LINE&fresh=1');await line.post({action:'line',enabled:true});assert.deepEqual(await queue(),[[first,second,third],[]]);await line.post({action:'line',enabled:false});
- // A equipe desfez: não volta sozinha para a mesma situação, mas pode concluir quando a MB51 provar.
- await storage.updateOpStatus(f.db,id,first,'not_started');assert.deepEqual(await apply(go(first,'waiting')),[]);
- assert.deepEqual(await apply(go(first,'complete','MB51: os 2 materiais da BOM foram consumidos')),[first]);assert.deepEqual(await apply(go(first,'waiting')),[],'nunca volta');
+ // Reabriu para Não iniciada: os dados pintam de novo. Só o lançamento solto, que a equipe já desfez, não volta.
+ await storage.updateOpStatus(f.db,id,first,'not_started');assert.deepEqual(await apply({...go(first,'waiting'),weak:true}),[]);assert.deepEqual(await apply(go(first,'waiting')),[first]);
+ const done=go(first,'complete','MB51: os 2 materiais da BOM foram consumidos');
+ assert.deepEqual(await apply(done),[first]);assert.deepEqual(await apply(go(first,'waiting')),[],'sem uma leitura nova do SAP, o verde fica');
+ await storage.updateOpStatus(f.db,id,first,'waiting');assert.deepEqual(await apply(done),[],'verde que a equipe desfez não volta');
  // A MIGO ainda pede uma peça que não está na BOM do site: não conclui.
  await saveMigoOpen(f.db,id,{[second]:{items:[{material:'10000099-00',description:'',unit:'PCS',depot:'7000',missing:1,reason:'Sem saldo',inBom:false}]}},'2026-12-23T10:00:00Z');
  assert.deepEqual(await apply(go(second,'complete')),[]);
+ await storage.updateOpStatus(f.db,id,second,'not_started');assert.deepEqual((await applyOpAuto(f.db,id,[go(second,'complete')])).applied,[{op:second,status:'waiting',reason:'A MIGO ainda pede 1 peça fora da BOM do site'}],'falta peça: amarela');
  await saveMigoOpen(f.db,id,{[second]:{items:[{material:'10000001-00',description:'',unit:'PCS',depot:'7000',missing:1,reason:'Sem saldo',inBom:true}]}},'2026-12-23T10:00:00Z');
  assert.deepEqual(await apply(go(second,'complete')),[second],'item da BOM quem decide é a MB51, mais nova');
  for(const bad of [[],[{op:'1',status:'waiting',reason:''}],[go(third,'not_started')],'x'])await assert.rejects(applyOpAuto(f.db,id,bad),/inválida/);
@@ -780,6 +783,44 @@ test('e-mail do BOM × OP: uma vez por dia, no fim da rodada, com as pessoas do 
  f.at('2026-12-24T10:30:00-03:00');await f.round();({request}=await f.request());assert.deepEqual((await (await f.claim(request.id)).json()).boms.map(bom=>bom.sent),[false,false]);
  assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,202);await f.done(request.id,{recheck:['19000009031','19000000000']});assert.equal((await f.sendAll()).length,1);
  await f.api({action:'start-all'});assert.deepEqual([...(await f.poll()).orders].sort(),['19000009011','19000009021','19000009031'],'a concluída com item em aberto volta para a MB51; OP desconhecida não entra');
+});
+
+test('verde com falta: o robô relê a OP no SAP, volta para amarela só em BOM em produção, a MIGO espera a equipe e a equipe pode fechar de novo',async t=>{
+ const f=await emailFixture(t),id='consumo:a-bc12',op='19000009011',other='consumo:c-verde',{REOPENED}=await import('../lib/op-auto-status.ts');
+ const reason=REOPENED+', mas faltam 3 materiais na MB51',{withAuto,applyOpAuto}=require(temp+'/worker/op-auto.cjs'),{askRecheck,reopenRule}=require(temp+'/worker/stock-updater.cjs');
+ const post=async(dataset,order,readAt,check=[],auto=[{op:order,status:'waiting',reason}])=>{const result=await applyOpAuto(f.db,dataset,auto,{check,readAt,rule:()=>reopenRule(f.db,dataset)});if(result.recheck.length)await askRecheck(f.db,result.recheck);return [result.applied.map(change=>change.status),result.recheck];};
+ const status=async(dataset,order)=>(await withAuto(f.db,dataset,await storage.listOpStatuses(f.db,dataset))).statuses[order],readAt=async()=>(await f.db.prepare('SELECT payload FROM stock_updater_state').first().then(row=>JSON.parse(row.payload))).mb51Read?.at;
+ await f.api({action:'email-bom',dataset:id,on:true});await storage.updateOpStatus(f.db,id,op,'complete');
+ // A leitura que está na tela pode ser velha: primeiro pede a OP na próxima MB51.
+ assert.deepEqual(await post(id,op,''),[[],[op]]);assert.equal((await status(id,op)).status,'complete');
+ f.at('2026-12-23T09:05:00-03:00');await f.poll();await f.api({action:'start-all'});const job=await f.poll();assert.ok(job.orders.includes(op),'a concluída entra na MB51');
+ await f.native('complete',{id:job.id,rows:[mb51Head,['2026-12-22','4900000001',1,'BR02','7000',op,'10000001-00','Peça',-1,'PCS','261']]},f.token);
+ for(let next=await f.poll();next;next=await f.poll())await f.native('complete',{id:next.id,rows:matrix(next.depot)},f.token);
+ const at=await readAt();assert.deepEqual(await post(id,op,'2026-12-01T00:00:00Z'),[[],[]],'aba com a MB51 antiga não decide');
+ assert.deepEqual(await post(id,op,at),[['waiting'],[]]);assert.deepEqual([(await status(id,op)).status,(await status(id,op)).auto],['waiting',reason]);
+ // Nem "Todas" lança nela: espera a marca da equipe, ou o pedido daquela OP.
+ for(const scope of [undefined,'all',10]){const plan=await migoOrders(f.db,{scope});assert.ok(!plan.orders.some(order=>order.op===op),String(scope));assert.deepEqual(plan.held.filter(order=>order.reopened).map(order=>order.op),[op]);}
+ assert.deepEqual((await migoOrders(f.db,{only:op})).orders.map(order=>order.op),[op]);
+ f.at('2026-12-23T09:05:30-03:00');await storage.updateOpStatus(f.db,id,op,'waiting');assert.ok((await migoOrders(f.db)).orders.some(order=>order.op===op),'a equipe marcou: entra');
+ // O robô reabriu e a equipe fechou de novo: fica verde, sem pedir outra leitura.
+ await storage.updateOpStatus(f.db,id,op,'complete');f.at('2026-12-23T09:06:00-03:00');assert.deepEqual(await post(id,op,at,[op]),[[],[]]);
+ // BOM fora de produção: o robô não tira o verde nem pede para reler.
+ assert.deepEqual(await post(other,'19000009031',at),[[],[]]);assert.deepEqual(await post(other,'19000009031',at,['19000009031'],[]),[[],[]]);
+ await f.api({action:'email-bom',dataset:other,on:true});assert.deepEqual(await post(other,'19000009031',at,['19000009031'],[]),[[],['19000009031']],'verde sem prova vai para a leitura');
+ // Pela rota do ADM, com a mesma regra, e a OP pedida entra na próxima MB51.
+ const env={DB:f.db,PORTAL_PASSWORD:'senha-de-teste-longa',SESSION_SECRET:'x'.repeat(40),ASSETS:{fetch:async()=>new Response('')}};
+ const login=await handler.fetch(new Request(origin+'/auth/login',{method:'POST',redirect:'manual',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({password:env.PORTAL_PASSWORD})}),env),Cookie=login.headers.get('set-cookie').split(';')[0];
+ const call=body=>handler.fetch(f.req('/api/op-status?id='+encodeURIComponent(other),{id:other,...body},{Cookie}),env);
+ const answer=await call({auto:[],check:['19000009031'],readAt:at});assert.equal(answer.status,200,await answer.clone().text());assert.deepEqual([(await answer.json()).recheck,(await call({auto:[]})).status],[1,400]);
+ await f.poll();await f.api({action:'start-all'});assert.ok((await f.poll()).orders.includes('19000009031'));
+});
+
+test('conferir todas as OPs agora: roda sem o Windows, sem e-mail e sem consumo extra',async t=>{
+ const f=await emailFixture(t);await f.api({action:'extra-settings',enabled:true});await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''});
+ assert.equal((await f.api({action:'status-now'})).status,202);assert.equal((await f.api({action:'status-now'})).status,409);
+ const {request}=await f.request(),taken=await (await f.claim(request.id)).json();assert.deepEqual([taken.mail,taken.extra,taken.boms.map(bom=>bom.name)],[false,[],['BC10S01 9100','BC12S01 1447']]);
+ assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,409,'só confere');assert.equal((await f.done(request.id,{waiting:4})).status,200);
+ const now=await f.status();assert.deepEqual([now.statusRound.waiting,now.email.sentToday,now.email.last],[4,false,undefined]);
 });
 
 test('BOMs em produção: o ADM escolhe quem recebe o e-mail, a marcada sai mesmo só com OP concluída e dá para mandar as que faltam',async t=>{
