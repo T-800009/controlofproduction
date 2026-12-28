@@ -64,7 +64,8 @@ body, .shell, [data-slot=dialog-content] { font-family: var(--w-font); font-vari
 .shell .panel-head h2, .shell .panel > header h2 { font-size: 18px !important; }
 .shell .panel h3 { font-size: 17px !important; }
 .shell .eyebrow { font-size: 13px !important; font-weight: 500 !important; color: var(--w-text-3) !important; margin-bottom: 2px !important; }
-.shell footer { font-size: 13px; }
+.shell footer { font-size: 13px; justify-content: flex-start !important; align-items: baseline !important; }
+.shell footer .footer-author { font-size: 13.5px; color: var(--w-text-2); margin-right: auto; }
 
 /* ---------- Carimbo: BOM, cadastro e leitura, separados por linha ---------- */
 .shell .context-bar { display: flex !important; flex-wrap: wrap; align-items: stretch !important; gap: 0 !important; padding: 0 !important; margin-bottom: 14px !important; background: var(--w-surface) !important; }

@@ -10,6 +10,12 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-221 — Autoria no rodapé
+
+O rodapé do portal mostra "Desenvolvido por Wesley Ribeiro · Produção" em todas as abas (em inglês, "Developed by Wesley Ribeiro · Production").
+
+---
+
 # MB51-220 — Acabamento do portal
 
 Mudança só de aparência e de texto. Nenhuma consulta, cálculo, botão ou permissão mudou.

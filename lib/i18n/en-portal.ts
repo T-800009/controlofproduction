@@ -1,5 +1,6 @@
 // PT → EN · estrutura do portal, BOM × OP, depósitos, importação de BOM, acesso.
 export const text: Record<string, string> = {
+  "Desenvolvido por Wesley Ribeiro · Produção": "Developed by Wesley Ribeiro · Production",
   "Saldo × Projetos": "Stock × Projects",
   "Resumo para o Warehouse": "Warehouse summary",
   "Devolução do 7000 para o 2000": "Return from 7000 to 2000",
