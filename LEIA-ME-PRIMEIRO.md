@@ -10,6 +10,17 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-222 — Preto e azul
+
+O portal passou a usar preto e azul, no claro, no escuro e na tela de entrada.
+
+- Topo preto, aba aberta, marca, ícone da página e botões principais em azul. Página branca (ou preta, no escuro).
+- As cores ficam em `app/theme.css`. Os três blocos (claro, escuro e "segue o sistema") precisam mudar juntos. A tela de entrada tem as próprias cores em `worker/auth.ts`.
+- Classes A, B e C em preto, azul e azul claro, iguais no BOM × OP e no Inventário.
+- Verde, âmbar e vermelho só dizem situação e alerta.
+
+---
+
 # MB51-221 — Autoria no rodapé
 
 O rodapé do portal mostra "Desenvolvido por Wesley Ribeiro · Produção" em todas as abas (em inglês, "Developed by Wesley Ribeiro · Production").

@@ -1,7 +1,7 @@
 /* WBYD · Acabamento do portal. Carregado por último.
    Referência: ficha de processo e desenho técnico. Papel branco, linha fina, letra
    Barlow (desenhada a partir de placas de ônibus e trens) e um carimbo no topo com
-   BOM, revisão e hora da leitura. Cor só diz situação; vermelho só na marca e em alerta. */
+   BOM, revisão e hora da leitura. Preto e azul na marca; as outras cores só dizem situação. */
 @font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url("./fonts/barlow-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: Barlow; font-weight: 500; font-display: swap; src: url("./fonts/barlow-latin-500-normal.woff2") format("woff2"); }
 @font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url("./fonts/barlow-latin-600-normal.woff2") format("woff2"); }
@@ -16,23 +16,23 @@ body, .shell, [data-slot=dialog-content] { font-family: var(--w-font); font-vari
 
 /* ---------- Topo ---------- */
 :root .shell .topbar, :root[data-theme="dark"] .shell .topbar {
-  --w-text: #ffffff; --w-text-2: #c3ced5; --w-text-3: #9fafb9; --w-ink: 255 255 255; --w-brand-text: #ffffff; --w-danger-text: #ffb3ab; --w-danger-rgb: 240 105 92;
+  --w-text: #ffffff; --w-text-2: #d3d6dc; --w-text-3: #a4a9b3; --w-ink: 255 255 255; --w-brand-text: #ffffff; --w-danger-text: #ffb3ab; --w-danger-rgb: 240 105 92;
   --w-button: transparent; --w-button-hover: rgb(255 255 255 / .10); --w-button-edge: rgb(255 255 255 / .22); --w-pressed: rgb(255 255 255 / .16); --w-border: rgb(255 255 255 / .12);
   border-bottom: 0 !important; padding: 10px var(--ficha-gutter) 0 !important; row-gap: 8px !important; color: #ffffff;
 }
 .shell .topbar .brand { gap: 11px; }
 .shell .brand-icon.wbyd-mark { border-radius: 3px; width: 34px; height: 34px; }
 .shell .brand strong { font-size: 18px; font-weight: 700; letter-spacing: .2px; line-height: 1.05; }
-.shell .brand strong span { font-size: 12.5px !important; font-weight: 500; color: #9fafb9 !important; letter-spacing: 0 !important; margin-top: 2px; }
+.shell .brand strong span { font-size: 12.5px !important; font-weight: 500; color: #a4a9b3 !important; letter-spacing: 0 !important; margin-top: 2px; }
 .shell :is(.header-button, .header-right form button.header-button, .role-badge, .lang-toggle, .theme-toggle, .plant) { height: 30px !important; min-height: 30px; border-radius: 3px !important; font-size: 13px !important; font-weight: 500 !important; }
-.shell :is(.header-button, .header-right form button.header-button) { background: transparent !important; border: 1px solid transparent !important; color: #dbe3e7 !important; padding: 0 9px; }
+.shell :is(.header-button, .header-right form button.header-button) { background: transparent !important; border: 1px solid transparent !important; color: #e6e8ec !important; padding: 0 9px; }
 .shell :is(.header-button, .header-right form button.header-button):hover { background: rgb(255 255 255 / .10) !important; color: #ffffff !important; }
 .shell .production-search-trigger { border-color: rgb(255 255 255 / .22) !important; }
-.shell .header-login { background: #ffffff !important; color: #1f2d36 !important; font-weight: 600 !important; }
-.shell .plant { display: inline-flex !important; align-items: center; padding: 0 4px; letter-spacing: 0; color: #9fafb9 !important; }
+.shell .header-login { background: #ffffff !important; color: #0d0d0f !important; font-weight: 600 !important; }
+.shell .plant { display: inline-flex !important; align-items: center; padding: 0 4px; letter-spacing: 0; color: #a4a9b3 !important; }
 .shell .role-badge { background: transparent !important; border: 1px solid rgb(255 255 255 / .3) !important; color: #ffffff !important; padding: 0 8px; letter-spacing: 0; }
 .lang-toggle, .theme-toggle { background: transparent !important; border: 1px solid rgb(255 255 255 / .22) !important; padding: 2px !important; }
-.lang-toggle button, .theme-toggle button { height: 24px !important; border-radius: 2px !important; font-weight: 500 !important; font-size: 12.5px !important; color: #9fafb9 !important; }
+.lang-toggle button, .theme-toggle button { height: 24px !important; border-radius: 2px !important; font-weight: 500 !important; font-size: 12.5px !important; color: #a4a9b3 !important; }
 .lang-toggle button[aria-pressed=true], .theme-toggle button[aria-pressed=true] { background: rgb(255 255 255 / .16) !important; color: #ffffff !important; }
 
 .shell .topbar { position: relative; }
@@ -42,14 +42,14 @@ body, .shell, [data-slot=dialog-content] { font-family: var(--w-font); font-vari
 @media (min-width: 761px) {
   .shell .topbar .main-nav button { height: 40px !important; padding: 0 11px !important; border-radius: 0 !important; font-size: 14.5px !important; font-weight: 500 !important; }
 }
-.shell .topbar .main-nav button { color: #c3ced5 !important; background: transparent !important; }
-.shell .topbar .main-nav button:hover { color: #ffffff !important; background: rgb(255 255 255 / .06) !important; }
-.shell .topbar .main-nav button[data-state=active], .shell .topbar .main-nav button[data-state=active]:hover { color: #ffffff !important; font-weight: 600 !important; background: rgb(255 255 255 / .08) !important; box-shadow: inset 0 -3px 0 var(--w-byd) !important; border-radius: 0 !important; }
-.shell .nav-divider { align-self: center; display: inline-flex; align-items: center; height: 18px; margin: 0 6px 0 9px; padding-left: 10px; border-left: 1px solid rgb(255 255 255 / .22); font-size: 12.5px; color: #8fa1ac; white-space: nowrap; }
+.shell .topbar .main-nav button { color: #d3d6dc !important; background: transparent !important; }
+.shell .topbar .main-nav button:hover { color: #ffffff !important; background: rgb(255 255 255 / .10) !important; }
+.shell .topbar .main-nav button[data-state=active], .shell .topbar .main-nav button[data-state=active]:hover { color: #ffffff !important; font-weight: 600 !important; background: var(--w-byd) !important; box-shadow: none !important; border-radius: 0 !important; }
+.shell .nav-divider { align-self: center; display: inline-flex; align-items: center; height: 18px; margin: 0 6px 0 9px; padding-left: 10px; border-left: 1px solid rgb(255 255 255 / .22); font-size: 12.5px; color: #979da8; white-space: nowrap; }
 .shell .nav-divider:empty { padding-left: 0; margin-right: 0; }
 
 /* Assistente: mais um botão do topo, sem flutuar por cima das tabelas. */
-.shell .topbar .pcp-assistant-launcher, .shell .topbar .pcp-assistant-launcher:hover { position: static !important; min-height: 30px; height: 30px; padding: 0 9px; gap: 6px; border-radius: 3px !important; background: transparent !important; color: #dbe3e7 !important; box-shadow: none !important; font-size: 13px; font-weight: 500; }
+.shell .topbar .pcp-assistant-launcher, .shell .topbar .pcp-assistant-launcher:hover { position: static !important; min-height: 30px; height: 30px; padding: 0 9px; gap: 6px; border-radius: 3px !important; background: transparent !important; color: #e6e8ec !important; box-shadow: none !important; font-size: 13px; font-weight: 500; }
 .shell .topbar .pcp-assistant-launcher:hover { background: rgb(255 255 255 / .10) !important; }
 .shell .topbar .pcp-assistant-launcher svg { width: 15px; height: 15px; }
 
@@ -224,7 +224,7 @@ body, .shell, [data-slot=dialog-content] { font-family: var(--w-font); font-vari
 [data-slot=dialog-content] :is([data-slot=dialog-title], h2) { font-size: 19px !important; font-weight: 600 !important; letter-spacing: 0 !important; }
 [data-slot=dialog-content] :is(.scrap-section, .scrap-item) { border: 1px solid var(--w-border); background: transparent; border-radius: 3px; }
 .pcp-assistant-panel[data-slot="dialog-content"] { border-radius: 4px !important; }
-.pcp-assistant-head { background: #1f2d36 !important; } .pcp-assistant-head :is(h2, [data-slot=dialog-title]) { color: #ffffff !important; } .pcp-assistant-head :is(p, small, [data-slot=dialog-description]) { color: #c3ced5 !important; }
+.pcp-assistant-head { background: #0d0d0f !important; } .pcp-assistant-head :is(h2, [data-slot=dialog-title]) { color: #ffffff !important; } .pcp-assistant-head :is(p, small, [data-slot=dialog-description]) { color: #d3d6dc !important; }
 .production-command-input input:focus-visible { outline: 0 !important; box-shadow: none !important; }
 .production-command [role=option], .production-command [role=option] > span:first-child { border-radius: 3px !important; } .pcp-assistant-mark { border-radius: 3px; background: transparent; }
 
@@ -329,3 +329,10 @@ body, .shell, [data-slot=dialog-content] { font-family: var(--w-font); font-vari
   .shell .topbar .main-nav { margin-left: -8px !important; }
   .shell .nav-divider { margin-left: 6px; padding-left: 7px; margin-right: 3px; }
 }
+
+/* Curva ABC: preto, azul e azul claro, as mesmas cores das classes no BOM × OP. */
+.shell .abc-badge { width: 24px; height: 24px; }
+.shell .abc-badge.abc-a { background: var(--w-chart-a) !important; color: var(--w-surface) !important; }
+.shell .abc-badge.abc-b { background: var(--w-chart-b) !important; color: #ffffff !important; }
+.shell .abc-badge.abc-c { background: rgb(var(--w-chart-c-rgb) / .22) !important; color: var(--w-text) !important; }
+.shell .abc-card :is(b, .abc-a, .abc-b, .abc-c) { color: var(--w-text) !important; }
