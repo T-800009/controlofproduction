@@ -1,5 +1,19 @@
 // PT → EN · GRÁFICO, BOM × OP (pendências), WAREHOUSE, status das OPs, MB51 e SCRAP.
 export const text: Record<string, string> = {
+  "BOMs em produção": "BOMs in production",
+  "Marcada recebe o e-mail do dia. Desmarcar tira só o e-mail: a MIGO e o BOM × OP continuam iguais.": "A checked BOM gets the daily email. Unchecking only removes the email: MIGO and BOM × OP stay the same.",
+  ", um para cada BOM marcada como em produção: gráficos, itens OK e em falta de cada OP, materiais a enviar, SCRAP e a planilha em anexo. O": ", one for each BOM marked as in production: charts, OK and missing items for each order, materials to send, SCRAP and the attached spreadsheet.",
+  "Sem OP cadastrada nesta BOM.": "No orders registered in this BOM.",
+  "1 OP, ainda não iniciada.": "1 order, not started yet.",
+  "1 concluída": "1 completed",
+  "1 não iniciada": "1 not started",
+  "Fora do e-mail": "No email",
+  "Recebe o e-mail": "Gets the email",
+  "Falta enviar hoje": "Not sent yet today",
+  "Enviado hoje": "Sent today",
+  "Sem OP para mostrar": "No orders to show",
+  "Enviar agora o que falta": "Send the missing one now",
+  "Os e-mails de hoje já saíram. Os próximos são amanhã.": "Today's emails have been sent. The next ones are tomorrow.",
   "Clique em uma OP para ver os materiais. As marcações aparecem para toda a equipe.": "Click an order to see its materials. Marks are visible to the whole team.",
   "Filtros": "Filters",
   "Materiais das OPs abertas": "Materials of open orders",
@@ -37,7 +51,6 @@ export const text: Record<string, string> = {
   "OP não começou": "Order not started",
   "Situação das OPs": "Order status",
   "A partir das": "From",
-  "O e-mail de hoje já saiu. O próximo é amanhã.": "Today's email has been sent. The next one is tomorrow.",
   "Nenhuma rodada ainda. Precisa de uma aba do portal aberta com a senha de ADM.": "No round yet. It needs a portal tab open with the admin password.",
   "Previsão SAP da OP: ZPP009 · BOM QTY. Cadastro preservado:": "SAP order plan: ZPP009 · BOM QTY. Registered BOM preserved:",
   ". Leitura:": ". Read at:",
@@ -623,6 +636,12 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "{} aguardando Warehouse": "{} waiting for Warehouse",
+  "{} concluídas": "{} completed",
+  "{} não iniciadas": "{} not started",
+  "{} OPs, nenhuma iniciada ainda.": "{} orders, none started yet.",
+  "Enviar agora os {} que faltam": "Send the {} missing ones now",
+  "Hoje ainda falta: {}. Sai no fim da próxima rodada completa.": "Still missing today: {}. It goes out at the end of the next full round.",
   "· MB51 consultada em {}": "· MB51 read on {}",
   "O {} cobre primeiro. Do 2000 entra só o que falta.": "{} covers first. Only the shortage comes from 2000.",
   "{} vezes": "{} times",

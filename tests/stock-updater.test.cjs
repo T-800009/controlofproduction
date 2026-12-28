@@ -782,6 +782,30 @@ test('e-mail do BOM × OP: uma vez por dia, no fim da rodada, com as pessoas do 
  await f.api({action:'start-all'});assert.deepEqual([...(await f.poll()).orders].sort(),['19000009011','19000009021','19000009031'],'a concluída com item em aberto volta para a MB51; OP desconhecida não entra');
 });
 
+test('BOMs em produção: o ADM escolhe quem recebe o e-mail, a marcada sai mesmo só com OP concluída e dá para mandar as que faltam',async t=>{
+ const f=await emailFixture(t),lists=async()=>(await stockUpdaterRoute(f.req('/api/stock-updater?report=EMAIL&list=1'),f.db,admin)).json(),on=async()=>Object.fromEntries((await lists()).production.map(bom=>[bom.name,bom.on]));
+ assert.deepEqual(await on(),{'BC10S01 9100':true,'BC12S01 1447':true,'BC22S02 1363':false},'sem escolha: as que têm OP em aberto, menos o BC22');
+ await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''});
+ for(const bad of [{dataset:'consumo:nenhuma',on:true},{dataset:'consumo:a-bc12',on:'sim'}])assert.ok([400,404].includes((await f.api({action:'email-bom',...bad})).status));
+ // BC10 com a OP já concluída e marcada: antes ficava sem e-mail e sem aviso.
+ await storage.updateOpStatus(f.db,'consumo:b-bc10','19000009021','complete');assert.equal((await on())['BC10S01 9100'],false,'toda concluída e sem escolha fica fora');
+ assert.equal((await f.api({action:'email-bom',dataset:'consumo:b-bc10',on:true})).status,200);assert.equal((await f.api({action:'email-bom',dataset:'consumo:a-bc12',on:false})).status,200);
+ assert.deepEqual(await on(),{'BC10S01 9100':true,'BC12S01 1447':false,'BC22S02 1363':false});
+ await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:'',hour:8});assert.equal((await on())['BC10S01 9100'],true,'salvar os destinatários não apaga a escolha');
+ await f.round();let {request}=await f.request(),taken=await (await f.claim(request.id)).json();
+ assert.deepEqual(taken.boms.map(bom=>[bom.name,bom.sent]),[['BC10S01 9100',false],['BC12S01 1447',true]],'a desmarcada só tem a situação das OPs relida');
+ assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,409,'fora de produção não sai nem por aba antiga');
+ assert.equal((await f.mail(request.id,'consumo:b-bc10')).status,202);await f.done(request.id,{empty:['BC12S02 9000']});assert.deepEqual((await f.sendAll()).map(mail=>mail.subject).length,1);
+ assert.equal((await f.api({action:'email-now'})).status,409,'nada falta');
+ // Marcou outra BOM no mesmo dia: o botão pede só o e-mail, sem consumo extra e sem repetir o que já saiu.
+ await f.api({action:'email-bom',dataset:'consumo:c-verde',on:true});await f.api({action:'extra-settings',enabled:true});
+ assert.equal((await f.api({action:'email-now'})).status,202);assert.equal((await f.api({action:'email-now'})).status,409,'um pedido por vez');
+ ({request}=await f.request());taken=await (await f.claim(request.id)).json();
+ assert.deepEqual([taken.mail,taken.extra],[true,[]]);assert.deepEqual(taken.boms.filter(bom=>!bom.sent).map(bom=>bom.name),['BC22S02 1363']);
+ assert.equal((await f.mail(request.id,'consumo:c-verde')).status,202);await f.done(request.id);assert.equal((await f.sendAll()).length,1);
+ assert.deepEqual((await lists()).production.map(bom=>bom.sent),[true,false,true]);assert.match((await f.status()).email.last.message,/^1 e-mail enviado \(BC22S02 1363\)\.$/);
+});
+
 test('e-mail do BOM × OP: falha no SAP não segura os depósitos, e o que não saiu tenta de novo na rodada seguinte',async t=>{
  const f=await emailFixture(t);await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''});
  assert.deepEqual(await f.round(['MB51','7001']),['MB51','7000','7001','2000','1500'],'a MB51 falhou e os depósitos seguiram');

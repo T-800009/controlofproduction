@@ -26,17 +26,23 @@ export async function dropParcel(db:PortalDatabase,id:string){
 }
 
 export type EmailBom={dataset:string;name:string};
+export type RosterBom=EmailBom&{ops:string[];waiting:number;complete:number;unfinished:boolean;/** Tem OP que não terminou, ou que a MIGO registrou há pouco. */live:boolean};
 export const bomLabel=(bom:{name?:unknown;revision?:unknown})=>`${bom.name} ${bom.revision||''}`.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,80);
-async function activeBoms(db:PortalDatabase,keep:(op:string,status:string|undefined)=>boolean):Promise<EmailBom[]>{
-  const boms:EmailBom[]=[];
+/** Todas as BOMs cadastradas no site, com a situação das OPs de cada uma. */
+export async function bomRoster(db:PortalDatabase,posted:Set<string>=new Set()):Promise<RosterBom[]>{
+  const boms:RosterBom[]=[];
   for(const bom of (await list(db)) as any[]){
-    if(bom.version==='seed'||!String(bom.id).startsWith('consumo:')||!Array.isArray(bom.ops)||!bom.ops.length)continue;
-    const {statuses}=await listOpStatuses(db,bom.id);
-    if((bom.ops as unknown[]).map(String).some(op=>keep(op,statuses[op]?.status)))boms.push({dataset:bom.id,name:bomLabel(bom)});
+    if(bom.version==='seed'||!String(bom.id).startsWith('consumo:'))continue;
+    const ops:string[]=Array.isArray(bom.ops)?bom.ops.map(String):[],statuses=ops.length?(await listOpStatuses(db,bom.id)).statuses:{};
+    const total=(status:string)=>ops.filter(op=>statuses[op]?.status===status).length,complete=total('complete'),unfinished=ops.length>complete;
+    boms.push({dataset:bom.id,name:bomLabel(bom),ops,waiting:total('waiting'),complete,unfinished,live:unfinished||ops.some(op=>posted.has(op))});
   }
   return boms.sort((a,b)=>a.name.localeCompare(b.name));
 }
-/** BOMs que o e-mail consegue mostrar: com alguma OP em Aguardando Warehouse ou Concluída. */
-export const emailBoms=(db:PortalDatabase)=>activeBoms(db,(_,status)=>status==='waiting'||status==='complete');
-/** BOMs que o portal relê no fim da rodada: com OP que não terminou, ou que a MIGO registrou há pouco. */
-export const roundBoms=(db:PortalDatabase,posted:Set<string>)=>activeBoms(db,(op,status)=>status!=='complete'||posted.has(op));
+/** O e-mail só mostra OP em Aguardando Warehouse ou Concluída. */
+export const showsEmail=(bom:RosterBom)=>bom.waiting+bom.complete>0;
+/**
+ * Em produção = recebe o e-mail do dia. Vale a escolha do ADM; sem escolha, a BOM que ainda tem OP
+ * em aberto (ou registrada há pouco), menos o BC22, que saiu de linha em 28/12/2026.
+ */
+export const inProduction=(bom:RosterBom,chosen?:Record<string,boolean>)=>chosen?.[bom.dataset]??(bom.live&&!/BC22/i.test(bom.name));

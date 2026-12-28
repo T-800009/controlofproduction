@@ -10,6 +10,19 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-223 — BOMs em produção no e-mail automático
+
+Em **Atualizar saldos → E-mail do BOM × OP** há a lista **BOMs em produção**: a marcada recebe o e-mail do dia, a desmarcada não.
+
+- **Antes:** a BOM só entrava no e-mail se tivesse OP em Aguardando Warehouse, ou concluída pela MIGO nas últimas 24 horas. Uma BOM com OPs só concluídas e não iniciadas ficava de fora sem aviso.
+- **Agora:** a BOM marcada sai todo dia, mesmo só com OP concluída. Se não houver nenhuma OP em Aguardando Warehouse ou Concluída, não há o que mostrar, e a tela diz qual BOM ficou sem e-mail.
+- **Sem escolha salva:** fica marcada a BOM que ainda tem OP em aberto, menos o BC22, que saiu de produção. A regra está em `inProduction` (`worker/email-parcels.ts`).
+- **Enviar agora o que falta:** monta só os e-mails das BOMs marcadas que ainda não saíram hoje, com os dados que o site já tem. Não abre o SAP e não procura consumo extra.
+- A escolha vale só para o e-mail. A MIGO, a MB51, a situação das OPs e o BOM × OP continuam iguais.
+- O conector Windows não mudou.
+
+---
+
 # MB51-222 — Preto e azul
 
 O portal passou a usar preto e azul, no claro, no escuro e na tela de entrada.

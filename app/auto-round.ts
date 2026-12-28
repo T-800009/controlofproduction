@@ -20,7 +20,7 @@ export async function finishRound(id:string,tab:string){
   const claim=()=>requestJson(ENDPOINT,{action:'round-claim',id,tab}) as Promise<Taken>;
   const taken=await claim(),posted=new Set(taken.posted);
   const saved=send.savedPeople(),people=saved.to?saved:{to:taken.to.join('; '),cc:taken.cc.join('; ')},{sender}=send.readPeople();
-  const failed:string[]=[],unread:string[]=[],recheck:string[]=[];let sent=0,waiting=0,complete=0,touched=Date.now();
+  const failed:string[]=[],unread:string[]=[],empty:string[]=[],recheck:string[]=[];let sent=0,waiting=0,complete=0,touched=Date.now();
   send.freshSources();
   for(const bom of taken.boms){
     let step=unread;
@@ -34,10 +34,12 @@ export async function finishRound(id:string,tab:string){
         sources.statuses=statuses;
         for(const change of applied)if(change.status==='complete')complete++;else waiting++;
       }
-      if(!sources.ops.some(op=>sources.statuses[op]?.status==='waiting'||sources.statuses[op]?.status==='complete'&&posted.has(op)))continue;
+      const marked=(status:string)=>sources.ops.some(op=>sources.statuses[op]?.status===status),wanted=taken.mail&&!bom.sent;
       // Concluída pela equipe e em aberto na MB51: pode ser só leitura antiga, então o robô relê na próxima rodada.
-      recheck.push(...send.divergentOrders(sources));
-      if(!taken.mail||bom.sent)continue;
+      if(marked('waiting')||sources.ops.some(op=>sources.statuses[op]?.status==='complete'&&posted.has(op)))recheck.push(...send.divergentOrders(sources));
+      if(!wanted)continue;
+      // Em produção, mas sem OP marcada: não há o que mostrar, e a tela diz qual BOM ficou sem e-mail.
+      if(!marked('waiting')&&!marked('complete')){empty.push(bom.name);continue;}
       step=failed;
       const mail=await send.graficoParcel(sources,sender);
       await requestJson(ENDPOINT,{action:'email-queue',id,tab,dataset:bom.dataset,subject:mail.subject,html:mail.html,files:mail.files,...people},120_000);
@@ -57,17 +59,19 @@ export async function finishRound(id:string,tab:string){
       await requestJson(ENDPOINT,{action:'extra-start',id,tab,items:scan.items,short:scan.short});
     }catch(error){unread.push(`Consumo extra (${(error as Error).message})`);}
   }
-  await requestJson(ENDPOINT,{action:'round-done',id,tab,failed,unread,recheck,waiting,complete});
+  await requestJson(ENDPOINT,{action:'round-done',id,tab,failed,unread,empty,recheck,waiting,complete});
   return {sent,failed,waiting,complete};
 }
 
+/** A tela pediu os e-mails que faltam: a rodada começa já, sem esperar a próxima leitura. */
+export const ROUND_EVENT='wbyd:rodada';
 /** Enquanto o portal estiver aberto como ADM, qualquer aba dele atende o fim da rodada do robô. */
 export function useAutoRound(enabled:boolean){
   useEffect(()=>{
     if(!enabled)return;
-    const tab=crypto.randomUUID();let alive=true,timer:ReturnType<typeof setTimeout>|undefined;
+    const tab=crypto.randomUUID();let alive=true,busy=false,timer:ReturnType<typeof setTimeout>|undefined;
     async function poll(){
-      let delay=POLL_MS;
+      let delay=POLL_MS;busy=true;
       try{
         const {request}=await requestJson(ENDPOINT+'?report=ROUND') as {request:{id:string;claimed:boolean}|null};
         if(alive&&request&&!request.claimed){
@@ -77,9 +81,12 @@ export function useAutoRound(enabled:boolean){
           if(failed.length)toast.error('E-mail do BOM × OP não montado: '+failed.join('; '));
         }
       }catch{delay=POLL_MS*2;/* Outra aba pegou a rodada, ou a rede caiu: a próxima leitura resolve. */}
+      busy=false;
       if(alive)timer=setTimeout(()=>void poll(),delay);
     }
+    const now=()=>{if(busy)return;if(timer)clearTimeout(timer);void poll();};
     timer=setTimeout(()=>void poll(),4_000);
-    return()=>{alive=false;if(timer)clearTimeout(timer);};
+    window.addEventListener(ROUND_EVENT,now);
+    return()=>{alive=false;window.removeEventListener(ROUND_EVENT,now);if(timer)clearTimeout(timer);};
   },[enabled]);
 }

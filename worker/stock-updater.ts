@@ -12,12 +12,12 @@ import {opItemMaterialKey,rowAppliesToOp} from '../lib/op-items';
 import {manualCheckKey} from '../lib/warehouse';
 import {listMigoOpen,saveMigoOpen} from './migo-open';
 import {withAuto} from './op-auto';
-import {dropParcel,emailBoms,readParcel,roundBoms,storeParcel,type EmailParcel} from './email-parcels';
+import {bomRoster,dropParcel,inProduction,readParcel,showsEmail,storeParcel,type EmailParcel} from './email-parcels';
 import {externalRecipients,MAX_RECIPIENTS,parseRecipients} from '../lib/email-recipients.ts';
 import {stockModule} from '../lib/stock-modules.ts';
 import {
   activeStockJob,sapMb51Rows,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
-  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type Mb51Orders,type RoundRequest,type SapDrop,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
+  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type EmailBomStatus,type LineSettings,type Mb51Orders,type RoundRequest,type SapDrop,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
 } from '../lib/stock-updater.ts';
 import {EXTRA_AUTO_LIMIT,EXTRA_MAIL_DAYS,extraKey,type ExtraRun,type ExtraRunItem,type ExtraSettings} from '../lib/extra-consumption.ts';
 import {extraItems,inboxProblem,inboxReading,listReversals,readExtraRun,releaseReversals,reversalLines,reversalOutcome,saveExtraRun,saveReversals,startItems} from './extra';
@@ -549,7 +549,7 @@ const NO_EMAIL='Nenhuma BOM tem OP marcada como Aguardando Warehouse ou Concluí
 const names=(values:string[])=>values.length>4?`${values.slice(0,4).join(', ')} e mais ${values.length-4}`:values.join(', ');
 /** Resumo da rodada para a tela: o que saiu e o que não foi montado. */
 function emailSummary(run:NonNullable<EmailSettings['run']>){
-  return [run.sent.length?`${run.sent.length===1?'1 e-mail enviado':run.sent.length+' e-mails enviados'} (${names(run.sent)}).`:'',run.failed.length?`Não montado: ${names(run.failed)}.`:''].filter(Boolean).join(' ');
+  return [run.sent.length?`${run.sent.length===1?'1 e-mail enviado':run.sent.length+' e-mails enviados'} (${names(run.sent)}).`:'',run.failed.length?`Não montado: ${names(run.failed)}.`:'',run.empty?.length?`Sem OP em Aguardando Warehouse ou Concluída: ${names(run.empty)}.`:''].filter(Boolean).join(' ');
 }
 /** Entrega ao Windows o e-mail que o portal montou. */
 async function claimEmail(db:PortalDatabase,id:string,digest:string){
@@ -592,6 +592,47 @@ function emailFiles(value:unknown):EmailParcel['files']{
     return {name,data,...(cid?{cid:cid as string}:{})};
   });
 }
+/** OPs registradas desde o último envio (ou nas últimas 24 horas): a BOM que terminou ontem ainda sai no e-mail de hoje. */
+async function postedLately(db:PortalDatabase,email?:EmailSettings){
+  const yesterday=new Date(Date.now()-24*3600_000).toISOString(),since=[email?.sentAt||yesterday,yesterday].sort()[0];
+  return (await postedRound(db,since)).filter(result=>result.status==='posted').map(result=>result.op);
+}
+/** A lista "Em produção" da tela e as BOMs que servem para a prévia. */
+async function emailLists(db:PortalDatabase){
+  const {email}=(await current(db)).state,{day}=brazilClock(),roster=await bomRoster(db,new Set(await postedLately(db,email)));
+  return {
+    boms:roster.filter(showsEmail).map(({dataset,name})=>({dataset,name})),
+    production:roster.map((bom):EmailBomStatus=>({dataset:bom.dataset,name:bom.name,on:inProduction(bom,email?.production),ops:bom.ops.length,waiting:bom.waiting,complete:bom.complete,sent:email?.days?.[bom.dataset]===day})),
+  };
+}
+/** Marca ou desmarca uma BOM como em produção. Só o e-mail olha para isso. */
+async function setProduction(db:PortalDatabase,data:Record<string,unknown>){
+  if(typeof data.on!=='boolean')throw new UpdateError('Escolha se a BOM está em produção.');
+  const on=data.on,known=(await bomRoster(db)).map(bom=>bom.dataset),dataset=known.find(id=>id===data.dataset);
+  if(!dataset)throw new UpdateError('Esta BOM não está mais cadastrada. Atualize a página.',404);
+  return mutate(db,state=>{
+    const email:EmailSettings=state.email||{enabled:false,to:[],cc:[]};
+    // BOM apagada do site sai da lista junto.
+    const production=Object.fromEntries(Object.entries({...email.production,[dataset]:on}).filter(([id])=>known.includes(id)));
+    state.email={...email,production};
+    return publicState(state);
+  });
+}
+/** "Enviar os que faltam hoje": pede ao portal só os e-mails, com os dados que o site já tem. */
+async function emailNow(db:PortalDatabase){
+  const {production}=await emailLists(db);
+  if(!production.some(bom=>bom.on&&!bom.sent&&bom.waiting+bom.complete>0))throw new UpdateError('Não falta nenhum e-mail hoje para as BOMs em produção.',409);
+  return mutate(db,state=>{
+    if(!state.email?.enabled||!state.email.to.length)throw new UpdateError('Ligue o e-mail automático antes de enviar.',409);
+    if(!state.agent?.email)throw new UpdateError('Baixe o conector Windows atual para enviar e-mail pelo Outlook.',409);
+    if(!publicState(state).connected)throw new UpdateError('Conecte o Windows antes de enviar.',409);
+    if(activeStockJob(state.job))throw new UpdateError('O robô está trabalhando agora. Espere terminar e tente de novo.',409);
+    if(roundRequest(state))throw new UpdateError('Os e-mails já estão sendo montados.',409);
+    state.round={id:crypto.randomUUID(),at:nowText(),mail:true,only:true,done:[]};
+    state.email={...state.email,run:{sent:[],failed:[]}};
+    return publicState(state);
+  });
+}
 /** O portal reserva a rodada: duas abas abertas não fazem o mesmo trabalho. */
 async function claimRound(db:PortalDatabase,data:Record<string,unknown>){
   const tab=String(data.tab||'');
@@ -601,21 +642,24 @@ async function claimRound(db:PortalDatabase,data:Record<string,unknown>){
     if(!request||request.id!==data.id)throw new UpdateError('Esta rodada já terminou.',409);
     if(roundClaimed(request)&&request.tab!==tab)throw new UpdateError('Outra aba já está cuidando desta rodada.',409);
     state.round={...request,tab,claimedAt:nowText()};
-    return {mail:request.mail&&!!state.email?.enabled,done:request.done,email:state.email,extra:!!state.extra?.enabled&&!!state.agent?.extra};
+    return {mail:request.mail&&!!state.email?.enabled,done:request.done,email:state.email,extra:!request.only&&!!state.extra?.enabled&&!!state.agent?.extra};
   });
-  // OPs registradas desde o último envio (ou nas últimas 24 horas): a BOM que terminou ontem ainda sai no e-mail de hoje.
-  const yesterday=new Date(Date.now()-24*3600_000).toISOString(),since=[taken.email?.sentAt||yesterday,yesterday].sort()[0];
-  const posted=(await postedRound(db,since)).filter(result=>result.status==='posted').map(result=>result.op),{day}=brazilClock();
-  const boms=await roundBoms(db,new Set(posted));
+  const posted=await postedLately(db,taken.email),{day}=brazilClock();
+  // Em produção entra sempre no e-mail. As outras só têm a situação das OPs relida.
+  const boms=(await bomRoster(db,new Set(posted))).map(bom=>({...bom,on:taken.mail&&inProduction(bom,taken.email?.production)})).filter(bom=>bom.ops.length&&(bom.live||bom.on));
   const everyBom=taken.extra?((await list(db)) as any[]).filter(bom=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)&&bom.ops.length).map(bom=>({dataset:bom.id as string,name:cleanText(`${bom.name} ${bom.revision}`,80)})):[];
-  return {extra:everyBom,mail:taken.mail,posted,to:taken.email?.to||[],cc:taken.email?.cc||[],boms:boms.map(bom=>({...bom,sent:taken.done.includes(bom.dataset)||taken.email?.days?.[bom.dataset]===day}))};
+  return {extra:everyBom,mail:taken.mail,posted,to:taken.email?.to||[],cc:taken.email?.cc||[],
+    // sent = não montar: já saiu hoje ou está fora de produção. Assim a aba na versão anterior também respeita a escolha.
+    boms:boms.map(({dataset,name,on})=>({dataset,name,sent:taken.mail&&!on||taken.done.includes(dataset)||taken.email?.days?.[dataset]===day}))};
 }
 async function queueEmail(db:PortalDatabase,data:Record<string,unknown>){
   const test=data.test===true,subject=cleanText(data.subject,200),html=data.html,files=emailFiles(data.files);
   if(!subject||typeof html!=='string'||!html||html.length>MAX_HTML)throw new UpdateError('O e-mail está vazio ou grande demais.');
-  const bom=(await emailBoms(db)).find(entry=>entry.dataset===data.dataset);
-  if(!bom)throw new UpdateError(NO_EMAIL,409);
-  const {state}=await current(db),settings=state.email,to=test?[]:parseRecipients(data.to),cc=test?[]:parseRecipients(data.cc).filter(address=>!to.includes(address));
+  const {state}=await current(db),settings=state.email,bom=(await bomRoster(db)).find(entry=>entry.dataset===data.dataset);
+  if(!bom||!showsEmail(bom))throw new UpdateError(NO_EMAIL,409);
+  // A última OP pode ter concluído nesta mesma rodada: aqui só barra o que está fora de produção.
+  if(!test&&!inProduction({...bom,live:true},settings?.production))throw new UpdateError('Esta BOM não está marcada como em produção.',409);
+  const to=test?[]:parseRecipients(data.to),cc=test?[]:parseRecipients(data.cc).filter(address=>!to.includes(address));
   if(!test){
     if(!to.length)throw new UpdateError('O e-mail do BOM × OP está sem destinatário.');
     if(to.length+cc.length>MAX_RECIPIENTS)throw new UpdateError(`Use no máximo ${MAX_RECIPIENTS} destinatários.`);
@@ -789,7 +833,7 @@ async function extraSettings(db:PortalDatabase,data:Record<string,unknown>){
 async function closeRound(db:PortalDatabase,data:Record<string,unknown>){
   const texts=(value:unknown)=>Array.isArray(value)?value.slice(0,40).map(entry=>cleanText(entry,240)).filter(Boolean):[];
   const total=(value:unknown)=>Number.isInteger(value)&&Number(value)>=0?Math.min(Number(value),100_000):0;
-  const failed=texts(data.failed),unread=texts(data.unread);
+  const failed=texts(data.failed),unread=texts(data.unread),empty=texts(data.empty);
   const known=new Set(((await list(db)) as any[]).flatMap(bom=>String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)?bom.ops.map(String):[]));
   const recheck=(Array.isArray(data.recheck)?data.recheck:[]).map(String).filter(op=>known.has(op)).slice(0,MAX_RECHECK);
   return mutate(db,state=>{
@@ -799,11 +843,11 @@ async function closeRound(db:PortalDatabase,data:Record<string,unknown>){
     state.recheck=[...new Set([...recheck,...(state.recheck||[])])].slice(0,MAX_RECHECK);
     state.statusRound={at:nowText(),waiting:total(data.waiting),complete:total(data.complete),failed:unread};
     if(request.mail&&state.email){
-      const run={sent:state.email.run?.sent||[],failed},queued=request.done.length>run.sent.length;
+      const run={sent:state.email.run?.sent||[],failed,empty},queued=request.done.length>run.sent.length;
       state.email={...state.email,run};
       // Com e-mail ainda na fila, quem escreve o resultado é o envio; sem nada novo, vale o que já estava na tela.
       if(failed.length)state.email.last={at:nowText(),status:'failed',message:emailSummary(run)};
-      else if(!queued&&!run.sent.length&&!sentToday(state))state.email.last={at:nowText(),status:'skipped',message:'Nenhuma BOM com OP em andamento para enviar hoje.'};
+      else if(!queued&&!run.sent.length&&!sentToday(state))state.email.last={at:nowText(),status:'skipped',message:'Nenhum e-mail para enviar hoje. '+(emailSummary(run)||'Nenhuma BOM está marcada como em produção.')};
     }
     delete state.round;
     return publicState(state);
@@ -1012,7 +1056,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
         return response({request:request?{id:request.id,claimed:roundClaimed(request)}:null});
       }
       // Abas abertas na versão anterior ainda perguntam aqui: request nulo, para elas não pegarem a rodada.
-      if(report==='EMAIL')return response({request:null,...(url.searchParams.has('list')?{boms:await emailBoms(db)}:{})});
+      if(report==='EMAIL')return response({request:null,...(url.searchParams.has('list')?await emailLists(db):{})});
       if(report==='MB51'||updaterDepot(report)){
         const snapshot=await read(db,datasetId(report));
         if(!snapshot?.stockJobId)throw new UpdateError('Este relatório ainda não foi atualizado pelo SAP.',404);
@@ -1083,6 +1127,8 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       if(data.hour!==undefined&&!(Number.isInteger(data.hour)&&Number(data.hour)>=0&&Number(data.hour)<=23))throw new UpdateError('Escolha uma hora de 0 a 23.');
       return response(await mutate(db,state=>{state.email={...state.email,enabled,to,cc,...(data.hour!==undefined?{hour:Number(data.hour)}:{})};return publicState(state);}));
     }
+    if(data.action==='email-bom')return response(await setProduction(db,data));
+    if(data.action==='email-now')return response(await emailNow(db),202);
     if(data.action==='extra-start')return response(await startExtra(db,data),202);
     if(data.action==='extra-reverse')return response(await reverseExtra(db,data),202);
     if(data.action==='extra-settings')return response(await extraSettings(db,data));

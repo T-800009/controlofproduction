@@ -1,5 +1,15 @@
 // PT → EN · mensagens do servidor (erros e avisos que aparecem na tela).
 export const text: Record<string, string> = {
+  "Conecte o Windows antes de enviar.": "Connect Windows before sending.",
+  "Escolha se a BOM está em produção.": "Choose whether the BOM is in production.",
+  "Esta BOM não está mais cadastrada. Atualize a página.": "This BOM is no longer registered. Refresh the page.",
+  "Esta BOM não está marcada como em produção.": "This BOM is not marked as in production.",
+  "Ligue o e-mail automático antes de enviar.": "Turn on the automatic email before sending.",
+  "Nenhum e-mail para enviar hoje.": "No email to send today.",
+  "Nenhuma BOM está marcada como em produção.": "No BOM is marked as in production.",
+  "Não falta nenhum e-mail hoje para as BOMs em produção.": "No emails are missing today for the BOMs in production.",
+  "O robô está trabalhando agora. Espere terminar e tente de novo.": "The robot is working right now. Wait for it to finish and try again.",
+  "Os e-mails já estão sendo montados.": "The emails are already being prepared.",
   "A leitura do Outlook trouxe um material que não foi pedido.": "The Outlook reading returned a material that was not requested.",
   "Estornado; a próxima MB51 já traz o consumo novo.": "Reversed; the next MB51 brings the new consumption.",
   "Há uma OP que não está na BOM informada.": "There is an order that is not in the given BOM.",
