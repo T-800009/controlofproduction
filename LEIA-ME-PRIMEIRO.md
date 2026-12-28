@@ -10,6 +10,15 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-218 — MB51 do robô só com as OPs do BOM × OP
+
+- O robô coloca no campo **Ordem** da MB51 só as OPs das BOMs do **BOM × OP** que ainda não estão Concluídas. A COOIS não entra mais nessa escolha: com a COOIS antiga, OP nova do BOM × OP ficava de fora da leitura.
+- Em Atualizar saldos, o cartão **OPs do BOM × OP** mostra quantas vão para a MB51 e de qual BOM. **Ver as OPs** lista uma por uma. Os botões Importar COOIS e Ler COOIS da planilha saíram dessa tela, porque só serviam para isso. A COOIS da planilha continua no BOM × VIN e nas etiquetas.
+- OP Concluída fica com a última leitura; se ainda tem item em aberto, o robô relê.
+- Conector novo: depois de colar as OPs, confere no SAP que elas entraram no campo Ordem. Se outro programa mexeu na área de transferência, cola de novo; sem as OPs certas, não consulta. O conector anterior também funciona com a regra nova, só não faz essa conferência.
+
+---
+
 # MB51-217 — MIGO até a última linha, ordenando pelo Status e bem mais rápida
 
 - **Corrigido: OP com mais de 400 linhas.** O robô parava na linha 400 e deixava o resto sem Recebedor e sem OK. Agora ele vai até a última linha que existe e para quando a lista acaba. Linha que a MIGO não deixa marcar é pulada e aparece no site com o motivo.

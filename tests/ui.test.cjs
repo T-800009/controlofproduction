@@ -4146,7 +4146,7 @@ test('Atualizar saldos: administrador abre a central SAP sem emitir credenciais 
  await ui.click('.stock-updater-open');await ui.settle(()=>ui.container.querySelector('.sap-updater'));
  assert.match(ui.container.querySelector('.sap-updater-depot.selected').textContent,/7001/);
  assert.equal(ui.container.querySelector('.stats'),null,'The SAP center does not render a depot summary');
- for(const label of ['Consumo · MB51','Saldos · MB52','Atualizar tudo','Ordens da COOIS','Arquivos exportados'])assert.ok(ui.container.textContent.includes(label));
+ for(const label of ['Consumo · MB51','Saldos · MB52','Atualizar tudo','OPs do BOM × OP','Arquivos exportados'])assert.ok(ui.container.textContent.includes(label));
  await ui.click('.sap-updater-status button','Conectar Windows');
  assert.equal(ui.container.querySelector('.sap-updater-download').getAttribute('href'),'/api/stock-updater/connector');
  assert.deepEqual(posted,[],'Opening the page or setup must not issue credentials or queue jobs');

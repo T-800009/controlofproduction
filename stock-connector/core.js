@@ -196,7 +196,7 @@
             row=rows[i].slice(0);
             var op=order(row[oi]), mat=trim(row[mi]);
             if(!op || !mat) throw new Error("A MB51 trouxe uma linha sem Ordem ou Material. Nenhum dado foi enviado.");
-            if(allowedOrders&&!allowed[op])throw new Error("A MB51 trouxe a OP "+op+", que não está na COOIS carregada. Confira a seleção múltipla no SAP.");
+            if(allowedOrders&&!allowed[op])throw new Error("A MB51 trouxe a OP "+op+", que não está entre as OPs pedidas pelo BOM × OP. Confira a seleção múltipla no SAP.");
             if(plant&&(trim(row[pi]).toUpperCase()!==plant||!trim(row[ui])))throw new Error("A MB51 trouxe Centro ou Unidade incompatível. Confira a variante.");
             if(!trim(row[qi]))throw new Error("A MB51 trouxe Quantidade em branco. Nenhum dado foi enviado.");
             row[oi]=op; row[mi]=mat; row[qi]=sapQuantity(row[qi],row[bi]);

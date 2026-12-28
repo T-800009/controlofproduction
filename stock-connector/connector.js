@@ -85,8 +85,8 @@
   var variant=el(mb51?"variant51":"variant").value.replace(/^\s+|\s+$/g,"");
   if(!checkSAP&&!migo&&!email&&!co11n&&!inbox&&!estorno&&!/^[A-Za-z0-9_\/ -]{0,40}$/.test(variant)){fail(request.id,"Confira a variante do relatorio SAP.");return;}
   if(mb51){
-   if(Object.prototype.toString.call(request.orders)!=="[object Array]"||!request.orders.length||request.orders.length>2500){fail(request.id,"A lista de OPs da COOIS esta vazia ou invalida.");return;}
-   for(var i=0;i<request.orders.length;i++)if(!/^\d{8,16}$/.test(request.orders[i])){fail(request.id,"A lista da COOIS contem uma OP invalida.");return;}
+   if(Object.prototype.toString.call(request.orders)!=="[object Array]"||!request.orders.length||request.orders.length>2500){fail(request.id,"A lista de OPs do BOM x OP esta vazia ou invalida.");return;}
+   for(var i=0;i<request.orders.length;i++)if(!/^\d{8,16}$/.test(request.orders[i])){fail(request.id,"A lista do BOM x OP contem uma OP invalida.");return;}
   }
   var loginError=email||inbox?"":autoLogin();if(loginError){fail(request.id,loginError);return;}
   var input=dataDir+"\\"+request.id+".req",output=input+".result",progress=input+".status",cancel=input+".cancel";

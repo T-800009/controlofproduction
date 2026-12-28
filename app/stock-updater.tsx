@@ -1,13 +1,11 @@
 import {useEffect,useRef,useState} from 'react';
-import {Activity,ArrowUpRight,Boxes,CheckCircle2,Copy,Download,FileSpreadsheet,ListChecks,Monitor,RefreshCw,Upload} from 'lucide-react';
+import {Activity,ArrowUpRight,Boxes,CheckCircle2,Copy,Download,FileSpreadsheet,ListChecks,Monitor,RefreshCw} from 'lucide-react';
 import {requestJson} from '@/lib/api';
 import MigoSimulation from './migo-simulation';
 import BomEmail from './bom-email';
 import Co11nPanel from './co11n-panel';
-import {readChassisLabelOrders} from '@/lib/automatic-client';
 import {clearAutomaticCache} from '@/lib/automatic-worker-client';
-import {readWorkbook} from '@/lib/xlsx-read';
-import {activeStockJob,cooisOrders,STOCK_SCHEDULE_HOURS,UPDATER_DEPOTS,type SapReport,type StockJob,type StockScheduleHours,type UpdaterStatus} from '@/lib/stock-updater';
+import {activeStockJob,STOCK_SCHEDULE_HOURS,UPDATER_DEPOTS,type Mb51Orders,type SapReport,type StockJob,type StockScheduleHours,type UpdaterStatus} from '@/lib/stock-updater';
 import type {Dataset,Row} from '@/lib/materials';
 import {PcpHelpButton} from './pcp-assistant';
 import './stock-updater.css';
@@ -29,21 +27,7 @@ function OrderStatusRound({status}:{status:UpdaterStatus|null}){
 }
 const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':report==='EMAIL'?'E-mail do BOM × OP':report==='CO11N'?'Apontamento · CO11N':report==='INBOX'?'Consumo extra · e-mails':report==='ESTORNO'?'Consumo extra · estorno':`Depósito ${report} · MB52`;
 
-type Props={depot:string;model:string;onNavigate:(module:string)=>void};
-
-async function ordersFromFile(file:File){
-  if(file.size>40*1024*1024)throw Error('O arquivo COOIS ultrapassa 40 MB.');
-  const [book,xlsx]=await Promise.all([readWorkbook(await file.arrayBuffer()),import('xlsx')]);
-  const preferred=book.SheetNames.find(name=>name.trim().toUpperCase()==='COOIS');
-  const sheets=preferred?[preferred]:book.SheetNames;
-  for(const sheet of sheets){
-    const matrix=xlsx.utils.sheet_to_json<unknown[]>(book.Sheets[sheet],{header:1,raw:true,defval:null});
-    try{return cooisOrders(matrix);}catch(error){
-      if(sheets.length===1||(error as Error).message!=='Não encontrei a coluna Ordem na COOIS.')throw error;
-    }
-  }
-  throw Error('Não encontrei a coluna Ordem na COOIS.');
-}
+type Props={depot:string;onNavigate:(module:string)=>void};
 
 async function downloadReport(report:typeof REPORTS[number]){
   const snapshot:Dataset=await requestJson(ENDPOINT+'?report='+encodeURIComponent(report));
@@ -57,20 +41,22 @@ async function downloadReport(report:typeof REPORTS[number]){
   xlsx.writeFile(book,`SAP-${report}-${(snapshot.updatedAt||new Date().toISOString()).slice(0,10)}.xlsx`);
 }
 
-export default function StockUpdater({depot,model,onNavigate}:Props){
+export default function StockUpdater({depot,onNavigate}:Props){
   const [status,setStatus]=useState<UpdaterStatus|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [scheduleHours,setScheduleHours]=useState<StockScheduleHours|null>(null);
   const selectedHours=scheduleHours??status?.schedule?.hours??2;
   const [view,setView]=useState<'consultas'|'arquivos'|'atividade'>('consultas');
   const [setup,setSetup]=useState(false),[code,setCode]=useState(''),[expires,setExpires]=useState(''),[copied,setCopied]=useState(false);
-  const pending=useRef(false),revision=useRef(0),fileInput=useRef<HTMLInputElement>(null),agentExpiry=useRef<string|null>(null);
+  const [ops,setOps]=useState<Mb51Orders|null>(null);
+  const pending=useRef(false),revision=useRef(0),agentExpiry=useRef<string|null>(null);
   const active=activeStockJob(status?.job);
   const activity=status?.activity||[];
   const latest=activity.find(job=>job.status==='complete'&&job.depot!=='SAP'&&job.depot!=='EMAIL'&&job.depot!=='CO11N'&&job.depot!=='INBOX'&&job.depot!=='ESTORNO');
   const connected=!!status?.connected,fullConnector=connected&&(status?.protocol||1)>=2;
   const canRun=connected&&!active&&!busy;
-  const canReadMb51=canRun&&fullConnector&&!!status?.coois?.count;
+  const total=ops?ops.orders.length+(ops.recheck?.length||0):0;
+  const canReadMb51=canRun&&fullConnector&&(!ops||total>0);
 
   useEffect(()=>{
     let alive=true,inFlight=false;
@@ -95,6 +81,13 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
 
   useEffect(()=>{if(latest)clearAutomaticCache();},[latest?.id]);
 
+  // As OPs do BOM × OP que vão para a MB51: lidas ao abrir e quando uma consulta começa ou termina.
+  useEffect(()=>{
+    let alive=true;
+    void requestJson(ENDPOINT+'?report=OPS').then((data:Mb51Orders)=>{if(alive&&Array.isArray(data?.orders)&&Array.isArray(data.boms))setOps(data);}).catch(()=>{});
+    return()=>{alive=false;};
+  },[active,latest?.id]);
+
   async function work(task:()=>Promise<void>){
     if(pending.current)return;
     pending.current=true;
@@ -106,16 +99,6 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
   }
   function change(data:unknown){
     return work(async()=>setStatus(await requestJson(ENDPOINT,data)));
-  }
-  function saveOrders(name:string,load:()=>Promise<string[]>){
-    return work(async()=>setStatus(await requestJson(ENDPOINT,{action:'coois',name,orders:await load()})));
-  }
-  function loadCoois(){
-    return saveOrders('COOIS da planilha',async()=>{
-      const {rows}=await readChassisLabelOrders(model);
-      const headers=Object.keys(rows[0]||{});
-      return cooisOrders([headers,...rows.map(row=>headers.map(header=>row[header]))]);
-    });
   }
   function pair(){
     return work(async()=>{
@@ -140,9 +123,9 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
       </section>
       <section className="sap-updater-panel sap-updater-status">
         <ListChecks size={20}/>
-        <div><h2>Ordens da COOIS</h2><strong>{status?.coois?`${formatNumber(status.coois.count)} OPs carregadas`:'Aguardando COOIS'}</strong>
-        <p>{status?.coois?.name||'Importe a COOIS para selecionar as OPs da MB51.'}</p></div>
-        <button type="button" disabled={active||busy} onClick={()=>fileInput.current?.click()}><Upload size={14}/>Importar COOIS</button>
+        <div><h2>OPs do BOM × OP</h2><strong>{!ops?'Lendo as OPs…':total?`${formatNumber(total)} OPs vão para a MB51`:'Nenhuma OP em andamento'}</strong>
+        <p>{ops?.boms.length?ops.boms.map(bom=>`${bom.name}: ${bom.orders.length}`).join(' · '):'O robô consulta as OPs das BOMs cadastradas que ainda não estão Concluídas.'}</p></div>
+        <button type="button" onClick={()=>onNavigate('consumo')}>Abrir BOM × OP</button>
       </section>
       <section className="sap-updater-panel sap-updater-status">
         <Activity size={20}/>
@@ -150,10 +133,6 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
         <p>{latest?formatDate(latest.updatedAt):'Os relatórios ficam gravados no Controle de Produção.'}</p></div>
       </section>
     </div>
-    <input ref={fileInput} type="file" hidden accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt" aria-label="Arquivo COOIS" onChange={event=>{
-      const file=event.currentTarget.files?.[0];event.currentTarget.value='';
-      if(file)void saveOrders(file.name,()=>ordersFromFile(file));
-    }}/>
     {setup&&<section className="sap-updater-panel sap-updater-setup" aria-label="Conectar Windows">
       <h2>Conectar Windows ao SAP</h2>
       <ol>
@@ -176,13 +155,13 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
     {error&&<p className="notice danger" role="alert">{error} <PcpHelpButton guide="sap"/></p>}
     <section className="sap-updater-panel sap-updater-setup" aria-label="Atualização automática">
       <h2>Atualização automática</h2>
-      <p>O conector Windows atualiza a MB51 da COOIS e a MB52 dos depósitos 7000, 7001, 2000 e 1500 em sequência.</p>
+      <p>O conector Windows atualiza a MB51 das OPs do BOM × OP e a MB52 dos depósitos 7000, 7001, 2000 e 1500 em sequência.</p>
       <p>Para executar sozinho, deixe o computador ligado com o conector aberto. Com <b>Configurar-Automatico.cmd</b> (no ZIP do conector), o próprio conector abre o SAP e faz o login antes de cada lote. A conexão fica salva no Windows e se renova enquanto o conector estiver aberto (até 30 dias).</p>
       <div className="sap-updater-buttons">
         <label>Intervalo <select value={selectedHours} onChange={e=>setScheduleHours(Number(e.target.value) as StockScheduleHours)}>
           {STOCK_SCHEDULE_HOURS.map(hours=><option key={hours} value={hours}>{hours} {hours===1?'hora':'horas'}</option>)}
         </select></label>
-        <button type="button" disabled={busy||!status?.coois?.count} onClick={()=>void change({action:'schedule',enabled:true,hours:selectedHours})}>
+        <button type="button" disabled={busy} onClick={()=>void change({action:'schedule',enabled:true,hours:selectedHours})}>
           {status?.schedule?'Salvar intervalo':'Ativar automático'}
         </button>
         {status?.schedule&&<button type="button" disabled={busy} onClick={()=>void change({action:'schedule',enabled:false})}>Pausar automático</button>}
@@ -214,12 +193,17 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
     {view==='consultas'&&<>
       <div className="sap-updater-grid">
         <section className="sap-updater-panel sap-updater-query">
-          <header><FileSpreadsheet size={22}/><div><h2>Consumo · MB51</h2><p>Movimentos 261 e 262 das OPs da COOIS.</p></div></header>
+          <header><FileSpreadsheet size={22}/><div><h2>Consumo · MB51</h2><p>Movimentos 261 e 262, só das OPs do BOM × OP.</p></div></header>
           <div className="sap-updater-scope"><b>BR02 · //CYC</b><p>Todos os depósitos. Material e datas sem filtro.</p></div>
           <div className="sap-updater-buttons">
             <button type="button" className="primary" disabled={!canReadMb51} onClick={()=>void start('MB51')}>Atualizar consumo</button>
-            <button type="button" disabled={!model||active||busy} onClick={()=>void loadCoois()}>Ler COOIS da planilha</button>
           </div>
+          {!!total&&<details className="sap-updater-orders">
+            <summary>Ver as {formatNumber(total)} OPs que o robô coloca no SAP</summary>
+            {ops!.boms.map(bom=><p key={bom.name}><b>{bom.name}</b> {bom.orders.join(', ')}</p>)}
+            {!!ops!.recheck?.length&&<p><b>Concluídas para reler</b> {ops!.recheck.join(', ')}</p>}
+            {!!ops!.complete&&<p>{`${formatNumber(ops!.complete)} OPs Concluídas ficam com a última leitura.`}</p>}
+          </details>}
           <p>Os movimentos entram sozinhos no BOM × OP, mesmo com a BOM já aberta.</p>
         </section>
         <section className="sap-updater-panel sap-updater-query">

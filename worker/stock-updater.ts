@@ -16,8 +16,8 @@ import {dropParcel,emailBoms,readParcel,roundBoms,storeParcel,type EmailParcel} 
 import {externalRecipients,MAX_RECIPIENTS,parseRecipients} from '../lib/email-recipients.ts';
 import {stockModule} from '../lib/stock-modules.ts';
 import {
-  activeStockJob,sapMb51Rows,sapOrders,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
-  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type RoundRequest,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
+  activeStockJob,sapMb51Rows,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
+  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type Mb51Orders,type RoundRequest,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
 } from '../lib/stock-updater.ts';
 import {EXTRA_AUTO_LIMIT,EXTRA_MAIL_DAYS,extraKey,type ExtraRun,type ExtraRunItem,type ExtraSettings} from '../lib/extra-consumption.ts';
 import {extraItems,inboxProblem,inboxReading,listReversals,readExtraRun,releaseReversals,reversalLines,reversalOutcome,saveExtraRun,saveReversals,startItems} from './extra';
@@ -32,7 +32,6 @@ type State={
   pair?:{hash:string;expires:number};
   agent?:Agent;
   job?:StockJob;
-  coois?:{orders:string[];name:string;updatedAt:string};
   queue?:StockJob[];
   activity?:StockJob[];
   reports?:Partial<Record<SapReport,StockJob>>;
@@ -108,7 +107,6 @@ function publicState(state:State):UpdaterStatus{
   return {
     connected,agentExpiresAt:agent?new Date(agent.expires).toISOString():null,
     lastSeen:agent?new Date(agent.seen).toISOString():null,protocol:agent?.protocol||1,job,
-    coois:state.coois?{name:state.coois.name,count:state.coois.orders.length,updatedAt:state.coois.updatedAt}:undefined,
     remaining:activeStockJob(job)?state.queue?.filter(next=>next.depot!=='EMAIL'||next.email?.mail).map(next=>next.depot):[],
     activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoScope:state.migoScope??(state.line?.enabled?'line':'yellow'),migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),
     co11nReady:!!state.agent?.co11n,line:state.line?{enabled:state.line.enabled,at:state.line.at,error:state.line.error}:undefined,
@@ -227,7 +225,7 @@ async function agentRoute(req:Request,db:PortalDatabase,coois?:CooisReader):Prom
       const has=(feature:string)=>Array.isArray(pollData.features)&&pollData.features.includes(feature),migoReady=has('migo-post'),emailReady=has('email-files'),co11nReady=has('co11n'),extraReady=has('estorno');
       if(migoReady!==!!agent.migo||emailReady!==!!agent.email||co11nReady!==!!agent.co11n||extraReady!==!!agent.extra){await mutate(db,next=>{Object.assign(agentOf(next,digest),{migo:migoReady,email:emailReady,co11n:co11nReady,extra:extraReady});});({state}=await current(db));agent=agentOf(state,digest);}
       if(!scheduleDue(state)&&migoDue(state)){
-        await startReports(db,migoRound(state),digest,'migo',{post:!!state.migo?.post,coois});
+        await startReports(db,MIGO_ROUND,digest,'migo',{post:!!state.migo?.post,coois});
         ({state}=await current(db));
         agent=agentOf(state,digest);
       }
@@ -788,8 +786,8 @@ async function closeRound(db:PortalDatabase,data:Record<string,unknown>){
     return publicState(state);
   });
 }
-/** Rodada completa: MIGO e, depois dela, MB51 (se houver COOIS) e os depósitos. */
-const migoRound=(state:State):SapReport[]=>['MIGO',...(state.coois?.orders.length?['MB51' as const]:[]),...UPDATER_DEPOTS];
+/** Rodada completa: MIGO e, depois dela, MB51 e os depósitos. */
+const MIGO_ROUND:SapReport[]=['MIGO','MB51',...UPDATER_DEPOTS];
 function migoDue(state:State){
   return Boolean(state.migo?.enabled&&Date.parse(state.migo.nextAt)<=Date.now()&&!activeStockJob(state.job)&&state.agent?.migo&&!(state.migo.post&&holdOf(state)));
 }
@@ -810,7 +808,7 @@ async function freshLine(db:PortalDatabase,coois?:CooisReader):Promise<LineSnaps
   return readLineOrders(db);
 }
 type MigoPlan={orders:MigoOrder[];/** Amarelas de modelo sem depósito definido. */skipped:number;/** Amarelas que só o robô marcou: não são lançadas sozinhas. */held:MigoOrder[];/** Abertas de BC12 e BC10. */open:number;/** Abertas em que só falta peça sem saldo: a MIGO não teria o que consumir. */idle:number};
-const RETRY_MS=24*3600_000,MIGO_MAX_ORDERS=400,MIGO_JOB_ORDERS=100;
+const MB51_MAX_ORDERS=2500,RETRY_MS=24*3600_000,MIGO_MAX_ORDERS=400,MIGO_JOB_ORDERS=100;
 /**
  * Fila da MIGO, com o depósito pelo modelo da BOM (BC12 → 7000, BC10 → 7001). Concluída nunca entra.
  * Com 10, 20, 30 ou todas: primeiro as amarelas e as que estão na linha, depois as outras abertas
@@ -872,23 +870,24 @@ async function idleOrders(db:PortalDatabase,orders:MigoOrder[]):Promise<Set<stri
 }
 function scheduleDue(state:State){
   return Boolean(state.schedule&&Date.parse(state.schedule.nextAt)<=Date.now()&&!activeStockJob(state.job)&&
-    state.coois?.orders.length&&(state.agent?.protocol||1)>=2);
+    (state.agent?.protocol||1)>=2);
 }
 /**
- * OPs em andamento: as OPs das BOMs cadastradas que não estão marcadas como
- * Concluída no BOM × OP. A MB51 consulta só elas (dentro da COOIS, quando a
- * COOIS as traz), em vez de todas as OPs da COOIS.
+ * OPs que o robô coloca na MB51: só as das BOMs do BOM × OP que ainda não estão
+ * Concluídas. As concluídas ficam com a última leitura (saveMb51WithHistory); a
+ * que ficou com item em aberto volta pela lista de releitura.
  */
-export async function activeMb51Orders(db:PortalDatabase,coois:string[]):Promise<{orders:string[];basis:'active'|'coois'}>{
+export async function activeMb51Orders(db:PortalDatabase):Promise<Mb51Orders>{
   const boms=(await list(db)).filter((bom:any)=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)&&bom.ops.length);
-  const active=new Set<string>();
+  const active=new Set<string>(),groups:Mb51Orders['boms']=[];let complete=0;
   for(const bom of boms){
     const {statuses}=await listOpStatuses(db,bom.id).catch(()=>({statuses:{} as Record<string,{status:string}>}));
-    for(const op of bom.ops as string[])if(/^\d{8,16}$/.test(op)&&statuses[op]?.status!=='complete')active.add(op);
+    const all=[...new Set((bom.ops as unknown[]).map(orderKey))].filter(op=>/^\d{8,16}$/.test(op)),orders=all.filter(op=>statuses[op]?.status!=='complete').sort();
+    complete+=all.length-orders.length;
+    for(const op of orders)active.add(op);
+    if(orders.length)groups.push({name:cleanText(`${bom.name} ${bom.revision||''}`,80),orders});
   }
-  if(!active.size)return {orders:coois,basis:'coois'};
-  const inCoois=coois.filter(op=>active.has(op));
-  return {orders:(inCoois.length?inCoois:[...active].sort()).slice(0,2500),basis:'active'};
+  return {orders:[...active].sort().slice(0,MB51_MAX_ORDERS),boms:groups,complete};
 }
 const slices=<T,>(values:T[],size:number)=>Array.from({length:Math.ceil(values.length/size)},(_,i)=>values.slice(i*size,(i+1)*size));
 const emailJob=(email:NonNullable<StockJob['email']>):StockJob=>({id:crypto.randomUUID(),depot:'EMAIL',status:'queued',createdAt:nowText(),updatedAt:nowText(),message:`Aguardando o Windows enviar o e-mail${email.name?' da '+email.name:''} pelo Outlook…`,version:'seed',email});
@@ -906,9 +905,12 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
   }
   // Na rotina, sem OP para a MIGO a rodada segue com a MB51 e os depósitos: é ela que diz quem começou.
   if(scheduledAgent&&kind==='migo'&&!migo?.orders.length&&reports.includes('MB51'))reports=reports.filter(report=>report!=='MIGO');
-  const mb51=reports.includes('MB51')?await activeMb51Orders(db,(await current(db)).state.coois?.orders||[]):null;
-  // O que a MIGO acabou de lançar sempre é lido na MB51, mesmo com a COOIS do robô desatualizada.
-  if(mb51)mb51.orders=[...new Set([...(migo?.orders||[]).map(order=>order.op),...mb51.orders,...((await current(db)).state.recheck||[])])].slice(0,2500);
+  // MB51: só as OPs do BOM × OP, mais as concluídas que precisam ser relidas.
+  const mb51=reports.includes('MB51')?[...new Set([...(migo?.orders||[]).map(order=>order.op),...(await activeMb51Orders(db)).orders,...((await current(db)).state.recheck||[])])].slice(0,MB51_MAX_ORDERS):[];
+  if(!mb51.length&&reports.includes('MB51')){
+    if(reports.length===1)throw new UpdateError('Nenhuma OP em andamento no BOM × OP para consultar na MB51.',409);
+    reports=reports.filter(report=>report!=='MB51');
+  }
   const versions=await Promise.all(reports.map(report=>db.prepare('SELECT generation FROM datasets WHERE id=?').bind(datasetId(report)).first<{generation:string}>()));
   return mutate(db,state=>{
     if(scheduledAgent){
@@ -918,7 +920,6 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
     }else if(!publicState(state).connected)throw new UpdateError('Conecte o Windows com o SAP aberto antes de atualizar.',409);
     if(activeStockJob(state.job))throw new UpdateError('Já existe uma consulta em andamento. Aguarde a conclusão.',409);
     if(reports.some(report=>!updaterDepot(report))&&(state.agent!.protocol||1)<2)throw new UpdateError('Baixe a versão atual do conector Windows para usar a MB51 e testar o SAP.',409);
-    if(reports.includes('MB51')&&!state.coois?.orders.length)throw new UpdateError('Carregue a COOIS para selecionar as OPs da MB51.',409);
     if(reports.includes('MIGO')){
       if(!state.agent?.migo)throw new UpdateError('Baixe o conector Windows atual para usar a MIGO.',409);
       if(post){
@@ -933,9 +934,9 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
     }
     const jobs=reports.flatMap((report,index):StockJob[]=>(report==='MIGO'?slices(migo!.orders,MIGO_JOB_ORDERS):[undefined]).map((part):StockJob=>({
       id:crypto.randomUUID(),depot:report,status:'queued',createdAt:nowText(),updatedAt:nowText(),
-      message:report==='MIGO'?`Aguardando o Windows ${post?'consumir e registrar':'simular (sem registrar)'} ${part!.length} ${part!.length===1?'OP':'OPs'} na MIGO…`:report==='MB51'&&mb51?.basis==='active'?`Aguardando o Windows executar a MB51 de ${mb51.orders.length} OPs em andamento…`:`Aguardando o Windows executar ${label(report)}…`,
+      message:report==='MIGO'?`Aguardando o Windows ${post?'consumir e registrar':'simular (sem registrar)'} ${part!.length} ${part!.length===1?'OP':'OPs'} na MIGO…`:report==='MB51'?`Aguardando o Windows executar a MB51 de ${mb51.length} OPs do BOM × OP…`:`Aguardando o Windows executar ${label(report)}…`,
       version:versions[index]?.generation||(report==='MB51'?'new':'seed'),
-      ...(report==='MB51'?{orders:mb51?.orders.length?mb51.orders:state.coois!.orders}:{}),
+      ...(report==='MB51'?{orders:mb51}:{}),
       ...(part?{migo:part,post}:{}),
     })));
     // Rodada completa (MIGO, ou MB51, e todos os depósitos): a situação das OPs e os e-mails do dia fecham a fila.
@@ -977,6 +978,11 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
         const orders=(snapshot?.boms||[]).flatMap(bom=>bom.orders.filter(order=>order.state==='out'&&!order.forecast&&!done.has(order.op)).map(order=>({op:order.op,vin:order.vin,exit:order.exit,bom:bom.name})));
         return response({log:log.slice(0,20),orders:orders.sort((a,b)=>b.exit.localeCompare(a.exit)).slice(0,60)});
       }
+      if(report==='OPS'){
+        // As OPs que o robô vai colocar na MB51, por BOM.
+        const plan=await activeMb51Orders(db),known=new Set(plan.orders),recheck=((await current(db)).state.recheck||[]).filter(op=>!known.has(op));
+        return response({...plan,recheck});
+      }
       if(report==='EXTRA')return response({run:await readExtraRun(db),reversed:[...(await listReversals(db)).keys()]});
       if(report==='ROUND'){
         const request=roundRequest((await current(db)).state);
@@ -1002,15 +1008,6 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       });
       return response({code,expiresAt:new Date(expires).toISOString()});
     }
-    if(data.action==='coois'){
-      const orders=sapOrders(data.orders);
-      const name=cleanText(data.name,160)||'COOIS';
-      return response(await mutate(db,state=>{
-        if(activeStockJob(state.job))throw new UpdateError('Aguarde a atualização atual para trocar as OPs.',409);
-        state.coois={orders,name,updatedAt:nowText()};
-        return publicState(state);
-      }));
-    }
     if(data.action==='start-all')return response(await startReports(db,['MB51',...UPDATER_DEPOTS]),202);
     if(data.action==='schedule'){
       if(typeof data.enabled!=='boolean')throw new UpdateError('Informe se a rotina automática deve ficar ativa.');
@@ -1018,7 +1015,6 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       if(data.enabled&&!STOCK_SCHEDULE_HOURS.includes(hours))throw new UpdateError('Escolha 1, 2, 4 ou 5 horas.');
       return response(await mutate(db,state=>{
         if(data.enabled){
-          if(!state.coois?.orders.length)throw new UpdateError('Carregue a COOIS antes de ativar a rotina da MB51.',409);
           if(state.schedule?.hours!==hours)state.schedule={hours,nextAt:nowText()};
         }else delete state.schedule;
         return publicState(state);
@@ -1082,7 +1078,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       const report=data.depot;
       if(report==='MIGO'){
         if(data.op!==undefined&&(typeof data.op!=='string'||!/^\d{8,16}$/.test(data.op)))throw new UpdateError('OP inválida.');
-        return response(await startReports(db,migoRound((await current(db)).state),undefined,'migo',{post:data.post===true,op:data.op as string|undefined,coois}),202);
+        return response(await startReports(db,MIGO_ROUND,undefined,'migo',{post:data.post===true,op:data.op as string|undefined,coois}),202);
       }
       if(report==='CO11N')return response(await startCo11n(db,data.op,data.post===true),202);
       if(report!=='MB51'&&report!=='SAP'&&!updaterDepot(report))throw new UpdateError('Depósito inválido.');

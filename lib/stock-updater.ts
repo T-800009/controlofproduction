@@ -48,24 +48,11 @@ export type StatusRound={at:string;waiting:number;complete:number;failed:string[
 export const STOCK_SCHEDULE_HOURS=[1,2,4,5] as const;
 export type StockScheduleHours=typeof STOCK_SCHEDULE_HOURS[number];
 export type StockSchedule={hours:StockScheduleHours;nextAt:string;lastQueuedAt?:string};
-export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoScope?:MigoScope;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean};/** Consumo extra do CHECK BOMS. */extra?:ExtraSettings;extraReady?:boolean;extraProvenAt?:string};
+/** OPs que o robô coloca na MB51: as do BOM × OP que ainda não estão Concluídas. */
+export type Mb51Orders={orders:string[];boms:{name:string;orders:string[]}[];complete:number;recheck?:string[]};
+export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoScope?:MigoScope;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean};/** Consumo extra do CHECK BOMS. */extra?:ExtraSettings;extraReady?:boolean;extraProvenAt?:string};
 export function updaterDepot(value:unknown):value is UpdaterDepot{return UPDATER_DEPOTS.includes(value as UpdaterDepot);}
 export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){return !!job&&['queued','running','saving'].includes(job.status)&&now-Date.parse(job.createdAt)<(job.depot==='MIGO'||job.depot==='ESTORNO'?65:25)*60_000;}
-
-export function sapOrders(values:unknown):string[]{
- if(!Array.isArray(values)||!values.length||values.length>2500)throw Error('A COOIS deve conter de 1 a 2.500 OPs.');
- if(values.some(value=>typeof value!=='string'||!/^\d{8,16}$/.test(value)))throw Error('A COOIS contém um número de OP inválido.');
- return [...new Set<string>(values)];
-}
-
-export function cooisOrders(matrix:unknown[][]):string[]{
- const aliases=new Set(['ordem','ordemdeproducao','ordemproducao','op','order','productionorder','aufnr']);
- const header=matrix.slice(0,60).findIndex(row=>row.some(cell=>aliases.has(normalize(cell))));
- if(header<0)throw Error('Não encontrei a coluna Ordem na COOIS.');
- const column=matrix[header].findIndex(cell=>aliases.has(normalize(cell)));
- const orders=matrix.slice(header+1).map(row=>orderKey(row[column])).filter(order=>/^\d{8,16}$/.test(order));
- return sapOrders([...new Set(orders)]);
-}
 
 /** Keep the original SAP document fields used in BOM × OP and its MIGO evidence. */
 export function sapMb51Rows(matrix:unknown,orders:readonly string[]):Row[]{
@@ -84,7 +71,7 @@ export function sapMb51Rows(matrix:unknown,orders:readonly string[]):Row[]{
   const op=orderKey(row.Ordem),movement=String(row['Tipo de movimento']).trim().replace(/\.0+$/,'');
   const quantity=row.Quantidade;
   if(!allowed.has(op)||String(row.Centro).trim().toUpperCase()!=='BR02'||!String(row.Material).trim()||!String(row['UM básica']).trim()||!['261','262'].includes(movement)||typeof quantity!=='number'||!Number.isFinite(quantity)||Math.abs(quantity)>1e12){
-   throw Error(`A linha ${index+2} da MB51 não corresponde às OPs da COOIS e aos movimentos 261/262 de BR02.`);
+   throw Error(`A linha ${index+2} da MB51 não corresponde às OPs do BOM × OP e aos movimentos 261/262 de BR02.`);
   }
   row.Ordem=op;
   row['Tipo de movimento']=movement;

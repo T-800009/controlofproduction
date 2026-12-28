@@ -120,11 +120,13 @@ const mb51=[['Ordem','Material','Quantidade','Tipo de movimento','Centro','UM b�
  [op,'001-A',4,'261','BR02','PCS','7001','4900000001','2026','0001'],
  [op,'001-A',-1,'262','BR02','PCS','7000','4900000002','2026','0001']];
 
+/** BOM cadastrada no BOM × OP: é dela que saem as OPs da MB51. */
+const bomWith=(f,ops,id='consumo:mb51-teste')=>storage.save(f.db,{id,name:'BC22 teste',revision:'1',source:'Teste',ops,version:'new',rows:[{id:'1',material:'0001-A',description:'Peça sintética',unit:'PCS',classification:'C',required:1,consumption:Object.fromEntries(ops.map(value=>[value,0]))}]});
+
 test('the paired connector runs one due schedule without any browser request',async t=>{
  const f=await fixture(t),{token}=await f.pair(2);
  assert.equal((await f.api({action:'schedule',enabled:true,hours:2},{...admin,role:'viewer'})).status,403);
- assert.equal((await f.api({action:'schedule',enabled:true,hours:2})).status,409);
- await f.api({action:'coois',name:'Teste COOIS',orders:[op]});
+ await bomWith(f,[op]);
  assert.equal((await f.api({action:'schedule',enabled:true,hours:0})).status,400);
  assert.equal((await f.api({action:'schedule',enabled:true,hours:2})).status,200);
  assert.equal((await f.native('poll',{},'0'.repeat(64))).status,401);
@@ -189,10 +191,10 @@ test('scrap mail waits for configuration and claims the exact next signer once',
  assert.equal((await f.db.prepare('SELECT status FROM scrap_forms WHERE id=?').bind(id).first()).status,'signing');
 });
 
-test('Atualizar tudo preserves the COOIS scope, queues MB51 then each MB52, and acknowledges retries',async t=>{
+test('Atualizar tudo reads only the BOM × OP orders, queues MB51 then each MB52, and acknowledges retries',async t=>{
  const f=await fixture(t),{token}=await f.pair(2);
- assert.equal((await f.api({action:'start-all'})).status,409);
- assert.equal((await f.api({action:'coois',name:'COOIS.xlsx',orders:[op]})).status,200);
+ assert.equal((await f.api({action:'start',depot:'MB51'})).status,409,'sem OP no BOM × OP não há o que consultar');
+ await bomWith(f,[op]);
  const start=await f.api({action:'start-all'});assert.equal(start.status,202);
  const status=await start.json();assert.deepEqual(status.remaining,['7000','7001','2000','1500']);assert.equal(status.job.depot,'MB51');assert.equal(status.job.orders,undefined);
  const {job}=await (await f.native('poll',{},token)).json();assert.deepEqual(job.orders,[op]);
@@ -213,7 +215,7 @@ test('Atualizar tudo preserves the COOIS scope, queues MB51 then each MB52, and 
 
 test('the native MB51 reaches covered BOMs and uncovered BOMs keep the Sheets source',async t=>{
  const f=await fixture(t),{token}=await f.pair(2);
- await f.api({action:'coois',name:'COOIS.xlsx',orders:[op]});
+ await bomWith(f,[op]);
  await f.api({action:'start',depot:'MB51'});
  const {job}=await (await f.native('poll',{},token)).json();
  await f.native('complete',{id:job.id,rows:mb51},token);
@@ -236,7 +238,7 @@ test('the native MB51 reaches covered BOMs and uncovered BOMs keep the Sheets so
 
 test('an MB51 snapshot older than 12 hours gives way to the Google sheet, and is still the fallback when Google fails',async t=>{
  const f=await fixture(t),{token}=await f.pair(2);
- await f.api({action:'coois',name:'COOIS.xlsx',orders:[op]});
+ await bomWith(f,[op]);
  await f.api({action:'start',depot:'MB51'});
  const {job}=await (await f.native('poll',{},token)).json();
  await f.native('complete',{id:job.id,rows:mb51},token);
@@ -277,14 +279,21 @@ test('a conexão do Windows se renova enquanto o conector consulta, até 30 dias
  state=await load();assert.ok(state.agent.expires<=now+90_000,'não passa de 30 dias do pareamento');
 });
 
-test('MB51 do robô consulta só as OPs em andamento das BOMs (sem as Concluídas)',async t=>{
+test('MB51 do robô consulta só as OPs do BOM × OP, sem as Concluídas e sem depender da COOIS',async t=>{
  const f=await fixture(t);
- const coois=['19000009001','19000009002','19000009003','19000009004'];
- assert.deepEqual(await activeMb51Orders(f.db,coois),{orders:coois,basis:'coois'},'sem BOM com OP, usa a COOIS');
- const ops=['19000009001','19000009002','19000009099'];await storage.save(f.db,{id:'consumo:teste-a',name:'BC22 teste',revision:'1',source:'Teste',ops,version:'new',rows:[{id:'1',material:'0001-A',description:'Peça sintética',unit:'PCS',classification:'C',required:1,consumption:Object.fromEntries(ops.map(op=>[op,0]))}]});
+ assert.deepEqual(await activeMb51Orders(f.db),{orders:[],boms:[],complete:0});
+ await bomWith(f,['19000009002','19000009001','19000009099'],'consumo:teste-a');await bomWith(f,['19000009099','19000009100'],'consumo:teste-b');
  await storage.updateOpStatus(f.db,'consumo:teste-a','19000009002','complete');
- assert.deepEqual(await activeMb51Orders(f.db,coois),{orders:['19000009001'],basis:'active'},'só a OP em andamento que está na COOIS');
- assert.deepEqual(await activeMb51Orders(f.db,['19000008888']),{orders:['19000009001','19000009099'],basis:'active'},'COOIS sem essas OPs: usa as OPs em andamento da BOM');
+ const plan=await activeMb51Orders(f.db);
+ assert.deepEqual(plan.orders,['19000009001','19000009099','19000009100'],'cada OP uma vez');
+ assert.deepEqual(plan.boms.map(bom=>[bom.name,bom.orders.length]),[['BC22 teste 1',2],['BC22 teste 1',2]]);assert.equal(plan.complete,1);
+ const shown=await (await stockUpdaterRoute(f.req('/api/stock-updater?report=OPS'),f.db,admin)).json();
+ assert.deepEqual(shown,{...plan,recheck:[]},'a tela mostra as mesmas OPs');
+ const {token}=await f.pair(2);await f.native('poll',{},token);
+ assert.equal((await f.api({action:'coois',name:'COOIS',orders:['19000008888']})).status,400,'a COOIS não entra mais aqui');
+ assert.equal((await f.api({action:'start',depot:'MB51'})).status,202);
+ const {job}=await (await f.native('poll',{},token)).json();
+ assert.deepEqual(job.orders,plan.orders);
 });
 
 test('MIGO em simulação: OP em andamento com depósito pelo modelo, agenda de 1 hora e resultado gravado sem registrar',async t=>{
@@ -319,7 +328,7 @@ test('MIGO em simulação: OP em andamento com depósito pelo modelo, agenda de 
  assert.equal(sim.simulation.results[0].lines[0].state,'deficit');
  assert.equal(sim.simulation.results[0].depot,'7000');
  const next=await (await f.native('poll',{features:['migo-sim','migo-post']},token)).json();
- assert.equal(next.job.depot,'7000','depois da MIGO atualiza os depósitos');
+ assert.equal(next.job.depot,'MB51','depois da MIGO vem a MB51 das OPs do BOM × OP');assert.deepEqual((await (await f.api(undefined)).json()).remaining.slice(0,4),['7000','7001','2000','1500']);
  const after=await (await f.api(undefined)).json();
  assert.ok(Date.parse(after.migo.nextAt)>Date.now()+50*60_000,'a próxima rodada só depois de 1 hora');
 });
@@ -356,7 +365,8 @@ test('MIGO registrando: falta e OK vão para o BOM × OP antes da MB51, segue a 
  assert.deepEqual(open.orders[ops[0]].items.map(i=>[i.material,i.missing,i.inBom]),[['10000002-00',3,true],['10000003-00',4,true],['10000099-00',4,false]]);
  assert.equal(open.orders[ops[0]].document,'4900000001');
  assert.ok(!JSON.stringify(marks).includes('10000002-00')&&!JSON.stringify(marks).includes('10000003-00'),'parcial e sem saldo ficam como estão');
- assert.equal((await (await f.native('poll',{features},token)).json()).job.depot,'7000','depois do registro atualiza os depósitos');
+ const after=(await (await f.native('poll',{features},token)).json()).job;
+ assert.equal(after.depot,'MB51','depois do registro lê a MB51');assert.deepEqual([...after.orders].sort(),ops,'só as OPs do BOM × OP');
  await f.api({action:'cancel'});
 
  assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,202,'agora pode registrar todas');
@@ -368,7 +378,7 @@ test('MIGO registrando: falta e OK vão para o BOM × OP antes da MB51, segue a 
  assert.equal((await storage.listOpStatuses(f.db,'consumo:bc12-reg')).statuses[ops[0]].status,'complete','a MIGO não pede mais nada: verde');
  assert.equal(cont.depot,'MIGO');assert.equal(cont.post,true);assert.deepEqual(cont.migo.map(o=>o.op),[ops[1]]);
  await f.native('complete',{id:cont.id,rows:[{op:ops[1],status:'error',halted:true,message:'x',lines:[]}]},token);
- assert.equal((await (await f.native('poll',{features},token)).json()).job.depot,'7000');
+ assert.equal((await (await f.native('poll',{features},token)).json()).job.depot,'MB51');
  await f.api({action:'cancel'});
  assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,202);
  const second=(await (await f.native('poll',{features},token)).json()).job;
@@ -629,32 +639,32 @@ test('CO11N no conector: só grava em co11n-post, com OP na tela, quantidade 1 e
  assert.ok(!/AFRUD-LMNGA"\)\.Text = /.test(part)&&(part.match(/\.Text = /g)||[]).length===1,'só digita a OP');
 });
 
-test('MB51 depois da MIGO: inclui as OPs lançadas fora da COOIS e guarda a leitura das que já foram concluídas',async t=>{
+test('MB51 depois da MIGO: lê as OPs do BOM × OP e guarda a leitura das que já foram concluídas',async t=>{
  const f=await fixture(t),line=await lineFixture(f),{token}=await f.pair(2),poll=async()=>(await (await f.native('poll',{features:['migo-sim','migo-post']},token)).json()).job;
  const id='consumo:bc12-line',move=(op,doc)=>['2026-12-22',doc,1,'BR02','7000',op,'10000001-00','Peça',-4,'PCS','261'];
  const until=async depot=>{let job=await poll();while(job&&job.depot!==depot){await f.native('complete',{id:job.id,rows:matrix(job.depot)},token);job=await poll();}return job;};
- await poll();await f.api({action:'coois',name:'COOIS antiga',orders:[lineOps[3]]});
+ await poll();
  await storage.updateOpStatus(f.db,id,lineOps[0],'waiting');
  await line.post({action:'start',depot:'MIGO',post:true});
  const migo=await until('MIGO');
  await f.native('complete',{id:migo.id,rows:[{op:lineOps[0],status:'posted',document:'4900000001',lines:[{line:1,material:'10000001-00',description:'X',proposed:4,consumed:4,unit:'PCS',state:'ok'}]}]},token);
  const first=await until('MB51');
- assert.deepEqual([...first.orders].sort(),[lineOps[0],lineOps[3]]);
+ assert.deepEqual([...first.orders].sort(),lineOps,'todas as OPs do BOM × OP, sem depender de lista importada');
  assert.equal((await f.native('complete',{id:first.id,rows:[mb51Head,move(lineOps[0],'4900000001')]},token)).status,200);
  assert.equal(await until('nada'),null);
  // Agora a OP 1 está concluída e fica fora da consulta seguinte.
  await line.post({action:'start',depot:'MB51'});
- const second=await until('MB51');assert.deepEqual(second.orders,[lineOps[3]]);
+ const second=await until('MB51');assert.deepEqual(second.orders,lineOps.slice(1));
  assert.equal((await f.native('complete',{id:second.id,rows:[mb51Head,move(lineOps[3],'4900000009')]},token)).status,200);
  const saved=await storage.read(f.db,'sap:mb51');
- assert.deepEqual([...saved.ops].sort(),[lineOps[0],lineOps[3]]);
+ assert.deepEqual([...saved.ops].sort(),lineOps);
  assert.deepEqual(saved.rows.map(row=>row.Ordem).sort(),[lineOps[0],lineOps[3]],'o consumo da concluída não some do BOM × OP');
 });
 
 test('respostas para o Windows só têm ASCII e dizem o charset: o WinHTTP não quebra os acentos',async t=>{
  const f=await fixture(t),{token}=await f.pair(2);
  await f.native('poll',{features:['email']},token);
- await f.api({action:'coois',name:'COOIS',orders:['19000000001']});await f.api({action:'start',depot:'7000'});
+ await f.api({action:'start',depot:'7000'});
  const bad=await f.native('fail',{id:'outro',error:'Não é a sessão'},token);
  for(const res of [bad,await f.native('nada',{},token)]){
   assert.equal(res.headers.get('content-type'),'application/json; charset=utf-8');
@@ -690,7 +700,7 @@ async function emailFixture(t){
  // Relógio do teste: a rotina do dia depende da hora de Brasília (UTC−3).
  const at=iso=>t.mock.timers.setTime(Date.parse(iso));
  async function sendAll(){const sent=[];for(let job=await poll();job;job=await poll()){assert.equal(job.depot,'EMAIL');sent.push(job.email);await f.native('complete',{id:job.id,rows:[{note:''}]},token);}return sent;}
- await poll();await f.api({action:'coois',name:'COOIS',orders:boms.map(bom=>bom[3])});
+ await poll();
  return {...f,boms,token,raw,poll,status,request,round,mail,done,claim,sendAll,at};
 }
 test('e-mail do BOM × OP: uma vez por dia, no fim da rodada, com as pessoas do BOM × OP e anexos',async t=>{

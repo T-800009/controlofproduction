@@ -640,10 +640,42 @@ Sub VerifySelectionRange(session, field, lower, upper)
     If low Is Nothing Or high Is Nothing Then ExportIssue session, "SAP_SELECTION", "Não consegui conferir os campos de " & field & ". A consulta não foi executada."
     If Trim(CStr(low.Text)) <> lower Or Trim(CStr(high.Text)) <> upper Then ExportIssue session, "SAP_SELECTION", "O SAP não confirmou os filtros de " & field & ". A consulta não foi executada."
 End Sub
+' Coloca as OPs do BOM × OP na seleção múltipla do campo Ordem e confere no SAP que
+' elas entraram. Se outro programa mexeu na área de transferência, tenta mais uma vez;
+' sem as OPs certas a consulta não roda.
+Sub PasteOrders(session)
+    Dim shell, exitCode, modal, attempt, shown
+    Set shell = CreateObject("WScript.Shell")
+    For attempt = 1 To 2
+        Set modal = OpenSelection(session, "AUFNR")
+        ClearSelectionValues session, modal
+        exitCode = shell.Run(Chr(34) & Param("exe", "") & Chr(34) & " --clipboard " & Chr(34) & Param("ordersFile", "") & Chr(34), 0, True)
+        If exitCode <> 0 Then Err.Raise vbObjectError + 109, "T800", "Não consegui preparar as OPs na área de transferência. Feche programas que a estejam bloqueando e tente novamente."
+        session.findById(CStr(modal.Id) & "/tbar[0]/btn[24]").press
+        WaitReady session
+        ApplySelection session, modal
+        If OrdersEntered(session, shown) Then Exit Sub
+    Next
+    ExportIssue session, "SAP_SELECTION", "As OPs do BOM × OP não entraram no campo Ordem da MB51 (ficou """ & shown & """). A consulta não foi executada."
+End Sub
+' Depois da seleção múltipla, o campo Ordem mostra a primeira OP da lista.
+Function OrdersEntered(session, ByRef shown)
+    Dim low, f, text
+    OrdersEntered = True: shown = ""
+    Set low = SafeControl(session, "wnd[0]/usr/ctxtAUFNR-LOW")
+    If low Is Nothing Then Exit Function
+    shown = Trim(CStr(low.Text))
+    Do While Left(shown, 1) = "0"
+        shown = Mid(shown, 2)
+    Loop
+    Set f = fs.OpenTextFile(Param("ordersFile", ""), 1, False, -1)
+    text = vbLf & Replace(f.ReadAll, vbCr, "") & vbLf
+    f.Close
+    OrdersEntered = (shown <> "" And InStr(text, vbLf & shown & vbLf) > 0)
+End Function
 Sub QueryMB51(session)
-    Dim shell, exitCode, modal
-    If Not fs.FileExists(Param("ordersFile", "")) Then Err.Raise vbObjectError + 108, "T800", "Carregue a COOIS antes de consultar a MB51."
-    Status "Preparando a MB51 com as OPs da COOIS...", 0, 0
+    If Not fs.FileExists(Param("ordersFile", "")) Then Err.Raise vbObjectError + 108, "T800", "O site não enviou as OPs do BOM × OP para a MB51."
+    Status "Preparando a MB51 com as OPs do BOM × OP...", 0, 0
     workerStage = "Preparar filtros da MB51"
     Transaction session, "MB51"
     ClearSelectionField session, "MATNR", "Material"
@@ -662,20 +694,13 @@ Sub QueryMB51(session)
     Put session, "wnd[0]/usr/ctxtAUFNR-HIGH", "", False
     SetSelectionRange session, "BWART", "261", "262"
     Put session, "wnd[0]/usr/ctxtALV_DEF", Param("variant", "//CYC"), True
-    Set modal = OpenSelection(session, "AUFNR")
-    ClearSelectionValues session, modal
-    Set shell = CreateObject("WScript.Shell")
-    exitCode = shell.Run(Chr(34) & Param("exe", "") & Chr(34) & " --clipboard " & Chr(34) & Param("ordersFile", "") & Chr(34), 0, True)
-    If exitCode <> 0 Then Err.Raise vbObjectError + 109, "T800", "Não consegui preparar as OPs na área de transferência. Feche programas que a estejam bloqueando e tente novamente."
-    session.findById(CStr(modal.Id) & "/tbar[0]/btn[24]").press
-    WaitReady session
-    ApplySelection session, modal
+    PasteOrders session
     VerifySelectionRange session, "MATNR", "", ""
     VerifySelectionRange session, "BUDAT", "", ""
     VerifySelectionRange session, "WERKS", Param("plant", "BR02"), ""
     VerifySelectionRange session, "LGORT", "", ""
     workerStage = "Consultar MB51 de todos os depósitos, sem material nem data"
-    Status "Consultando a MB51: todos os depósitos, OPs da COOIS, sem material nem data...", 0, 0
+    Status "Consultando a MB51: só as OPs do BOM × OP, todos os depósitos...", 0, 0
     session.findById("wnd[0]/tbar[1]/btn[8]").press
     ExportSAPWorkbook session, "MB51"
 End Sub

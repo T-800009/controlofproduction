@@ -1,5 +1,16 @@
 // PT → EN · GRÁFICO, BOM × OP (pendências), WAREHOUSE, status das OPs, MB51 e SCRAP.
 export const text: Record<string, string> = {
+  "OPs do BOM × OP": "BOM × Order orders",
+  "Lendo as OPs…": "Reading the orders…",
+  "Nenhuma OP em andamento": "No order in progress",
+  "O robô consulta as OPs das BOMs cadastradas que ainda não estão Concluídas.": "The robot reads the orders of the registered BOMs that are not Completed yet.",
+  "Abrir BOM × OP": "Open BOM × Order",
+  "Movimentos 261 e 262, só das OPs do BOM × OP.": "Movements 261 and 262, only for the BOM × Order orders.",
+  "OPs que o robô coloca no SAP": "orders the robot enters in SAP",
+  "Ver as": "See the",
+  "Concluídas para reler": "Completed, to read again",
+  "Nenhuma OP em andamento no BOM × OP para consultar na MB51.": "No order in progress in BOM × Order to read in MB51.",
+  "O conector Windows atualiza a MB51 das OPs do BOM × OP e a MB52 dos depósitos 7000, 7001, 2000 e 1500 em sequência.": "The Windows connector updates MB51 for the BOM × Order orders and MB52 for warehouses 7000, 7001, 2000 and 1500 in sequence.",
   "Quais OPs consumir": "Which orders to consume",
   "Só amarelas": "Yellow only",
   "Normal · BOM × VIN": "Normal · BOM × VIN",
@@ -602,6 +613,9 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "{} OPs vão para a MB51": "{} orders go to MB51",
+  "{} OPs Concluídas ficam com a última leitura.": "{} Completed orders keep the last reading.",
+  "Aguardando o Windows executar a MB51 de {} OPs do BOM × OP…": "Waiting for Windows to run MB51 for {} BOM × Order orders…",
   "{} OPs ainda não começaram.": "{} orders have not started yet.",
   "Mudou sozinha. {}.": "Changed automatically. {}.",
   "{} OPs mudaram de situação pela MB51.": "{} orders changed status based on MB51.",
@@ -838,11 +852,6 @@ Object.assign(text,{
   "Conecte o computador em que você usa o SAP.": "Connect the computer where you use SAP.",
   "Fechar conexão": "Close connection panel",
   "Gerenciar": "Manage",
-  "Ordens da COOIS": "COOIS orders",
-  "Aguardando COOIS": "Waiting for COOIS",
-  "Importe a COOIS para selecionar as OPs da MB51.": "Import COOIS to select the orders for MB51.",
-  "Importar COOIS": "Import COOIS",
-  "Arquivo COOIS": "COOIS file",
   "Última atualização": "Last update",
   "Aguardando consulta": "Waiting for a report",
   "Os relatórios ficam gravados no Controle de Produção.": "Reports are saved in Production Control.",
@@ -859,11 +868,8 @@ Object.assign(text,{
   "Atividade": "Activity",
   "Atualizar tudo": "Update everything",
   "Consumo · MB51": "Consumption · MB51",
-  "Movimentos 261 e 262 das OPs da COOIS.": "Movements 261 and 262 for the COOIS orders.",
   "Todos os depósitos. Material e datas sem filtro.": "All storage locations. No material or date filters.",
   "Atualizar consumo": "Update consumption",
-  "Ler COOIS da planilha": "Read COOIS from the spreadsheet",
-  "COOIS da planilha": "COOIS from the spreadsheet",
   "Os movimentos entram no BOM × OP quando a COOIS cobre as OPs da BOM.": "Movements appear in BOM × Order when COOIS covers the BOM's orders.",
   "Saldos · MB52": "Stock · MB52",
   "Saldos de utilização livre do centro BR02.": "Unrestricted stock at plant BR02.",
@@ -883,7 +889,6 @@ Object.assign(text,{
   "Não encontrei a coluna Ordem na COOIS.": "The Order column was not found in COOIS.",
   "Sessão SAP disponível.": "SAP session available.",
   "Conferindo e salvando o relatório…": "Validating and saving the report…",
-  "Carregue a COOIS para selecionar as OPs da MB51.": "Load COOIS to select the MB51 orders.",
   "Este relatório ainda não foi atualizado pelo SAP.": "This report has not been updated from SAP yet.",
 });
 Object.assign(templates,{

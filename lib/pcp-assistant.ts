@@ -49,7 +49,7 @@ export const PCP_GUIDES={
   steps:[
    'Para investigar baixa, estorno ou documento de material, use a MB51. A MB52 mostra saldo de utilização livre no momento da extração.',
    'Para a comparação da Ana, use a BOM QTY da ZPP009 e o líquido da KOB1 por OP e material.',
-   'A COOIS lista as ordens. No conector de Atualizar saldos, ela define as OPs consultadas para a MB51.',
+   'A COOIS lista as ordens. No conector de Atualizar saldos, a MB51 consulta só as OPs do BOM × OP que ainda não estão Concluídas.',
   ],
   check:'Registre a fonte e o horário de cada leitura. Para verificar o físico, confirme com o Warehouse.',
  },
@@ -122,7 +122,7 @@ export const PCP_GUIDES={
   steps:[
    'Entre como ADM por senha e abra Atualizar saldos. Use o conector Windows do próprio portal e mantenha Conectar.cmd aberto.',
    'Gere o código de pareamento no portal, use-o no conector e confira o estado da conexão e do SAP.',
-   'Para a MB51, carregue a COOIS com as OPs. Para a MB52, selecione o depósito e confira o resultado e o horário da consulta.',
+   'A MB51 usa sozinha as OPs do BOM × OP que ainda não estão Concluídas. Para a MB52, selecione o depósito e confira o resultado e o horário da consulta.',
   ],
   check:'A rotina usa a sessão SAP autorizada no computador que executa o conector. O assistente orienta o processo pelo status da tela.',
  },

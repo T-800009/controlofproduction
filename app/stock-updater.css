@@ -74,3 +74,4 @@
 .co11n-result dt{color:var(--w-text-2)}.co11n-result dd{margin:0;font-weight:600;text-align:right;overflow-wrap:anywhere}
 .co11n-log{margin-top:8px}
 @media(max-width:620px){.line-follow-boms li{grid-template-columns:minmax(0,1fr) auto}.line-follow-boms span{grid-column:1/-1;grid-row:2}}
+.sap-updater-orders{margin:10px 0}.sap-updater-orders summary{cursor:pointer;font-size:13px;font-weight:600}.sap-updater-orders p{margin:8px 0 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
