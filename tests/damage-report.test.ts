@@ -44,7 +44,7 @@ test("Remarks só com o que o relatório diz", async () => {
   assert.equal(second.mainReason, "Damaged materials listed in the Quality damage report RA-0099-2026, identified and segregated.");
 });
 
-test("rev.01 com valores: custo do relatório, total centavo a centavo e linha de total fora da lista", async () => {
+test("rev.01 com valores: custo do relatório em duas casas e linha de total fora da lista", async () => {
   const report = readDamageReport(await fixture("avarias/rev01-valores.pdf"));
   assert.equal(report.number, "99/2026");
   assert.deepEqual(report.items.map((item) => [item.material, item.quantity, item.description]), [
@@ -54,9 +54,10 @@ test("rev.01 com valores: custo do relatório, total centavo a centavo e linha d
     ["99000003-00", -5, "Etiqueta"],
     ["BR99000005", -3, "Adesivo de teste modelo X"],
   ]);
-  assert.deepEqual(report.items.slice(1).map((item) => item.unitCost), [2100.6, 0.1989, null, null], '"---" é sem valor');
-  // 3 × 1.234,49 = 3.703,47, mas o relatório diz 3.703,48: vale o total dele.
-  assert.equal(ccTotals({ items: report.items }).cost, -5874.89);
+  assert.deepEqual(report.items.slice(1).map((item) => item.unitCost), [2100.6, 0.2, null, null], 'Custo com duas casas; "---" é sem valor');
+  assert.equal(report.items[0].unitCost, 1234.49);
+  assert.equal(report.fileCost, -5874.89, "Total do relatório, centavo a centavo");
+  assert.equal(ccTotals({ items: report.items }).cost, -5875.27, "Quantidade × custo de duas casas");
   assert.deepEqual(report.notes, []);
 });
 

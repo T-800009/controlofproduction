@@ -270,11 +270,13 @@ test("planilha LOSS 7000 → itens da baixa: estoque vira saída, custo = valor 
     costCenter: "BR000411",
     costCenterDescription: "Operational - Chassis",
   });
-  // 1 ÷ 3 não fecha com 2 casas: o custo unitário leva as casas necessárias para o total bater.
-  assert.equal(ccItemTotal(result.items[1]), -1);
+  // 1 ÷ 3 não fecha com 2 casas: o custo vai com 0,33 e a tela avisa a diferença para o arquivo.
+  assert.equal(result.items[1].unitCost, 0.33);
+  assert.equal(ccItemTotal(result.items[1]), -0.99);
   assert.equal(result.items[2].quantity, -1234.5);
   assert.equal(result.items[2].unitCost, 2);
-  assert.equal(ccTotals(result).cost, -2500.36, "Total igual ao da planilha");
+  assert.equal(result.fileCost, -2500.36, "Total da planilha, antes de arredondar o custo");
+  assert.equal(ccTotals(result).cost, -2500.35);
   assert.equal(result.reason, "LOSS");
   assert.equal(result.mainReason, "Materials listed as LOSS in warehouse 7000.");
   assert.equal(result.action, "Write off the quantities from warehouse 7000 through cost center BR000411 - Operational - Chassis.");
@@ -306,7 +308,7 @@ test("planilha de verdade (.xlsx feito pelo SheetJS) lida como no portal", () =>
   const rows = XLSX.utils.sheet_to_json(read.Sheets[read.SheetNames[0]], { header: 1, raw: true, defval: null }) as unknown[][];
   const result = ccFromSpreadsheet(rows);
   assert.equal(result.items.length, 3);
-  assert.equal(ccTotals(result).cost, -2500.36);
+  assert.equal(ccTotals(result).cost, -2500.35);
 });
 
 test("PDF com muitos itens: até 40 numa página só; acima disso, as assinaturas ficam embaixo do último item", async () => {

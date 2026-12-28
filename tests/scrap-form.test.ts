@@ -22,6 +22,8 @@ import {
   type ScrapForm,
   type ScrapFormData,
   type ScrapSignature,
+  roundPrice,
+  roundPrices,
 } from "../lib/scrap-form.ts";
 import { buildScrapPdf, compareWithGenerated, pdfDate, readScrapPdf, slotFromPosition } from "../lib/scrap-pdf.ts";
 import { checkCmsSignature, sha256Hex } from "../lib/pdf-signature.ts";
@@ -351,3 +353,12 @@ test("o PDF devolvido precisa mostrar a mesma página emitida pelo portal", asyn
   assert.equal((await compareWithGenerated(generated, other)).sameContent, false);
 });
 
+
+test("custo unitário sempre com duas casas: arredonda no decimal, nunca zera e não mexe no que já está certo", () => {
+  const cases: [number | null, number | null][] = [[2373.4929, 2373.49], [0.1989, 0.2], [1.005, 1.01], [0.145, 0.15], [93.32833, 93.33], [0.004, 0.01], [1e-7, 0.01], [0, 0], [null, null], [1054.87, 1054.87], [999999.995, 1000000]];
+  for (const [value, expected] of cases) assert.equal(roundPrice(value), expected, String(value));
+  const same = { items: [{ unitCost: 10.5 }, { unitCost: null }] };
+  assert.equal(roundPrices(same), same, "Mesmo objeto quando nada muda");
+  assert.deepEqual(roundPrices({ items: [{ unitCost: 0.1424, wh: "7000" }], reason: "x" }), { items: [{ unitCost: 0.14, wh: "7000" }], reason: "x" });
+  assert.deepEqual(roundPrices({ items: [{ unitPrice: 6.445 }] }), { items: [{ unitPrice: 6.45 }] });
+});

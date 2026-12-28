@@ -5,9 +5,9 @@
  * depósito nem centro de custo: isso continua sendo do formulário.
  */
 import type { PageText, TextRun } from "./pdf-text.ts";
-import { CC_DEFAULTS, unitFromTotal, type CcDefaults, type CcItem } from "./cc-form.ts";
+import { CC_DEFAULTS, type CcDefaults, type CcItem } from "./cc-form.ts";
 import { legacyQuantity } from "./legacy-import.ts";
-import { materialCode, parseBrNumber, text } from "./scrap-form.ts";
+import { cents, materialCode, parseBrNumber, roundPrice, text } from "./scrap-form.ts";
 
 export type DamageReport = {
   items: CcItem[];
@@ -16,6 +16,8 @@ export type DamageReport = {
   mainReason: string;
   reason: string;
   action: string;
+  /** Total dos itens com valor, antes de o custo unitário ir para duas casas (negativo = saída). */
+  fileCost: number;
   /** Linhas da tabela que não deu para ler por inteiro. */
   notes: string[];
 };
@@ -132,15 +134,14 @@ export function isDamageReport(pages: PageText[]): boolean {
 }
 
 /**
- * Custo unitário da linha. O total dividido pela quantidade preserva os centavos do SAP
- * (3 × 2.373,49 = 7.120,47, mas o relatório diz 7.120,48); se os dois não combinam, vale
- * o unitário e a pessoa é avisada.
+ * Custo unitário da linha em duas casas: o do relatório ou, sem ele, total ÷ quantidade.
+ * `exact` é o total da linha como o relatório diz. Se os dois não combinam, vale o
+ * unitário e a pessoa é avisada.
  */
-function rowCost({ quantity, unit, total }: Row): { cost: number | null; differs: boolean } {
-  const divided = quantity && total !== null ? unitFromTotal(total, quantity) : null;
-  if (unit === null) return { cost: divided, differs: false };
-  if (divided === null || Math.round(unit * quantity! * 100) === Math.round(total! * 100)) return { cost: unit, differs: false };
-  return Math.abs(unit * quantity! - total!) <= 0.01 * quantity! + 0.01 ? { cost: divided, differs: false } : { cost: unit, differs: true };
+function rowCost({ quantity, unit, total }: Row): { cost: number | null; exact: number; differs: boolean } {
+  if (!quantity) return { cost: roundPrice(unit), exact: 0, differs: false };
+  const differs = unit !== null && total !== null && Math.abs(unit * quantity - total) > 0.01 * quantity + 0.01;
+  return { cost: roundPrice(unit ?? (total !== null ? total / quantity : null)), exact: total !== null && !differs ? total : (unit ?? 0) * quantity, differs };
 }
 
 /** Junta as linhas da tabela em todas as páginas. Erros vêm prontos para a tela. */
@@ -161,6 +162,7 @@ export function readDamageReport(pages: PageText[], defaults: Partial<CcDefaults
     mainReason: `Damaged materials listed in the Quality damage report${number ? ` ${number}` : ""}${state ? `, ${state}` : ""}.`,
     reason: "Damaged material",
     action: `Write off the damaged quantities through cost center ${base.costCenter} - ${base.costCenterDescription}.`,
+    fileCost: -cents(rows.reduce((sum, row) => sum + cents(rowCost(row).exact), 0)),
     notes: rows.flatMap((row, index) => [
       ...(row.quantity === null ? [`Item ${index + 1} (${row.code}): não li a quantidade.`] : []),
       ...(rowCost(row).differs ? [`Item ${index + 1} (${row.code}): o valor total do relatório não bate com quantidade × valor unitário; usei o unitário.`] : []),

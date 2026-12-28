@@ -10,9 +10,19 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-215 — Custo unitário sempre com duas casas
+
+- Na Baixa em CC e no Scrap Form, o custo unitário vai sempre com **duas casas**: planilha Excel, Relatório de Avarias, Scrap Form incluído, MM60 e valor digitado (arredonda ao sair do campo). O servidor aplica a mesma regra ao salvar.
+- O total de cada linha é quantidade × custo já arredondado, para a conta fechar no papel. Ao importar, a mensagem diz quanto o total ficou diferente do arquivo.
+- Item que custa menos de meio centavo entra com R$ 0,01, porque zero seria "sem custo".
+- Rascunho antigo com mais casas é arredondado ao abrir. Formulário já emitido e PDF importado ficam como estão.
+- O conector do Windows não mudou.
+
+---
+
 # MB51-214 — Relatório de Avarias com valores
 
-- O PDF do Relatório de Avarias com as colunas **Valor unit.** e **Valor total** entra na baixa com o custo do próprio relatório, centavo a centavo. Antes, os valores se misturavam com a descrição.
+- O PDF do Relatório de Avarias com as colunas **Valor unit.** e **Valor total** entra na baixa com o custo do próprio relatório. Antes, os valores se misturavam com a descrição.
 - Item sem valor no relatório ("---") recebe o custo da MM60, e o aviso diz quais foram.
 - A linha VALOR TOTAL e a observação embaixo dela não entram na lista.
 - Se o total de uma linha não bate com quantidade × unitário, vale o unitário e aparece um aviso.

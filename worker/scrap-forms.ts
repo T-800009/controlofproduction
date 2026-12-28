@@ -2,7 +2,7 @@ import type {PortalDatabase} from './database';
 import type {PortalRole} from './auth';
 import {initial,ensureReadSchema,entryRows} from './storage';
 import {missingTable,schemaGate} from './schema-gate';
-import {MAX_PDF_BYTES,SCRAP_QUALITY_LEAD,accepted,acceptAttached,acceptOriginal,assignScrapQuality,isIsoDate,isTranscription,sanitizeFormData,sanitizeSignatures,signatureProgress,statusFromSignatures,type DocKind,type ScrapFileMeta,type ScrapForm,type ScrapPdfReview,type ScrapSignature,type ScrapStatus} from '../lib/scrap-form';
+import {MAX_PDF_BYTES,SCRAP_QUALITY_LEAD,accepted,acceptAttached,acceptOriginal,assignScrapQuality,isIsoDate,isTranscription,roundPrices,sanitizeFormData,sanitizeSignatures,signatureProgress,statusFromSignatures,type DocKind,type ScrapFileMeta,type ScrapForm,type ScrapPdfReview,type ScrapSignature,type ScrapStatus} from '../lib/scrap-form';
 import {sanitizeCcData,type CcForm} from '../lib/cc-form';
 import {bytesToBase64} from '../lib/base64';
 
@@ -154,7 +154,8 @@ export async function createScrapDraftFromQa(db:PortalDatabase,input:unknown,ava
 async function insertScrapDraft(db:PortalDatabase,input:unknown,author:string,now:Date,kind:DocKind,avaria?:{id:number;ra:string}){
  const {forms,counters,prefix,sanitize}=KINDS[kind];
  // "source" só vem da importação de um PDF assinado.
- const data=valid(()=>(sanitize as (input:unknown)=>unknown)(input&&typeof input==='object'?{...(input as object),source:undefined}:input));
+ // Custo unitário sempre com duas casas, venha de onde vier.
+ const data=roundPrices(valid(()=>(sanitize as (input:unknown)=>any)(input&&typeof input==='object'?{...(input as object),source:undefined}:input)));
  const year=brazilYear(now),stamp=now.toISOString(),id=crypto.randomUUID();
  const jsonData=JSON.stringify(data),lead=SCRAP_QUALITY_LEAD;
  const assignBySequence=kind==='scrap'&&year>=lead.year;
@@ -184,7 +185,8 @@ export async function updateScrapDraft(db:PortalDatabase,id:unknown,revision:unk
  if(form.status!=='draft'&&!transcription)throw new ScrapError('Este formulário já foi emitido para assinatura. Use Reabrir para corrigir.',409);
  const source=(form.data as {source?:string}).source;
  const raw=input&&typeof input==='object'?{...(input as object),source}:input;
- const sanitized=valid(()=>(KINDS[kind].sanitize as (input:unknown)=>any)(raw));
+ // Transcrição repete o PDF assinado; o que nasce no portal vai com duas casas no custo.
+ const clean=valid(()=>(KINDS[kind].sanitize as (input:unknown)=>any)(raw)),sanitized=transcription?clean:roundPrices(clean);
  const data=kind==='scrap'&&form.status==='draft'?assignScrapQuality(sanitized,form.number):sanitized;
  const now=new Date().toISOString();
  const status:ScrapStatus=form.status==='draft'?'draft':statusFromSignatures(data,form.signatures,kind);

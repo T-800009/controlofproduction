@@ -57,12 +57,15 @@ import {
   formTotal,
   isIsoDate,
   isTranscription,
+  cents,
   itemTotal,
   materialCode,
   parseBrNumber,
   pdfFileName,
   pdfProblems,
   requiredSlots,
+  roundPrice,
+  roundPrices,
   signatureProgress,
   slotById,
   strongestClass,
@@ -155,7 +158,7 @@ const fmt = (value: number) => value.toLocaleString("pt-BR");
 const moneyInput = (value: number | null) =>
   value === null ? "" : value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qtyInput = (value: number | null) => (value === null ? "" : value.toLocaleString("pt-BR", { maximumFractionDigits: 3 }));
-/** Custo unitário da baixa: pode vir da planilha com mais de 2 casas (média do SAP). */
+/** Custo unitário da baixa: duas casas. Só a transcrição de um PDF já emitido pode ter mais. */
 const costInput = (value: number | null) =>
   value === null ? "" : value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const unitCostText = (value: number | null) =>
@@ -1763,6 +1766,15 @@ function useNumberText(value: number | null, format: (value: number | null) => s
   }, [value]);
   return [textValue, setText] as const;
 }
+/** Dados para editar: custo unitário em duas casas, menos na transcrição, que repete o PDF assinado. */
+const editData = <F extends ScrapForm | CcForm>(form: F): F["data"] => (form.status === "draft" && !isTranscription(form) ? roundPrices(form.data) : form.data);
+/** Custo digitado: ao sair do campo, vai para duas casas. */
+function settlePrice(value: number | null, exact: boolean, setText: (text: string) => void, save: (price: number) => void) {
+  if (value === null || exact) return;
+  const price = roundPrice(value);
+  setText(moneyInput(price));
+  if (price !== value) save(price);
+}
 
 /* ------------------------------------------------------------------------ */
 /* Scrap Form                                                                */
@@ -1794,7 +1806,7 @@ function ScrapFormDialog({
   onDeleted: (id: string) => void;
   onClose: () => void;
 }) {
-  const [data, setData] = useState<ScrapFormData>(() => form?.data || emptyForm(readApprovers()));
+  const [data, setData] = useState<ScrapFormData>(() => (form ? editData(form) : emptyForm(readApprovers())));
   const [dirty, setDirty] = useState(!form);
   // Revisão sobre a qual as edições foram feitas: salvar nunca passa por cima de outra pessoa.
   const [baseRevision, setBaseRevision] = useState(form?.revision ?? 0);
@@ -1803,6 +1815,7 @@ function ScrapFormDialog({
   const [showProblems, setShowProblems] = useState(false),
     [posting, setPosting] = useState(() => postingOf(form?.data));
   const editable = canEdit && (!form || form.status === "draft" || isTranscription(form));
+  const exactPrice = !!form && isTranscription(form);
   const qualityLocked = !form || (form.status === "draft" && !!scrapQualityApprover(form.number));
   const problems = useMemo(() => pdfProblems(data), [data]);
   const history = useMemo(() => formHistory(forms.filter((entry) => entry.id !== form?.id)), [forms, form?.id]);
@@ -1813,7 +1826,7 @@ function ScrapFormDialog({
   // Quando o form salvo muda (outra aba ou depois de salvar), a tela acompanha.
   useEffect(() => {
     if (form && !dirty) {
-      setData(form.data);
+      setData(editData(form));
       setBaseRevision(form.revision);
       setPosting(postingOf(form.data));
     }
@@ -1891,7 +1904,7 @@ function ScrapFormDialog({
   async function generate(afterReload = false) {
     setShowProblems(true);
     await run("generate", async () => {
-      const saved = dirty || !form ? await saveDraft() : form;
+      const saved = dirty || !form || editData(form) !== form.data ? await saveDraft() : form;
       if (!saved) return;
       if (problems.length) throw Error("Rascunho salvo. Complete os campos marcados para gerar o PDF.");
       if (!afterReload && (await portalOutdated())) {
@@ -1986,6 +1999,7 @@ function ScrapFormDialog({
               {data.items.map((item, index) => (
                 <ItemEditor
                   key={index}
+                  exactPrice={exactPrice}
                   index={index}
                   item={item}
                   missing={missingByItem[index] || new Set()}
@@ -2143,6 +2157,7 @@ function missingFields(item: ScrapItem) {
 }
 
 function ItemEditor({
+  exactPrice,
   index,
   item,
   missing,
@@ -2155,6 +2170,8 @@ function ItemEditor({
   onRemove,
   onDuplicate,
 }: {
+  /** Transcrição de PDF assinado: repete o preço como está nele. */
+  exactPrice: boolean;
   index: number;
   item: ScrapItem;
   missing: Set<string>;
@@ -2184,7 +2201,7 @@ function ItemEditor({
   if (mm60 && item.unitPrice !== null && Math.abs(mm60.price - item.unitPrice) >= 0.01)
     hints.push({ text: `MM60: ${brMoney(mm60.price)}.`, action: () => onChange({ unitPrice: mm60.price }), label: "Usar MM60" });
   if (last?.unitPrice && item.unitPrice === null)
-    hints.push({ text: `Último formulário (${brDate(last.date)}): ${brMoney(last.unitPrice)}.`, action: () => onChange({ unitPrice: last.unitPrice }), label: "Usar" });
+    hints.push({ text: `Último formulário (${brDate(last.date)}): ${brMoney(last.unitPrice)}.`, action: () => onChange({ unitPrice: roundPrice(last.unitPrice) }), label: "Usar" });
 
   return (
     <article className="scrap-item" aria-label={`Item ${index + 1}`}>
@@ -2267,6 +2284,7 @@ function ItemEditor({
               setPrice(e.target.value);
               onChange({ unitPrice: parseBrNumber(e.target.value) });
             }}
+            onBlur={() => settlePrice(item.unitPrice, exactPrice, setPrice, (unitPrice) => onChange({ unitPrice }))}
           />
         </label>
         <div className="f-total">
@@ -2350,6 +2368,11 @@ async function pdfPages(bytes: Uint8Array) {
   const doc = await openScrapPdf(bytes, 30_000_000);
   return Array.from({ length: doc.getPageCount() }, (_, index) => pageText(doc, index));
 }
+/** Quanto o total mudou porque o custo unitário vai com duas casas; vazio se não mudou. */
+function roundingNote(items: CcItem[], fileCost: number) {
+  const difference = Math.abs(cents(ccTotals({ items }).cost - fileCost));
+  return difference ? ` Com o custo em duas casas, o total ficou ${brMoney(difference)} diferente do arquivo.` : "";
+}
 /** Relatório de Avarias (FO.QA.A.049) → itens da baixa. Vale o custo do relatório; o que ele não traz vem da MM60. */
 async function readDamagePdf(file: File, defaults: Partial<CcDefaults>, prices: Mm60 | null) {
   const { readDamageReport } = await import("@/lib/damage-report");
@@ -2363,7 +2386,7 @@ async function readDamagePdf(file: File, defaults: Partial<CcDefaults>, prices: 
   const priced = report.items.map((item) => ({ ...item, unitCost: item.unitCost ?? mm60?.get(item.material)?.price ?? null }));
   // Relatório sem valores: tudo vem da MM60 e não precisa listar.
   const fromMm60 = report.items.some((item) => item.unitCost !== null) ? priced.filter((item, index) => item.unitCost !== null && report.items[index].unitCost === null).map((item) => item.material) : [];
-  return { ...report, mm60, fromMm60, items: priced };
+  return { ...report, mm60, fromMm60, rounding: roundingNote(report.items, report.fileCost), items: priced };
 }
 /** Itens e textos de "Remarks" a partir dos Scrap Forms escolhidos; texto editado à mão é mantido. */
 function withScrapForms(data: CcFormData, add: ScrapForm[], all: ScrapForm[]): CcFormData {
@@ -2448,7 +2471,7 @@ function CcFormDialog({
   onDeleted: (id: string) => void;
   onClose: () => void;
 }) {
-  const [data, setData] = useState<CcFormData>(() => form?.data || newCcData(preset, scrapForms));
+  const [data, setData] = useState<CcFormData>(() => (form ? editData(form) : newCcData(preset, scrapForms)));
   const [dirty, setDirty] = useState(!form);
   const [baseRevision, setBaseRevision] = useState(form?.revision ?? 0);
   const runner = useRunner();
@@ -2459,6 +2482,7 @@ function CcFormDialog({
     [mm60, setMm60] = useState<Mm60 | null>(null);
   const sheetInput = useRef<HTMLInputElement>(null);
   const editable = canEdit && (!form || form.status === "draft" || isTranscription(form));
+  const exactPrice = !!form && isTranscription(form);
   const problems = useMemo(() => ccProblems(data), [data]);
   const history = useMemo(() => formHistory(scrapForms), [scrapForms]);
   const lookups = useMaterialLookups(editable ? data.items.map((item) => item.material) : []);
@@ -2470,7 +2494,7 @@ function CcFormDialog({
 
   useEffect(() => {
     if (form && !dirty) {
-      setData(form.data);
+      setData(editData(form));
       setBaseRevision(form.revision);
       setSapDocument(form.data.sapDocument);
     }
@@ -2581,6 +2605,7 @@ function CcFormDialog({
             (report.fromMm60.length ? ` Sem valor no relatório, custo da MM60: ${report.fromMm60.slice(0, 8).join(", ")}${report.fromMm60.length > 8 ? "…" : ""}.` : "") +
             (free.length && !report.mm60 ? " Não consegui ler a MM60: clique em Buscar custos na MM60 ou digite o custo." : free.length ? ` Sem custo na MM60, digite: ${free.slice(0, 8).join(", ")}${free.length > 8 ? "…" : ""}.` : "") +
             report.notes.map((note) => ` ${note}`).join("") +
+            report.rounding +
             ` O relatório não informa depósito nem centro de custo: confira WH ${first.wh} e ${first.costCenter}.`,
         });
         return;
@@ -2590,7 +2615,8 @@ function CcFormDialog({
         text:
           `${found.items.length} itens importados de "${file.name}" · Qtd. ${qtyInput(total.quantity)} · ${brMoney(total.cost)}.` +
           (sheetItems?.skipped ? ` ${sheetItems.skipped} linha(s) sem material ou quantidade ficaram de fora.` : "") +
-          ` Estoque vira quantidade negativa (baixa); custo unitário = valor ÷ quantidade.` +
+          ` Estoque vira quantidade negativa (baixa); custo unitário = valor ÷ quantidade, com duas casas.` +
+          (sheetItems ? roundingNote(sheetItems.items, sheetItems.fileCost) : "") +
           (pages > 1 ? ` O PDF vai ter ${pages} páginas, com as assinaturas no fim.` : "") +
           ` Confira o centro de custo e clique em Gerar PDF para assinatura.`,
       });
@@ -2628,7 +2654,7 @@ function CcFormDialog({
   async function generate(afterReload = false) {
     setShowProblems(true);
     await run("generate", async () => {
-      const saved = dirty || !form ? await saveDraft() : form;
+      const saved = dirty || !form || editData(form) !== form.data ? await saveDraft() : form;
       if (!saved) return;
       if (problems.length) throw Error("Rascunho salvo. Complete os campos marcados para gerar o PDF.");
       if (!afterReload && (await portalOutdated())) {
@@ -2776,11 +2802,12 @@ function CcFormDialog({
               </datalist>
               {data.items.filter((item) => !blankCcItem(item)).length > 1 && <CcBulk items={data.items} onApply={applyToAll} />}
               {data.items.length >= CC_COMPACT_FROM ? (
-                <CcItemsGrid items={data.items} missing={missingByItem} onChange={patchItem} onRemove={removeItem} />
+                <CcItemsGrid exactPrice={exactPrice} items={data.items} missing={missingByItem} onChange={patchItem} onRemove={removeItem} />
               ) : (
                 data.items.map((item, index) => (
                 <CcItemEditor
                   key={index}
+                  exactPrice={exactPrice}
                   index={index}
                   item={item}
                   missing={missingByItem[index] || new Set()}
@@ -2954,6 +2981,7 @@ function CcFormDialog({
 }
 
 function CcItemEditor({
+  exactPrice,
   index,
   item,
   missing,
@@ -2966,6 +2994,8 @@ function CcItemEditor({
   onRemove,
   onDuplicate,
 }: {
+  /** Transcrição de PDF assinado: repete o custo como está nele. */
+  exactPrice: boolean;
   index: number;
   item: CcItem;
   missing: Set<string>;
@@ -2992,7 +3022,7 @@ function CcItemEditor({
   if (mm60 && item.unitCost !== null && Math.abs(mm60.price - item.unitCost) >= 0.01)
     hints.push({ text: `MM60: ${brMoney(mm60.price)}.`, action: () => onChange({ unitCost: mm60.price }), label: "Usar MM60" });
   if (last?.unitPrice && item.unitCost === null)
-    hints.push({ text: `Último Scrap Form (${brDate(last.date)}): ${brMoney(last.unitPrice)}.`, action: () => onChange({ unitCost: last.unitPrice }), label: "Usar" });
+    hints.push({ text: `Último Scrap Form (${brDate(last.date)}): ${brMoney(last.unitPrice)}.`, action: () => onChange({ unitCost: roundPrice(last.unitPrice) }), label: "Usar" });
 
   return (
     <article className="scrap-item" aria-label={`Item ${index + 1}`}>
@@ -3052,6 +3082,7 @@ function CcItemEditor({
               setCost(e.target.value);
               onChange({ unitCost: parseBrNumber(e.target.value) });
             }}
+            onBlur={() => settlePrice(item.unitCost, exactPrice, setCost, (unitCost) => onChange({ unitCost }))}
           />
         </label>
         <label className={`f-cc ${field("costCenter")}`}>
@@ -3104,11 +3135,13 @@ function CcBulk({ items, onApply }: { items: CcItem[]; onApply: (values: CcBulkV
 
 /** Lista longa (planilha): uma linha por item, todos os campos editáveis. */
 function CcItemsGrid({
+  exactPrice,
   items,
   missing,
   onChange,
   onRemove,
 }: {
+  exactPrice: boolean;
   items: CcItem[];
   missing: Set<string>[];
   onChange: (index: number, patch: Partial<CcItem>) => void;
@@ -3131,7 +3164,7 @@ function CcItemsGrid({
           </thead>
           <tbody>
             {items.map((item, index) => (
-              <CcItemRow key={index} index={index} item={item} missing={[...(missing[index] || [])].join(",")} canRemove={items.length > 1} onChange={onChange} onRemove={onRemove} />
+              <CcItemRow key={index} exactPrice={exactPrice} index={index} item={item} missing={[...(missing[index] || [])].join(",")} canRemove={items.length > 1} onChange={onChange} onRemove={onRemove} />
             ))}
           </tbody>
         </table>
@@ -3140,6 +3173,7 @@ function CcItemsGrid({
 }
 
 const CcItemRow = memo(function CcItemRow({
+  exactPrice,
   index,
   item,
   missing,
@@ -3151,6 +3185,7 @@ const CcItemRow = memo(function CcItemRow({
   item: CcItem;
   missing: string;
   canRemove: boolean;
+  exactPrice: boolean;
   onChange: (index: number, patch: Partial<CcItem>) => void;
   onRemove: (index: number) => void;
 }) {
@@ -3198,6 +3233,7 @@ const CcItemRow = memo(function CcItemRow({
             setCost(e.target.value);
             onChange(index, { unitCost: parseBrNumber(e.target.value) });
           }}
+          onBlur={() => settlePrice(item.unitCost, exactPrice, setCost, (unitCost) => onChange(index, { unitCost }))}
         />
       </td>
       <td className="num">{brMoney(ccItemTotal(item)) || "—"}</td>

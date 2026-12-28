@@ -41,6 +41,30 @@ test('devolução de PDF manual: Scrap e CC reconhecem campo criado no Adobe e c
   }
  }finally{db.close();fs.rmSync(temp,{recursive:true,force:true});}
 });
+test('custo unitário: servidor grava duas casas no que nasce no portal e repete o PDF no importado',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('External requests are disabled');});
+ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'two-decimals-')),db=new MemoryDatabase();
+ try{
+  await build({entryPoints:[root+'/worker/index.ts',root+'/lib/scrap-pdf.ts'],bundle:true,platform:'node',format:'cjs',outdir:temp,outExtension:{'.js':'.cjs'},logLevel:'error'});
+  const handler=require(temp+'/worker/index.cjs').default,pdf=require(temp+'/lib/scrap-pdf.cjs');
+  const env={DB:db,PORTAL_PASSWORD:'synthetic-admin-password',REQUIRE_PASSWORD:'false',ASSETS:{fetch:async()=>new Response('local')}};
+  const origin='https://portal.test',call=(route,options={})=>handler.fetch(new Request(origin+route,options),env);
+  const login=await call('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({password:env.PORTAL_PASSWORD}).toString()});
+  const headers={Origin:origin,'Content-Type':'application/json',Cookie:login.headers.get('Set-Cookie').split(';')[0]};
+  const post=async body=>{const response=await call('/api/scrap-forms',{method:'POST',headers,body:JSON.stringify(body)});assert.equal(response.status,200,await response.clone().text());return (await response.json()).form;};
+  const cc=unitCost=>({period:'2026-11',items:[{company:'BR00',plant:'BR02',wh:'7000',material:'TEST-001',description:'Synthetic material',quantity:-356,unitCost,costCenter:'TESTCC',costCenterDescription:'Synthetic'}],mainReason:'Test',reason:'Test',action:'Test',approvers:{requester:'A',manager:'B',scm:'C',finance:'D'},scrapForms:[],sapDocument:'',notes:''});
+  const scrap={formDate:'2026-11-17',items:[{date:'2026-11-17',material:'TEST-001',quantity:3,name:'Synthetic material',defect:'Synthetic defect',cause:'F',vin:'1001',op:'19000009999',unitPrice:6.445,classification:'C'}],approvers:{},costCenter:'',sapDocument:'',pr:'',prDate:'',po:'',notes:''};
+  assert.equal((await post({action:'create',doc:'scrap',data:scrap})).data.items[0].unitPrice,6.45);
+  const draft=await post({action:'create',doc:'cc',data:cc(.1989)});assert.equal(draft.data.items[0].unitCost,.2);
+  assert.equal((await post({action:'update',doc:'cc',id:draft.id,revision:draft.revision,data:cc(2373.493)})).data.items[0].unitCost,2373.49);
+  // PDF antigo com mais casas: o importado (transcrição) fica igual ao papel, também ao salvar dados.
+  const old=await pdf.buildCcPdf({number:'CC-2026-0901',data:cc(.1989)});
+  let imported=await post({action:'import',doc:'cc',name:'antigo.pdf',data:cc(.1989),pdf:Buffer.from(old).toString('base64'),signatures:[]});
+  assert.equal(imported.data.items[0].unitCost,.1989);
+  imported=await post({action:'update',doc:'cc',id:imported.id,revision:imported.revision,data:{...imported.data,notes:'conferido'}});
+  assert.deepEqual([imported.data.items[0].unitCost,imported.data.notes],[.1989,'conferido']);
+ }finally{db.close();fs.rmSync(temp,{recursive:true,force:true});}
+});
 test('devolução de PDF: Consulta anexa assinaturas reais sem editar o formulário, perder assinaturas ou substituir o histórico',async t=>{
  t.mock.method(globalThis,'fetch',async()=>{throw Error('External requests are disabled');});
  const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'scrap-return-')),db=new MemoryDatabase();

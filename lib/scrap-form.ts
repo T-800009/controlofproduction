@@ -277,6 +277,29 @@ export function sanitizeFormData(input: unknown): ScrapFormData {
 export const isTranscription = (form: { data: { source?: string }; files: { kind: string }[] }) => !!form.data.source && !form.files.some((file) => file.kind === "generated");
 
 export const cents = (value: number) => Math.round(value * 100) / 100;
+/**
+ * Custo ou preço unitário: sempre duas casas (regra do FO.FI.C.007). O arredondamento é o
+ * decimal (1,005 → 1,01). Menos de meio centavo vira R$ 0,01, porque zero seria "sem custo".
+ */
+export function roundPrice(value: number): number;
+export function roundPrice(value: number | null): number | null;
+export function roundPrice(value: number | null) {
+  if (value === null || !Number.isFinite(value)) return value;
+  const rounded = Math.round(Number(`${Math.abs(value).toFixed(8)}e2`)) / 100;
+  return value === 0 ? 0 : Math.sign(value) * Math.max(rounded, 0.01);
+}
+/** Preços de todos os itens em duas casas; devolve o mesmo objeto se já estavam. */
+export function roundPrices<T extends { items: { unitCost?: number | null; unitPrice?: number | null }[] }>(data: T): T {
+  let changed = false;
+  const items = data.items.map((item) => {
+    const key = "unitCost" in item ? "unitCost" : "unitPrice";
+    const price = roundPrice(item[key] ?? null);
+    if (price === (item[key] ?? null)) return item;
+    changed = true;
+    return { ...item, [key]: price };
+  });
+  return changed ? { ...data, items } : data;
+}
 export function itemTotal(item: Pick<ScrapItem, "quantity" | "unitPrice">) {
   return item.quantity === null || item.unitPrice === null ? null : cents(item.quantity * item.unitPrice);
 }

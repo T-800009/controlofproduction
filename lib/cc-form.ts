@@ -15,6 +15,7 @@ import {
   defaultApprovers,
   materialCode,
   parseBrNumber,
+  roundPrice,
   signatureProgress,
   text,
   todayIso,
@@ -205,7 +206,7 @@ export function ccFromScrapForms(forms: Pick<ScrapForm, "number" | "data">[], de
       material: item.material,
       description: item.name,
       quantity: item.quantity === null ? null : -Math.abs(item.quantity),
-      unitCost: item.unitPrice,
+      unitCost: roundPrice(item.unitPrice),
       costCenter: base.costCenter,
       costCenterDescription: base.costCenterDescription,
     })),
@@ -282,7 +283,10 @@ export function sheetNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? (negative ? -parsed : parsed) : null;
 }
 
-/** Custo unitário com o mínimo de casas que ainda dá o total da planilha (centavo a centavo). */
+/**
+ * Custo unitário com o mínimo de casas que ainda dá o total (centavo a centavo). Só para
+ * transcrever PDF já emitido; baixa nova usa roundPrice (duas casas).
+ */
 export function unitFromTotal(total: number, quantity: number) {
   const raw = Math.abs(total) / Math.abs(quantity);
   for (let digits = 2; digits <= 8; digits++) {
@@ -296,7 +300,8 @@ export function unitFromTotal(total: number, quantity: number) {
  * Linhas de uma planilha (primeira aba, com cabeçalho) → itens do FO.FI.C.007.
  * "Utilização livre" (estoque) vira baixa: quantidade negativa. Uma coluna
  * "Quantidade" mantém o sinal que veio. Custo unitário = valor ÷ quantidade
- * quando a planilha só traz o valor total.
+ * quando a planilha só traz o valor total, sempre com duas casas; `fileCost` é o
+ * total antes do arredondamento.
  */
 export function ccFromSpreadsheet(rows: unknown[][], defaults: Partial<CcDefaults> = {}) {
   const base = { ...CC_DEFAULTS, ...Object.fromEntries(Object.entries(defaults).filter(([, value]) => value)) } as CcDefaults;
@@ -312,7 +317,8 @@ export function ccFromSpreadsheet(rows: unknown[][], defaults: Partial<CcDefault
   const text = (row: unknown[], index: number) => String(cell(row, index) ?? "").trim();
   const items: CcItem[] = [];
   const comments = new Set<string>();
-  let skipped = 0;
+  let skipped = 0,
+    fileCost = 0;
   for (const row of rows.slice(headerIndex + 1)) {
     if (!Array.isArray(row)) continue;
     const material = materialCode(text(row, at.material));
@@ -324,7 +330,9 @@ export function ccFromSpreadsheet(rows: unknown[][], defaults: Partial<CcDefault
     const quantity = at.stock >= 0 ? -Math.abs(amount) : amount;
     const unit = sheetNumber(cell(row, at.unitCost));
     const value = sheetNumber(cell(row, at.value));
-    const unitCost = unit !== null ? Math.abs(unit) : value !== null ? unitFromTotal(value, quantity) : null;
+    const exact = unit !== null ? Math.abs(unit) : value !== null ? Math.abs(value / quantity) : null;
+    const unitCost = roundPrice(exact);
+    fileCost += cents(quantity * (exact ?? 0));
     const comment = text(row, at.comment);
     if (comment) comments.add(comment);
     items.push({
@@ -344,6 +352,7 @@ export function ccFromSpreadsheet(rows: unknown[][], defaults: Partial<CcDefault
   return {
     items,
     skipped,
+    fileCost: cents(fileCost),
     reason,
     mainReason: reason ? `Materials listed as ${reason} in warehouse ${warehouses}.` : "",
     action: items.length ? `Write off the quantities from warehouse ${warehouses} through cost center ${base.costCenter} - ${base.costCenterDescription}.` : "",
