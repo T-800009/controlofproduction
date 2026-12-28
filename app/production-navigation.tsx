@@ -1,22 +1,22 @@
-import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {Fragment,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {ArrowDownLeft,ArrowRight,Boxes,ClipboardCheck,ClipboardList,Command,FileCheck2,LayoutGrid,Menu,Package,RefreshCw,Search,Truck,Warehouse,X,type LucideIcon} from 'lucide-react';
 import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 
 type Destination={id:string;label:string;title:string;group:string;description:string;icon:LucideIcon;keywords:string[]};
 const destinations:Destination[]=[
- {id:'grafico',label:'GRÁFICO',title:'Visão da produção',group:'Produção',description:'Acompanhe o andamento das ordens de produção.',icon:LayoutGrid,keywords:["grafico","gráfico","status","andamento","painel","dashboard","overview"]},
+ {id:'grafico',label:'Gráfico',title:'Visão da produção',group:'Produção',description:'Acompanhe o andamento das ordens de produção.',icon:LayoutGrid,keywords:["grafico","gráfico","status","andamento","painel","dashboard","overview"]},
  {id:'consumo',label:'BOM × OP',title:'BOM × OP',group:'Produção',description:'Confira materiais, consumo e pendências por OP.',icon:Boxes,keywords:["consumo","materiais","mb51","falta","saldo","consumption","materials"]},
- {id:'ana',label:'CHECK BOMS',title:'Check BOMs',group:'Produção',description:'Compare BOM, KOB1 e ZPP009 e confira as MIGOs.',icon:ClipboardCheck,keywords:["ana","conferencia","conferência","divergencias","diferenças","migo","kob1","zpp009","review","differences"]},
+ {id:'ana',label:'Check BOMs',title:'Check BOMs',group:'Produção',description:'Compare BOM, KOB1 e ZPP009 e confira as MIGOs.',icon:ClipboardCheck,keywords:["ana","conferencia","conferência","divergencias","diferenças","migo","kob1","zpp009","review","differences"]},
  {id:'vin',label:'BOM × VIN',title:'BOM × VIN',group:'Produção',description:'Consulte chassis, vínculos e etiquetas.',icon:Truck,keywords:["chassi","chassis","etiqueta","vin","riese"]},
- {id:'warehouse',label:'WAREHOUSE',title:'Warehouse',group:'Materiais e estoque',description:'Confira o atendimento dos materiais por OP.',icon:Warehouse,keywords:["almoxarifado","armazem","armazém","faltantes"]},
- {id:'projetos',label:'7000 / 7001 × PROJETOS',title:'Saldos por projeto',group:'Materiais e estoque',description:'Acompanhe saldos e devoluções ao Warehouse.',icon:ArrowDownLeft,keywords:["devolucao","devolução","físico","sistemico","sistêmico","posto","a","posto","carrinho"]},
- {id:'inventario',label:'INVENTÁRIO',title:'Inventário',group:'Materiais e estoque',description:'Materiais de maior valor do 7000 e 7001, com os postos.',icon:ClipboardList,keywords:["inventario","inventário","contagem","valor","caro","posto","7000","7001"]},
+ {id:'warehouse',label:'Warehouse',title:'Warehouse',group:'Materiais e estoque',description:'Confira o atendimento dos materiais por OP.',icon:Warehouse,keywords:["almoxarifado","armazem","armazém","faltantes"]},
+ {id:'projetos',label:'Saldo × Projetos',title:'Saldo 7000 / 7001 por projeto',group:'Materiais e estoque',description:'Acompanhe saldos e devoluções ao Warehouse.',icon:ArrowDownLeft,keywords:["devolucao","devolução","físico","sistemico","sistêmico","posto","a","posto","carrinho"]},
+ {id:'inventario',label:'Inventário',title:'Inventário',group:'Materiais e estoque',description:'Materiais de maior valor do 7000 e 7001, com os postos.',icon:ClipboardList,keywords:["inventario","inventário","contagem","valor","caro","posto","7000","7001"]},
  {id:'7000',label:'7000',title:'Depósito 7000',group:'Depósitos',description:'Materiais e saldos do depósito 7000.',icon:Package,keywords:["estoque","bc12","fabrica","fábrica","1","mb52","stock","inventory"]},
  {id:'7001',label:'7001',title:'Depósito 7001',group:'Depósitos',description:'Materiais e saldos do depósito 7001.',icon:Package,keywords:["estoque","bc22","fabrica","fábrica","2","mb52","stock","inventory"]},
  {id:'2000',label:'2000',title:'Depósito 2000',group:'Depósitos',description:'Disponibilidade de materiais no Warehouse.',icon:Package,keywords:["estoque","warehouse","mb52","stock","inventory"]},
  {id:'1500',label:'1500',title:'Depósito 1500',group:'Depósitos',description:'Consulte os materiais do depósito 1500.',icon:Package,keywords:["estoque","scrap","mb52","stock","inventory"]},
- {id:'baixas',label:'SCRAP FORM',title:'Scrap Form',group:'Documentos',description:'Formulários, PDFs, assinaturas e exportação.',icon:FileCheck2,keywords:["scrap","baixa","centro","custo","pdf","assinatura","formulario","formulário"]},
+ {id:'baixas',label:'Scrap Form',title:'Scrap Form',group:'Documentos',description:'Formulários, PDFs, assinaturas e exportação.',icon:FileCheck2,keywords:["scrap","baixa","centro","custo","pdf","assinatura","formulario","formulário"]},
  {id:'atualizar-saldos',label:'Atualizar saldos',title:'Atualizar saldos',group:'Documentos',description:'Acompanhe as consultas e atualizações do SAP.',icon:RefreshCw,keywords:["sap","t800","robo","robô","mb51","mb52","coois"]},
 ];
 const groups=['Produção','Materiais e estoque','Depósitos','Documentos'];
@@ -80,7 +80,11 @@ export default function ProductionNavigation({value,onNavigate,canUpdateSap,bran
    {compact&&<button ref={menuTrigger} type="button" className="production-menu-toggle" aria-label="Abrir navegação" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={()=>setMenuOpen(true)}><Menu size={20}/></button>}
    {brand}
    {!compact&&<Tabs activationMode="manual" value={value} onValueChange={navigate}><TabsList className="main-nav production-main-nav" variant="line" aria-label="Módulos da produção">
-    {available.map(item=><TabsTrigger key={item.id} value={item.id} title={item.title} data-group={item.group}>{item.group !== "Depósitos" && <item.icon size={15} aria-hidden="true"/>}{item.label}</TabsTrigger>)}
+    {available.map((item,index)=>{
+     const first=index>0&&available[index-1].group!==item.group;
+     return <Fragment key={item.id}>{first&&<span className="nav-divider" aria-hidden="true">{item.group==='Depósitos'?'Depósito':''}</span>}
+      <TabsTrigger value={item.id} title={item.title} data-group={item.group}>{item.label}</TabsTrigger></Fragment>;
+    })}
    </TabsList></Tabs>}
    <div className="classic-topbar-tools">
     <button ref={searchTrigger} type="button" className="header-button production-search-trigger" aria-label="Buscar módulo" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="Ir para… (Ctrl K)" onClick={openSearch}><Search size={16}/><span>Buscar módulo</span><kbd>Ctrl K</kbd></button>

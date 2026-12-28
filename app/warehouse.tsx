@@ -38,10 +38,10 @@ export default function Warehouse({rows,data,stocks,statuses,checks,ready,onSele
  }
  if(!ready)return <div className="empty warehouse-wait" role="status"><h3>Conferindo as marcações compartilhadas…</h3><p>O resumo aguarda os status das OPs e os itens OK para evitar solicitações já encerradas.</p></div>;
  return <section className="warehouse-panel" aria-label="Resumo consolidado para o Warehouse">
-  <div className="warehouse-heading"><div><p className="eyebrow">TODAS AS OPs DA BOM ATIVA</p><h3>Uma lista para o Warehouse</h3><p>Materiais, quantidades e ordens reunidos para o Lougas.</p></div><button className="primary" disabled={exporting||!filtered.length} onClick={exportExcel}><Download size={16}/>{exporting?'Exportando…':'Baixar planilha para o Lougas'}</button></div>
+  <div className="warehouse-heading"><div><h3>Materiais das OPs abertas</h3><p>{`O ${depot} cobre primeiro. Do 2000 entra só o que falta.`}</p></div><button className="primary" disabled={exporting||!filtered.length} onClick={exportExcel}><Download size={16}/>{exporting?'Exportando…':'Baixar planilha para o Lougas'}</button></div>
   {error&&<p className="notice" role="alert">{error}</p>}
   <div className="warehouse-filter-panel" role="search" aria-label="Filtros do Warehouse">
-   <div className="warehouse-filter-heading"><b>Encontre os materiais</b><button className="warehouse-clear-filters" disabled={!hasFilters} onClick={clearFilters}>Limpar filtros</button></div>
+   <div className="warehouse-filter-heading"><b>Filtros</b><button className="warehouse-clear-filters" disabled={!hasFilters} onClick={clearFilters}>Limpar filtros</button></div>
    <div className="warehouse-filters">
     <label>Material ou OP<input aria-label="Buscar no resumo Warehouse" placeholder="Código SAP, descrição ou ordem" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/></label>
     <label>Classe<select aria-label="Classe no Warehouse" value={selectedClass} onChange={e=>{setSelectedClass(e.target.value);setPage(0);}}><option value="all">Todas as classes</option>{['A','B','C','AB'].map(value=><option key={value} value={value}>{value==='AB'?'Classes A + B':`Classe ${value}`}</option>)}</select></label>

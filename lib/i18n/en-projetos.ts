@@ -1,5 +1,7 @@
 // PT → EN · 7000 × PROJETOS (BOMs do plano/OEBOM) e e-mail do GRÁFICO.
 export const text: Record<string, string> = {
+  "Análise do saldo": "Stock analysis",
+  "Responsável:": "Owner:",
   "Valor não disponível": "Value unavailable",
   "Detalhamento do estoque e das BOMs": "Stock and BOM details",
   "Necessidade dos modelos e controle das entregas": "Model requirements and delivery control",

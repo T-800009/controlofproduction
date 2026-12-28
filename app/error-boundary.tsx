@@ -16,7 +16,7 @@ export default class ErrorBoundary extends Component<{children:ReactNode},{faile
   if(!this.state.failed)return this.props.children;
   return <main className="app-recovery" role="alert">
    <section className="panel">
-    <p className="eyebrow">CONTROLE DE PRODUÇÃO · {PORTAL_VERSION}</p>
+    <p className="eyebrow">Controle de Produção · {PORTAL_VERSION}</p>
     <h1>Não foi possível exibir esta tela</h1>
     <p>Ocorreu um erro na interface. Recarregue para tentar novamente. Se continuar, envie um print desta mensagem.</p>
     {this.state.message&&<p><small>Detalhe: {this.state.message}</small></p>}

@@ -45,7 +45,7 @@ test('Navegação de produção: busca por tarefa abre o módulo com o teclado e
  await act(async()=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
  await ui.settle(()=>ui.container.querySelector('.ana-review'));
  assert.equal(new URL(location.href).searchParams.get('modulo'),'ana');
- assert.equal(ui.container.querySelector('.production-main-nav [data-state=active]').textContent,'CHECK BOMS');
+ assert.equal(ui.container.querySelector('.production-main-nav [data-state=active]').textContent,'Check BOMs');
  assert.equal(ui.container.querySelector('select[aria-label="BOM do CHECK BOMS"]').value,bom.id);
  assert.equal(document.querySelector('.production-command'),null);assert.deepEqual(writes,[]);ui.assertHealthy();
 });
@@ -78,7 +78,7 @@ test('Navegação de produção: menu compacto abre, navega e fecha sem ocultar 
  assert.equal(menu.querySelectorAll('[role=tab]').length,12);
  const target=[...menu.querySelectorAll('[role=tab]')].find(node=>node.textContent==='7001');
  await act(async()=>{target.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));target.click();});
- await ui.settle(()=>ui.container.querySelector('h1')?.textContent==='DEPÓSITO 7001 · BC10 / BC22');
+ await ui.settle(()=>ui.container.querySelector('h1')?.textContent==='Depósito 7001 · BC10 / BC22');
  assert.equal(document.querySelector('.production-mobile-nav'),null);
  assert.equal(new URL(location.href).searchParams.get('modulo'),'7001');
  assert.equal(ui.container.querySelector('.production-menu-toggle').getAttribute('aria-expanded'),'false');ui.assertHealthy();
@@ -803,7 +803,7 @@ test('MIGOs: paginação e filtro de classe mantêm o conjunto de materiais corr
 test('a BOM não derruba a tela inicial após a resposta da API',async t=>{
  const ui=await mount(t);await ui.settle(()=>ui.container.querySelector('.op-status-svg'));
  assert.match(ui.container.textContent,/BOM de teste/);
- assert.equal(ui.container.querySelector('.main-nav [data-state=active]').textContent,'GRÁFICO');
+ assert.equal(ui.container.querySelector('.main-nav [data-state=active]').textContent,'Gráfico');
  assert.match(ui.container.querySelector('button[aria-label="Atualizar dados"]').textContent,/Atualizar dados/);
  assert.equal(ui.container.querySelector('.main-panel'),null,'A tabela inativa não deve ser montada');
  assert.equal(ui.requests.some(url=>/automatic|coois|ana-source/.test(url)),false,'A atualização permanece manual');
@@ -824,7 +824,7 @@ test('BOM, visão geral, pendências, depósitos e CHECK BOMS navegam sem erro',
   assert.equal(ui.container.querySelector('h1').textContent,'DEPÓSITO '+depot);
   assert.match(ui.container.querySelector('.main-panel').textContent,/001-A/);
  }
- await ui.click('[role="tab"]','CHECK BOMS');
+ await ui.click('[role="tab"]','Check BOMs');
  await ui.settle(()=>ui.container.textContent.includes('CHECK BOMS ainda não foi carregado'));
  assert.equal(ui.container.querySelector('.main-panel'),null);
  assert.equal(ui.requests.some(url=>/automatic|coois|ana-source/.test(url)),false);
@@ -837,7 +837,7 @@ test('a atualização manual monta as pendências e o check da Ana',async t=>{
  await ui.click('button[aria-label="Atualizar dados"]');
  await openConsumption(ui);
  assert.ok(ui.requests.some(url=>url.startsWith('/api/automatic')));
- await ui.click('[role="tab"]','CHECK BOMS');
+ await ui.click('[role="tab"]','Check BOMs');
  await ui.settle(()=>ui.container.textContent.includes('Atualizar conferência'));
  await ui.click('.ana-actions button','Atualizar conferência');
  await ui.settle(()=>ui.container.querySelector('.ana-table tbody tr'));
@@ -864,7 +864,7 @@ test('gráfico consolidado usa a leitura manual e abre apenas os materiais da OP
  await ui.click('button[aria-label="Atualizar dados"]');
  await openConsumption(ui);
  const before=ui.requests.filter(url=>/automatic|coois/.test(url)).length;
- await ui.click('.main-nav [role="tab"]','GRÁFICO');
+ await ui.click('.main-nav [role="tab"]','Gráfico');
  await openConsumption(ui);
  assert.equal(ui.container.querySelectorAll('.op-progress-group').length,2);
  assert.equal(ui.container.querySelectorAll('.op-progress-svg').length,1);
@@ -876,7 +876,7 @@ test('gráfico consolidado usa a leitura manual e abre apenas os materiais da OP
  assert.match(location.search,/modulo=consumo/);
  const rows=ui.container.querySelectorAll('.shortage-scroll tbody tr');
  assert.equal(rows.length,1);assert.match(rows[0].textContent,/19000002316/);assert.match(rows[0].textContent,/001-A/);
- await ui.click('.main-nav [role="tab"]','GRÁFICO');
+ await ui.click('.main-nav [role="tab"]','Gráfico');
  await openConsumption(ui);
  assert.equal(ui.container.querySelectorAll('.op-progress-group').length,2);
  assert.match(location.search,/modulo=grafico/);
@@ -896,7 +896,7 @@ test('o gráfico limita a renderização e permite filtrar todas as OPs',async t
  }});
  await ui.click('button[aria-label="Atualizar dados"]');
  await openConsumption(ui);
- await ui.click('.main-nav [role="tab"]','GRÁFICO');
+ await ui.click('.main-nav [role="tab"]','Gráfico');
  assert.equal(ui.container.querySelectorAll('.op-progress-group').length,16);
  await ui.click('button[aria-label="Próximas OPs no gráfico"]');
  assert.equal(ui.container.querySelectorAll('.op-progress-group').length,4);
@@ -979,11 +979,11 @@ test('resposta antiga da BOM não sobrescreve o CHECK BOMS',async t=>{
  let resolveBom;
  const ui=await mount(t,{url:'https://portal.test/?modulo=consumo',respond(url){return url.pathname==='/api/data'&&url.search?new Promise(resolve=>{resolveBom=resolve;}):apiResponse(url);}});
  assert.match(ui.container.textContent,/Carregando a BOM salva/);
- await ui.click('[role="tab"]','CHECK BOMS');
+ await ui.click('[role="tab"]','Check BOMs');
  await act(async()=>resolveBom(Response.json(bom)));
  await ui.settle(()=>ui.container.querySelector('.ana-review'));
  assert.equal(ui.container.querySelector('.main-panel'),null);
- assert.equal(ui.container.querySelector('h1').textContent,'CHECK BOMS');
+ assert.equal(ui.container.querySelector('h1').textContent,'Check BOMs');
  ui.assertHealthy();
 });
 
@@ -1091,7 +1091,7 @@ test('administrador colore uma OP e o status persiste ao trocar de tela',async t
  assert.ok(first().classList.contains('status-waiting'));assert.equal(saved['19000002315'].status,'waiting');
  await ui.click('.op-card .op-status-button');await ui.click('.op-status-menu button','Concluída');
  assert.ok(first().classList.contains('status-complete'));
- await ui.click('.main-nav [role="tab"]','GRÁFICO');assert.match(ui.container.querySelector('.op-manual-summary').textContent,/Concluída/);
+ await ui.click('.main-nav [role="tab"]','Gráfico');assert.match(ui.container.querySelector('.op-manual-summary').textContent,/Concluída/);
  await ui.click('.main-nav [role="tab"]','BOM × OP');assert.ok(first().classList.contains('status-complete'));
  await ui.click('.op-card .op-status-button');await ui.click('.op-status-menu button','Não iniciada');assert.ok(first().classList.contains('status-not_started'));
  ui.assertHealthy();
@@ -1508,7 +1508,7 @@ test('Warehouse consolida saldo uma vez e retira OP encerrada sem reler as fonte
   }
   return warehouseApi(url);
  }});
- assert.equal(ui.container.querySelector('h1').textContent,'RESUMO WAREHOUSE');
+ assert.equal(ui.container.querySelector('h1').textContent,'Resumo para o Warehouse');
  assert.equal(ui.requests.some(url=>/automatic|coois/.test(url)),false);
  await ui.click('button[aria-label="Atualizar dados"]');await ui.settle(()=>ui.container.querySelector('.warehouse-table tbody tr'));
  const row=()=>ui.container.querySelector('.warehouse-table tbody tr');
@@ -1518,9 +1518,9 @@ test('Warehouse consolida saldo uma vez e retira OP encerrada sem reler as fonte
  await ui.click('.warehouse-table summary');await ui.settle(()=>ui.container.querySelector('.warehouse-table li'));
  assert.equal(ui.container.querySelectorAll('.warehouse-table li').length,2);
  const reads=ui.requests.filter(url=>url.includes('/api/automatic')).length;
- await ui.click('.main-nav [role="tab"]','GRÁFICO');
+ await ui.click('.main-nav [role="tab"]','Gráfico');
  await ui.click('.op-status-tile[data-op="19000002316"] .op-status-button');await ui.click('.op-status-menu button','Concluída');
- await ui.click('.main-nav [role="tab"]','WAREHOUSE');
+ await ui.click('.main-nav [role="tab"]','Warehouse');
  assert.match(row().querySelectorAll('td')[2].textContent,/^2/);assert.match(row().querySelector('.warehouse-request').textContent,/^0/);
  assert.match(ui.container.querySelector('.warehouse-criteria').textContent,/1 OPs concluídas/);
  assert.equal(ui.requests.filter(url=>url.includes('/api/automatic')).length,reads);
@@ -1538,7 +1538,7 @@ test('Warehouse respeita marcações OK compartilhadas e consulta não consegue 
  const row=ui.container.querySelector('.warehouse-table tbody tr');
  assert.match(row.querySelectorAll('td')[2].textContent,/^2/);assert.match(row.querySelector('.warehouse-request').textContent,/^0/);
  assert.match(ui.container.querySelector('.warehouse-criteria').textContent,/1 itens OK/);
- await ui.click('.main-nav [role="tab"]','GRÁFICO');
+ await ui.click('.main-nav [role="tab"]','Gráfico');
  assert.ok([...ui.container.querySelectorAll('.op-status-button')].every(button=>button.disabled));
  ui.assertHealthy();
 });
@@ -1605,7 +1605,7 @@ test('marcação de item altera Warehouse somente depois de salvar; falha não r
  fail=false;await ui.click('.shortage-scroll .manual-toggle');
  assert.doesNotMatch(ui.container.textContent,/Falha ao salvar marcação/);
  assert.equal(ui.container.querySelector('.manual-toggle').getAttribute('aria-pressed'),'true');
- await ui.click('.main-nav [role="tab"]','WAREHOUSE');await ui.settle(()=>ui.container.querySelector('.warehouse-table tbody tr'));
+ await ui.click('.main-nav [role="tab"]','Warehouse');await ui.settle(()=>ui.container.querySelector('.warehouse-table tbody tr'));
  assert.match(ui.container.querySelector('.warehouse-table tbody tr td:nth-child(3)').textContent,/^2/);
  assert.match(ui.container.querySelector('.warehouse-request').textContent,/^0/);
  ui.assertHealthy();
@@ -1874,7 +1874,7 @@ test('7000 × PROJETOS cruza o saldo com todas as BOMs, respeita os papéis e s�
  const ui=await mount(t,{url:'https://portal.test/?modulo=projetos',respond:url=>projectsApi(url)});
  await ui.settle(()=>ui.container.querySelectorAll('.stock-project-card').length===2);
  assert.equal(ui.container.querySelector('h1').textContent,'SALDO 7000 / 7001 × PROJETOS');
- assert.equal(ui.container.querySelector('.main-nav [aria-selected="true"]').textContent,'7000 / 7001 × PROJETOS');
+ assert.equal(ui.container.querySelector('.main-nav [aria-selected="true"]').textContent,'Saldo × Projetos');
  assert.equal(ui.requests.some(url=>/automatic/.test(url)),false,'Abrir a aba não lê Google Sheets');
  assert.equal(ui.requests.some(url=>/^\/api\/(data\?id=|op-status|checks)/.test(url)),false,'Link direto não baixa a BOM padrão antes do clique');
  await ui.click('.stock-projects-actions button','Analisar saldo 7000');
@@ -2512,8 +2512,8 @@ test('perfil consulta não vê o botão Tudo OK',async t=>{
 test('SCRAP FORM abre direto nos formulários e nunca lê a aba BAIXA CC',async t=>{
  const ui=await mount(t,{url:'https://portal.test/?modulo=baixas',respond:url=>url.pathname==='/api/scrap-forms'?Response.json({forms:[],canEdit:false,canDelete:false,role:'viewer'}):apiResponse(url)});
  await ui.settle(()=>ui.container.querySelector('.scrap-forms .empty'));
- assert.equal(ui.container.querySelector('h1').textContent,'SCRAP FORM');
- assert.equal(ui.container.querySelector('.main-nav [aria-selected="true"]').textContent,'SCRAP FORM');
+ assert.equal(ui.container.querySelector('h1').textContent,'Scrap Form');
+ assert.equal(ui.container.querySelector('.main-nav [aria-selected="true"]').textContent,'Scrap Form');
  assert.equal(ui.container.querySelector('.scrap-tabs'),null,'Sem a visão da planilha');
  const tabs=[...ui.container.querySelectorAll('.scrap-doc-tabs [role="tab"]')];
  assert.deepEqual(tabs.map(tab=>tab.querySelector('b').textContent),['Scrap Forms','Baixa em CC · FO.FI.C.007']);
@@ -2864,7 +2864,7 @@ test('SCRAP FORM: preenche pela BOM, aponta o que falta e gera o PDF sem campos 
  const server=scrapServer();
  const ui=await mount(t,{url:'https://portal.test/?modulo=baixas',respond:server.respond});
  await ui.settle(()=>ui.container.querySelector('.scrap-forms .empty'));
- assert.equal(ui.container.querySelector('h1').textContent,'SCRAP FORM');
+ assert.equal(ui.container.querySelector('h1').textContent,'Scrap Form');
  assert.match(ui.container.querySelector('.scrap-forms .empty').textContent,/Nenhum Scrap Form ainda/);
  await ui.click('.scrap-forms button','Novo Scrap Form');
  await ui.settle(()=>document.querySelector('.scrap-dialog .scrap-item'));
@@ -3568,7 +3568,7 @@ test('modo consulta: faixa de aviso, Entrar como ADM e nenhum botão de alterar;
  assert.equal(viewer.container.querySelector('form[action="/auth/logout"]'),null,'consulta aberta não tem Sair');
  assert.equal([...viewer.container.querySelectorAll('button')].some(b=>/Cadastrar nova BOM|Acesso$/.test(b.textContent.trim())),false,'sem cadastro nem Acesso');
  await viewer.click('[role="tab"]','7000');
- await viewer.settle(()=>viewer.container.querySelector('h1')?.textContent==='DEPÓSITO 7000');
+ await viewer.settle(()=>viewer.container.querySelector('h1')?.textContent==='Depósito 7000');
  assert.equal([...viewer.container.querySelectorAll('button')].some(b=>b.textContent.includes('Importar Excel')),false,'consulta não importa Excel');
  viewer.assertHealthy();
 });
@@ -4110,7 +4110,7 @@ test('BC22 usa apenas 7001 na BOM por OP e no resumo Warehouse',async t=>{
  assert.match(row.querySelector('.shortage-action').textContent,/2000 para o 7001/);
  assert.equal(ui.requests.some(url=>url==='/api/automatic?id=7000'),false);
  assert.equal(ui.container.querySelector('.main-nav [value="7001"]')?.textContent||[...ui.container.querySelectorAll('.main-nav [role="tab"]')].find(tab=>tab.textContent==='7001')?.textContent,'7001');
- await ui.click('.main-nav [role="tab"]','WAREHOUSE');await ui.settle(()=>ui.container.querySelector('.warehouse-panel'));
+ await ui.click('.main-nav [role="tab"]','Warehouse');await ui.settle(()=>ui.container.querySelector('.warehouse-panel'));
  const shared=[...ui.container.querySelectorAll('.warehouse-table tbody tr')].find(row=>row.querySelector('.code')?.textContent==='001-A');
  assert.match(ui.container.querySelector('.warehouse-table thead').textContent,/Saldo 7001/);
  assert.match(shared.querySelector('.warehouse-request').textContent,/1PCS/);ui.assertHealthy();

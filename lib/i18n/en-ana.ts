@@ -1,5 +1,6 @@
 // PT → EN · CHECK ANA (conferência, gráficos, observações, e-mail) e janela Acesso/uso do Cloudflare.
 export const text: Record<string, string> = {
+  "Materiais por OP": "Materials per order",
   "Analisar esta BOM": "Analyze this BOM",
   "BOM não lida:": "BOM not read:",
   "BOM pede": "BOM requires",
@@ -147,7 +148,7 @@ export const text: Record<string, string> = {
   "Esclarecimentos da conferência": "Check clarifications",
   "Analista: esclarecimentos e formulários": "Analyst: clarifications and forms",
   "Conferência de BOMs por OP e material: KOB1 × ZPP009, com referências MM60 e contexto COOIS.": "BOM check by order and material: KOB1 × ZPP009, with MM60 references and COOIS context.",
-  "Abrindo CHECK BOMS…": "Opening CHECK BOMS…",
+  "Abrindo Check BOMs…": "Opening CHECK BOMS…",
   "GRÁFICO / BOM × OP / WAREHOUSE / 7000 × PROJETOS / CHECK BOMS / 7000 / 2000 / 1500 / SCRAP FORM / BOM × VIN · versão": "CHART / BOM × ORDER / WAREHOUSE / 7000 × PROJECTS / CHECK BOMS / 7000 / 2000 / 1500 / SCRAP FORM / BOM × VIN · version",
   "Observação geral da OP:": "General order note:",
   "Não foi possível carregar os esclarecimentos.": "The clarifications could not be loaded.",

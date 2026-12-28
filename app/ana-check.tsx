@@ -277,7 +277,7 @@ export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange
  return <div className="ana-independent ana-review">
   <section className="ana-review-source" aria-label="Fontes da conferência">
    <div className="ana-source-title">
-     <h1>CHECK BOMS</h1>
+     <h1>Check BOMs</h1>
      <p>Materiais e OPs do BOM × OP conferidos com MB51, KOB1 e ZPP009</p>
    </div>
    <div className="ana-source-controls">
@@ -298,7 +298,7 @@ export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange
   <section className="panel ana-bom-scope" aria-label="BOM da conferência">
    <div className="ana-scope-row">
     <div className="ana-scope-picker">
-     <label>BOM do CHECK BOMS<select aria-label="BOM do CHECK BOMS" value={boms.length?bom:''} disabled={!bomsReady||!boms.length} onChange={event=>onBomChange(event.target.value)}>
+     <label>BOM da conferência<select aria-label="BOM do CHECK BOMS" value={boms.length?bom:''} disabled={!bomsReady||!boms.length} onChange={event=>onBomChange(event.target.value)}>
       {!boms.length&&<option value="">{bomsUnavailable?'BOMs indisponíveis':bomsReady?'Nenhuma BOM cadastrada':'Carregando BOMs…'}</option>}
       {boms.map(item=><option key={item.id} value={item.id}>{item.name} · {item.revision} · {item.ops?.length||0} OPs</option>)}
      </select></label>

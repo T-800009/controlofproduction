@@ -31,7 +31,7 @@ export default function AnaUpload({busy,onCompare}:{busy:boolean;onCompare:(kob:
  const picked=(source:Source)=>files[source]?.sheets.find(sheet=>sheet.name===files[source]!.selected);
  const kob=picked('KOB1'),zpp=picked('ZPP009'),locked=busy||reading!==null;
  return <section className="ana-upload panel" aria-label="Enviar KOB1 e ZPP009">
-  <div><p className="eyebrow">ARQUIVOS SAP</p><h3>Conferir arquivos diretamente</h3><p>Selecione a KOB1 e a ZPP009 do mesmo período. Excel (.xlsx/.xls), CSV ou TXT. Os arquivos são lidos neste navegador e precisam ser selecionados novamente ao recarregar.</p></div>
+  <div><h3>Conferir arquivos diretamente</h3><p>Selecione a KOB1 e a ZPP009 do mesmo período. Excel (.xlsx/.xls), CSV ou TXT. Os arquivos são lidos neste navegador e precisam ser selecionados novamente ao recarregar.</p></div>
   <div className="ana-upload-grid">{(['KOB1','ZPP009'] as const).map(source=>{
    const upload=files[source],error=errors[source],sheet=picked(source);
    return <div key={source}>

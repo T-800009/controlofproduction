@@ -216,7 +216,7 @@ export default function StockUpdater({depot,onNavigate}:Props){
       </div>
       <section className="sap-updater-panel sap-updater-other">
         <div><h2>Outros relatórios</h2><p>Importe os arquivos KOB1 e ZPP009 no CHECK BOMS.</p></div>
-        <button type="button" onClick={()=>onNavigate('ana')}>Abrir CHECK BOMS<ArrowUpRight size={15}/></button>
+        <button type="button" onClick={()=>onNavigate('ana')}>Abrir Check BOMs<ArrowUpRight size={15}/></button>
         <button type="button" disabled={!canRun||!fullConnector} onClick={()=>void start('SAP')}>Testar conexão SAP</button>
       </section>
     </>}

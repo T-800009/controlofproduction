@@ -10,6 +10,20 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-220 — Acabamento do portal
+
+Mudança só de aparência e de texto. Nenhuma consulta, cálculo, botão ou permissão mudou.
+
+- **`app/ficha.css`** é a última camada de estilo (carregada por `main.tsx` depois de `visual.css`). As cores ficam nas variáveis de `app/theme.css`, em claro e escuro.
+- **Letra Barlow** (e Barlow Semi Condensed nas tabelas), servida pelo próprio portal em `app/fonts/`. Licença OFL em `public/licenses/Barlow-OFL.txt`.
+- **Topo** em azul-aço, com as abas em uma linha e separadas por grupo. O Assistente PCP virou botão do topo e não cobre mais as tabelas.
+- **Faixa da BOM** dividida por linhas: BOM ativa, cadastro e última leitura.
+- **Indicadores** em uma régua só, no lugar de cartões soltos. Tabelas mais compactas, cantos retos, nenhuma letra abaixo de 12px.
+- **Textos**: títulos repetidos e frases longas saíram. As abas deixaram de ser escritas em maiúsculas ("Check BOMs", "Warehouse", "Scrap Form"; "7000 / 7001 × PROJETOS" virou "Saldo × Projetos").
+- **Tela de entrada** com as mesmas cores.
+
+---
+
 # MB51-219 — Queda da conexão do SAP: o robô percebe, entra de novo e continua
 
 - Erro **"connection to partner ... broken / WSAECONNRESET 10054"**: quem corta é o servidor do SAP ou a rede. O robô não evita a queda, mas agora não perde a fila por causa dela.

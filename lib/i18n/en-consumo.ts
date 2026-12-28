@@ -1,5 +1,11 @@
 // PT → EN · GRÁFICO, BOM × OP (pendências), WAREHOUSE, status das OPs, MB51 e SCRAP.
 export const text: Record<string, string> = {
+  "Clique em uma OP para ver os materiais. As marcações aparecem para toda a equipe.": "Click an order to see its materials. Marks are visible to the whole team.",
+  "Filtros": "Filters",
+  "Materiais das OPs abertas": "Materials of open orders",
+  "· confira na MB51": "· check in MB51",
+  "Excessos de entrega e de estoque": "Delivery and stock surpluses",
+  "O robô ainda não leu a MB51 no SAP.": "The robot has not read MB51 in SAP yet.",
   "A conexão com o SAP caiu": "The SAP connection dropped",
   "1 vez": "once",
   "nas últimas 24 horas.": "in the last 24 hours.",
@@ -617,6 +623,8 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "· MB51 consultada em {}": "· MB51 read on {}",
+  "O {} cobre primeiro. Do 2000 entra só o que falta.": "{} covers first. Only the shortage comes from 2000.",
   "{} vezes": "{} times",
   "{} · OP {} · {}{}": "{} · Order {} · {}{}",
   "A conexão com o SAP caiu. Entrando de novo para continuar: faltam {} OPs…": "The SAP connection dropped. Logging in again to continue: {} orders left…",
@@ -885,7 +893,7 @@ Object.assign(text,{
   "Conferência": "Review",
   "Outros relatórios": "Other reports",
   "Importe os arquivos KOB1 e ZPP009 no CHECK BOMS.": "Import KOB1 and ZPP009 files in CHECK BOMS.",
-  "Abrir CHECK BOMS": "Open CHECK BOMS",
+  "Abrir Check BOMs": "Open CHECK BOMS",
   "Testar conexão SAP": "Test SAP connection",
   "Cancelar atualização": "Cancel update",
   "Baixe a última versão gravada de cada relatório.": "Download the most recent saved version of each report.",

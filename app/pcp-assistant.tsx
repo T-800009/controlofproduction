@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {ArrowUpRight,BookOpen,Check,ChevronRight,CircleHelp,MessageCircle,Send,Sparkles,X} from 'lucide-react';
+import {ArrowUpRight,BookOpen,Check,ChevronRight,CircleHelp,MessageCircle,Send,X} from 'lucide-react';
 import {Dialog,DialogClose,DialogContent,DialogDescription,DialogTitle,DialogTrigger} from '@/components/ui/dialog';
 import {requestJson} from '@/lib/api';
 import {readPcpMigos} from '@/lib/automatic-worker-client';
@@ -139,7 +139,7 @@ export function PcpAssistant({screen,selectedOp,canOpenSap,onNavigate}:{screen:P
    onOpenAutoFocus={event=>{event.preventDefault();heading.current?.focus();}}
    onCloseAutoFocus={event=>{if(focusReturn.current?.isConnected){event.preventDefault();focusReturn.current.focus();}}}>
    <header className="pcp-assistant-head">
-    <span className="pcp-assistant-mark"><Sparkles size={22} aria-hidden="true"/></span>
+    <span className="pcp-assistant-mark"><CircleHelp size={22} aria-hidden="true"/></span>
     <div><DialogTitle ref={heading} tabIndex={-1}>Assistente PCP</DialogTitle>
     <DialogDescription>Ajuda do Controle de Produção</DialogDescription></div>
     <DialogClose asChild><button type="button" className="pcp-assistant-close" aria-label="Fechar Assistente PCP"><X size={20}/></button></DialogClose>

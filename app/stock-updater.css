@@ -2,7 +2,7 @@
 .sap-updater-summary,.sap-updater-grid{display:grid;gap:14px}
 .sap-updater-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
 .sap-updater-grid{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}
-.sap-updater-panel{min-width:0;padding:18px;background:var(--w-surface);border:1px solid rgb(var(--w-ink) / .14);border-radius:12px;color:var(--w-text)}
+.sap-updater-panel{min-width:0;padding:18px;background:var(--w-surface);border:1px solid rgb(var(--w-ink) / .14);border-radius:3px;color:var(--w-text)}
 .sap-updater-panel h2{margin:0;font-size:17px;color:var(--w-text)}
 .sap-updater-panel p,.sap-updater-panel small{margin:5px 0 0;color:var(--w-text-2);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 .sap-updater-status{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-content:start}
@@ -10,16 +10,16 @@
 .sap-updater-status strong{font-size:16px}
 .sap-updater-status button{grid-column:2;justify-self:start}
 .sap-updater-status>svg,.sap-updater-query header>svg,.sap-updater-progress>svg{color:var(--w-brand-text);margin-top:2px;flex:none}
-.sap-updater button,.sap-updater-download{min-height:34px;border-radius:7px;padding:7px 12px;font-size:12px;line-height:1.35}
+.sap-updater button,.sap-updater-download{min-height:34px;border-radius:3px;padding:7px 12px;font-size:12px;line-height:1.35}
 .sap-updater-download{display:inline-flex;align-items:center;gap:7px;text-decoration:none;font-weight:700;color:var(--w-brand-text);border:1px solid rgb(var(--w-ink) / .2)}
 .sap-updater-toolbar,.sap-updater-other,.sap-updater-progress,.sap-updater-record{display:flex;align-items:center;gap:12px;justify-content:space-between}
 .sap-updater-toolbar{flex-wrap:wrap}
 .sap-updater-toolbar .view-tabs{margin:0}
 .sap-updater-query header{display:flex;gap:12px;align-items:flex-start;margin-bottom:13px}
-.sap-updater-scope{padding:13px 14px;border-radius:8px;background:var(--w-surface-2);margin-bottom:13px}
+.sap-updater-scope{padding:13px 14px;border-radius:3px;background:var(--w-surface-2);margin-bottom:13px}
 .sap-updater-buttons{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:9px 0}
 .sap-updater-depot{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 9px;border-top:1px solid rgb(var(--w-ink) / .1);font-size:13px}
-.sap-updater-depot.selected{background:rgb(var(--w-brand-rgb) / .10);border-radius:7px;border-color:transparent}
+.sap-updater-depot.selected{background:rgb(var(--w-brand-rgb) / .10);border-radius:3px;border-color:transparent}
 .sap-updater-depot span{color:var(--w-text-2)}
 .sap-updater-other>div,.sap-updater-progress>div{flex:1}
 .sap-updater-progress.complete>svg,.sap-updater-record.complete b{color:var(--w-success-text)}
@@ -28,32 +28,32 @@
 .sap-updater-record time{color:var(--w-text-2);font-size:12px;text-align:right}
 .sap-updater-setup ol{list-style:decimal;margin:10px 0;padding-left:22px;color:var(--w-text-2);font-size:13px;line-height:1.7}
 .sap-updater-setup li::marker{color:var(--w-brand-text);font-weight:700}
-.sap-updater-code{display:flex;gap:9px;align-items:end;flex-wrap:wrap;padding:12px 14px;background:var(--w-surface-2);border-radius:8px}
+.sap-updater-code{display:flex;gap:9px;align-items:end;flex-wrap:wrap;padding:12px 14px;background:var(--w-surface-2);border-radius:3px}
 .sap-updater-code label{flex:1;min-width:210px;font-size:12px;color:var(--w-text-2)}
 .sap-updater-code input{display:block;width:100%;margin-top:5px;padding:8px;color:var(--w-text);border:1px solid rgb(var(--w-ink) / .2);font:12px ui-monospace,monospace}
-.sap-updater-code small{flex-basis:100%;font-size:11px}
+.sap-updater-code small{flex-basis:100%;font-size:12.5px}
 .stock-updater-open{white-space:nowrap}
 @media(max-width:870px){.sap-updater-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.sap-updater-status:last-child{grid-column:1/-1}}
 @media(max-width:620px){.sap-updater-summary,.sap-updater-grid{grid-template-columns:minmax(0,1fr)}.sap-updater-other,.sap-updater-progress{align-items:flex-start;flex-wrap:wrap}.sap-updater-other>div{flex-basis:100%}.sap-updater-panel{padding:15px}.sap-updater-toolbar .view-tabs{width:100%}}
 
 /* E-mail de faltas */
 .shortage-email h2{display:flex;align-items:center;gap:9px}
-.shortage-email-on{padding:2px 9px;border-radius:99px;font-size:11.5px;font-weight:700;color:var(--w-success-text);background:rgb(var(--w-success-rgb) / .14)}
+.shortage-email-on{padding:2px 9px;border-radius:99px;font-size:12.5px;font-weight:700;color:var(--w-success-text);background:rgb(var(--w-success-rgb) / .14)}
 .shortage-email-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 128px;gap:10px;margin:12px 0 4px}
 .shortage-email-fields label{font-size:12px;font-weight:600;color:var(--w-text-2)}
 .shortage-email-fields :is(input,select){display:block;width:100%;height:38px;margin-top:5px;padding:0 11px;font-size:13px}
 .shortage-email-preview label{display:flex;align-items:center;gap:8px;margin:10px 0 4px;font-size:12.5px;font-weight:600}
 .shortage-email-preview select{height:36px;max-width:100%;padding:0 10px}
-.shortage-email-preview iframe{display:block;width:100%;height:min(70vh,640px);margin-top:8px;border:1px solid var(--w-border);border-radius:10px;background:#fff}
+.shortage-email-preview iframe{display:block;width:100%;height:min(70vh,640px);margin-top:8px;border:1px solid var(--w-border);border-radius:3px;background:#fff}
 @media(max-width:620px){.shortage-email-fields{grid-template-columns:minmax(0,1fr)}}
 
-.migo-scope{margin:14px 0;padding:14px 16px;border:1px solid var(--w-border);border-radius:12px}
+.migo-scope{margin:14px 0;padding:14px 16px;border:1px solid var(--w-border);border-radius:3px}
 .migo-scope h3{margin:0 0 10px;font-size:14px;font-weight:700}
 .migo-scope-options{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.sap-updater .migo-scope-options button{min-height:36px;padding:0 14px;border:1px solid var(--w-border);border-radius:8px;background:transparent;color:var(--w-text);font-size:13px;font-weight:650}
+.sap-updater .migo-scope-options button{min-height:36px;padding:0 14px;border:1px solid var(--w-border);border-radius:3px;background:transparent;color:var(--w-text);font-size:13px;font-weight:650}
 .sap-updater .migo-scope-options button:hover:not(:disabled){background:var(--w-surface-2)}
 .sap-updater .migo-scope-options button[aria-pressed=true]{border-color:var(--w-action);background:var(--w-action);color:var(--w-on-brand)}
-.line-follow{margin:14px 0;padding:14px 16px;border-radius:12px;background:var(--w-surface-2)}
+.line-follow{margin:14px 0;padding:14px 16px;border-radius:3px;background:var(--w-surface-2)}
 .line-follow h3{display:flex;align-items:center;gap:9px;margin:0 0 6px;font-size:14px;font-weight:700}
 .line-follow-boms{list-style:none;margin:10px 0;padding:0;display:grid;gap:6px}
 .line-follow-boms li{display:grid;grid-template-columns:minmax(120px,auto) minmax(0,1fr) auto;gap:4px 14px;align-items:baseline;font-size:12.5px}
@@ -66,7 +66,7 @@
 .co11n-suggestions>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;margin-top:6px}
 .co11n-suggestions button{display:grid;justify-items:start;gap:1px;height:auto;padding:7px 12px;text-align:left;font-variant-numeric:tabular-nums}
 .co11n-suggestions button[aria-pressed=true]{outline:2px solid var(--w-brand)}
-.co11n-suggestions small{font-size:11px;font-weight:500;white-space:nowrap;color:var(--w-text-2)}
+.co11n-suggestions small{font-size:12.5px;font-weight:500;white-space:nowrap;color:var(--w-text-2)}
 .co11n-suggestions{margin-bottom:10px}.line-follow summary,.co11n-result summary{margin-top:8px}
 .co11n-result{padding:12px 14px}
 .co11n-result dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:2px 18px;margin:8px 0 0;font-size:12.5px}

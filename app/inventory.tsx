@@ -156,8 +156,8 @@ export default function Inventory(){
  return <section className="inventory panel" aria-busy={loading}>
   <div className="inventory-head">
    <div>
-    <h2><ClipboardList size={20} aria-hidden="true"/>Inventário em curva ABC · volume × valor</h2>
-    <p>Saldo livre do SAP nos depósitos 7000 e 7001 em curva ABC por volume × valor (quantidade × valor unitário): um item barato com muito volume também sobe, com os postos de cada material pelo Posto a Posto das BOMs.{readAt&&<> Saldo lido em {new Date(readAt).toLocaleString('pt-BR')}.</>} {postoCount?`${postoCount} fonte(s) de Posto a Posto lida(s) (etiquetas + planilha + BOMs).`:''}</p>
+    <h2><ClipboardList size={20} aria-hidden="true"/>Curva ABC por volume × valor</h2>
+    <p>Quantidade × valor unitário: item barato com muito volume também sobe.{readAt&&<> Saldo do SAP lido em {new Date(readAt).toLocaleString('pt-BR')}.</>}{postoCount?` Postos: ${postoCount===1?'1 fonte lida':`${postoCount} fontes lidas`}.`:''}</p>
    </div>
    <div className="inventory-actions">
     <button type="button" className="primary" disabled={loading} onClick={()=>void load(true)}><RefreshCw size={16} className={loading?'spin':''}/>{loading?step||'Lendo…':'Atualizar saldos'}</button>

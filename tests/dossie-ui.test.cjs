@@ -177,7 +177,7 @@ async function mount(t, { url = "https://portal.test/?modulo=dossie", viewer = f
 test("aba DOSSIÊ: colar a MB51, abrir, cobrar, responder e encerrar", async (t) => {
   const ui = await mount(t);
   await ui.settle(() => ui.container.textContent.includes("Nenhum dossiê ainda"), "(lista vazia)");
-  assert.equal(ui.container.querySelector("h1").textContent, "DOSSIÊ WAREHOUSE");
+  assert.equal(ui.container.querySelector("h1").textContent, "Dossiê Warehouse");
   // O DOSSIÊ saiu do menu (no lugar dele ficou BOM × VIN), mas continua abrindo pelo link ?modulo=dossie.
   assert.ok(![...ui.container.querySelectorAll(".main-nav [role=tab]")].some((tab) => tab.textContent === "DOSSIÊ"));
   assert.equal(ui.container.querySelector(".context-bar"), null, "sem seletor de BOM nesta aba");

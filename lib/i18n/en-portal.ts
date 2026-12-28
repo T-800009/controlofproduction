@@ -1,5 +1,24 @@
 // PT → EN · estrutura do portal, BOM × OP, depósitos, importação de BOM, acesso.
 export const text: Record<string, string> = {
+  "Saldo × Projetos": "Stock × Projects",
+  "Resumo para o Warehouse": "Warehouse summary",
+  "Devolução do 7000 para o 2000": "Return from 7000 to 2000",
+  "Utilização dos materiais": "Material usage",
+  "Controle de Produção ·": "Production Control ·",
+  "1 fonte lida": "1 source read",
+  "Curva ABC por volume × valor": "ABC curve by volume × value",
+  "Quantidade × valor unitário: item barato com muito volume também sobe.": "Quantity × unit value: a cheap item with high volume also ranks high.",
+  "1 BOM cadastrada": "1 registered BOM",
+  "Consultas ao SAP e rotinas automáticas.": "SAP queries and automatic routines.",
+  "Curva ABC dos depósitos 7000 e 7001, com o posto de cada material e a contagem física.": "ABC curve for depots 7000 and 7001, with each material's station and the physical count.",
+  "Disponibilidade do estoque": "Stock availability",
+  "Estoque": "Stock",
+  "Inventário": "Inventory",
+  "Materiais a solicitar, somando todas as OPs abertas da BOM.": "Materials to request, adding up all open orders of the BOM.",
+  "O que sobra em cada projeto e precisa voltar ao Warehouse, físico e no sistema.": "What is left in each project and must return to the Warehouse, physically and in the system.",
+  "Previsto na BOM comparado com o consumo do SAP, OP por OP.": "BOM plan compared with SAP consumption, order by order.",
+  "Scrap A-B e baixa em centro de custo (FO.FI.C.007), do preenchimento ao PDF assinado.": "A-B scrap and cost center write-off (FO.FI.C.007), from filling in to the signed PDF.",
+  "Gráfico": "Chart",
   "1 linha": "1 row",
   "1 chassi livre": "1 available chassis",
   "Focar na tabela": "Focus on table",
@@ -580,6 +599,9 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "Postos: {}.": "Stations: {}.",
+  "{} fontes lidas": "{} sources read",
+  "{} BOMs cadastradas": "{} registered BOMs",
   "Remover a confirmação manual do VIN {}?": "Remove the manual confirmation for VIN {}?",
   "Confirmar OP {} ↔ VIN {}? {}As datas originais não serão alteradas. Confirme somente com evidência do SAP ou da produção.": "Confirm order {} ↔ VIN {}? {}Original dates will be preserved. Confirm only with evidence from SAP or production.",
   "O vínculo automático anterior com OP {} será recalculado.": "The previous automatic match to order {} will be recalculated.",

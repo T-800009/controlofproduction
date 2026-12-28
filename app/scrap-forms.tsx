@@ -758,11 +758,9 @@ function ScrapFormList({
     <>
       <div className="warehouse-heading">
         <div>
-          <p className="eyebrow">FORMULÁRIO DE SCRAP A-B</p>
           <h3>Scrap Forms</h3>
           <p>
-            O portal preenche o formulário e gera o PDF sem campos automáticos. Cada responsável seleciona seu quadro no Adobe para assinar com certificado. O portal confere as
-            assinaturas do Adobe. Quando todos assinam, o PDF final fica guardado aqui.
+            Cada responsável assina no Adobe com o ID digital. O portal confere as assinaturas e guarda o PDF final.
           </p>
         </div>
         <div className="stock-projects-actions">
@@ -1043,12 +1041,9 @@ function CcFormList({
     <>
       <div className="warehouse-heading">
         <div>
-          <p className="eyebrow">FO.FI.C.007 - INVENTORY ADJUSTMENT</p>
           <h3>Baixa em centro de custo</h3>
           <p>
-            O portal monta o FO.FI.C.007 a partir dos Scrap Forms assinados, de uma planilha Excel (ex.: LOSS 7000), do PDF do Relatório de Avarias ou item a item, gera o PDF com os quatro
-            quadros de assinatura obrigatórios (Solicitante, Gestor, Warehouse e Financeiro) e guarda o PDF final quando todos
-            assinarem.
+            Monte pelos Scrap Forms assinados, por Excel, pelo PDF do Relatório de Avarias ou item a item. Assinam: Solicitante, Gestor, Warehouse e Financeiro.
           </p>
         </div>
         <div className="stock-projects-actions">

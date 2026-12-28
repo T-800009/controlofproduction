@@ -24,28 +24,28 @@
   }
 }
 /* A marca é o único vermelho do topo. */
-.shell .brand-icon.wbyd-mark { border: 0; border-radius: 9px; background: var(--w-byd); color: #ffffff; }
+.shell .brand-icon.wbyd-mark { border: 0; border-radius: 3px; background: var(--w-byd); color: #ffffff; }
 .shell .brand strong { font-weight: 700; letter-spacing: -.3px; }
-.shell .brand strong span { font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.shell .brand strong span { font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 
 /* Abas: texto simples; a aba aberta é a única peça cheia de cor. */
 .shell .main-nav button, .shell .main-nav button:hover { box-shadow: none !important; }
 .shell .main-nav button:after { display: none !important; }
 @media (min-width: 761px) {
   .shell .topbar .main-nav { height: auto !important; padding-block: 6px 10px !important; gap: 2px !important; }
-  .shell .topbar .main-nav button { height: 34px !important; padding: 0 13px !important; border-radius: 9px !important; font-size: 12.5px !important; font-weight: 600 !important; letter-spacing: 0 !important; }
+  .shell .topbar .main-nav button { height: 34px !important; padding: 0 13px !important; border-radius: 3px !important; font-size: 12.5px !important; font-weight: 600 !important; letter-spacing: 0 !important; }
 }
 .shell .topbar .main-nav button[data-state=active], .shell .topbar .main-nav button[data-state=active]:hover {
   background: var(--w-action) !important; color: #ffffff !important; font-weight: 650 !important; box-shadow: none !important;
 }
 
-.shell .header-button, .shell .header-right form button.header-button, .shell .plant, .shell .role-badge { border: 0 !important; box-shadow: none !important; border-radius: 9px !important; }
+.shell .header-button, .shell .header-right form button.header-button, .shell .plant, .shell .role-badge { border: 0 !important; box-shadow: none !important; border-radius: 3px !important; }
 .shell .header-button, .shell .header-right form button.header-button { background: var(--w-button) !important; color: var(--w-text) !important; }
 .shell .header-button:hover, .shell .header-right form button.header-button:hover { background: var(--w-button-hover) !important; }
 .shell .plant { background: transparent !important; color: var(--w-text-3) !important; }
 .shell .role-badge { height: 32px; background: rgb(var(--w-danger-rgb) / .12); letter-spacing: 0; }
 .shell .header-button kbd { background: transparent !important; border: 0 !important; color: var(--w-text-3) !important; box-shadow: none !important; }
-.lang-toggle, .theme-toggle { background: var(--w-button) !important; border: 0 !important; box-shadow: none !important; border-radius: 9px; }
+.lang-toggle, .theme-toggle { background: var(--w-button) !important; border: 0 !important; box-shadow: none !important; border-radius: 3px; }
 .lang-toggle button, .theme-toggle button { background: transparent !important; color: var(--w-text-3) !important; border: 0 !important; box-shadow: none !important; letter-spacing: 0; }
 .lang-toggle button[aria-pressed=true], .theme-toggle button[aria-pressed=true] { background: var(--w-pressed) !important; color: var(--w-text) !important; }
 
@@ -61,7 +61,7 @@
   border: 0 !important; box-shadow: none !important; border-radius: var(--w-radius) !important; background: var(--w-surface) !important;
 }
 .shell .panel .panel, .shell .panel .context-bar, .shell .panel .overview-panel, .shell .stat, .shell .overview-metric, .shell .op-progress-paper, .shell .op-status-figure, .shell .stock-project-role {
-  border: 0 !important; box-shadow: none !important; background: var(--w-surface-2) !important; border-radius: 12px !important;
+  border: 0 !important; box-shadow: none !important; background: var(--w-surface-2) !important; border-radius: 3px !important;
 }
 .shell > main > .stats .stat, .shell .stats:not(.panel .stats) .stat { background: var(--w-surface) !important; }
 .shell .stat.featured { border-top: 0 !important; background: rgb(var(--w-brand-rgb) / .10) !important; }
@@ -89,7 +89,7 @@
 
 /* Abas internas: a escolhida ganha fundo azul claro, as outras são só texto. */
 .shell .view-tabs button, .shell .shortage-view-tabs button, .shell .op-progress-mode button {
-  background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 9px !important; color: var(--w-text-2) !important; font-weight: 600;
+  background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 3px !important; color: var(--w-text-2) !important; font-weight: 600;
 }
 .shell .view-tabs, .shell .shortage-view-tabs { gap: 2px !important; }
 .shell .view-tabs button:hover, .shell .shortage-view-tabs button:hover, .shell .op-progress-mode button:hover { background: rgb(var(--w-ink) / .06) !important; }
@@ -111,7 +111,7 @@
 .shell .table-scroll-controls { background: transparent !important; }
 
 /* ---------- Avisos ---------- */
-.shell .notice { border: 0 !important; border-radius: 10px; background: rgb(var(--w-warning-rgb) / .14) !important; color: var(--w-text) !important; box-shadow: none; }
+.shell .notice { border: 0 !important; border-radius: 3px; background: rgb(var(--w-warning-rgb) / .14) !important; color: var(--w-text) !important; box-shadow: none; }
 .shell .notice.danger, .shell .notice.error { background: rgb(var(--w-danger-rgb) / .10) !important; color: var(--w-text) !important; }
 .shell .source-wait { border: 0 !important; background: var(--w-surface) !important; }
 
@@ -125,25 +125,25 @@
 .shell .status-waiting { --op-solid: var(--w-solid-warning); --op-on: var(--w-solid-warning-on); --op-text: var(--w-warning-text); }
 .shell .status-complete { --op-solid: var(--w-solid-success); --op-on: var(--w-solid-success-on); --op-text: var(--w-success-text); }
 .shell .status-not_started { --op-solid: var(--w-surface-3); --op-on: var(--w-text-2); --op-text: var(--w-text-2); }
-.shell .op-status-control .op-status-button { border: 0 !important; box-shadow: none !important; background: var(--op-solid) !important; color: var(--op-on) !important; border-radius: 8px !important; font-weight: 650; }
+.shell .op-status-control .op-status-button { border: 0 !important; box-shadow: none !important; background: var(--op-solid) !important; color: var(--op-on) !important; border-radius: 3px !important; font-weight: 650; }
 .shell .op-status-control .op-status-button i { background: currentColor; }
-.shell .op-status-menu { border: 0; border-radius: 10px; box-shadow: var(--w-shadow-md); }
+.shell .op-status-menu { border: 0; border-radius: 3px; box-shadow: var(--w-shadow-md); }
 .shell .op-status-menu button, .shell .op-status-text, .shell .op-status-legend span, .shell .op-status-tile .op-tile-open span, .shell .operational-op-row strong, .shell .operational-op-row .op-chart-label small, .shell .op-manual-summary button { color: var(--op-text) !important; }
 .shell .op-manual-summary button { border-color: transparent; }
-.shell .op-status-tile { border: 0; border-radius: 12px; background: var(--w-surface-2); }
-.shell .op-rail .op-card { border: 0 !important; border-radius: 12px; box-shadow: none !important; background: var(--w-surface-2) !important; }
+.shell .op-status-tile { border: 0; border-radius: 3px; background: var(--w-surface-2); }
+.shell .op-rail .op-card { border: 0 !important; border-radius: 3px; box-shadow: none !important; background: var(--w-surface-2) !important; }
 .shell .op-rail .op-card .op-select[aria-pressed=true] { background: transparent !important; box-shadow: none !important; }
 .shell .op-rail .op-card:has(.op-select[aria-pressed=true]) { box-shadow: 0 0 0 2px var(--w-brand) !important; }
 .shell .op-rail > button:first-child { border: 0 !important; box-shadow: none !important; }
 
 /* ---------- BOM × OP ---------- */
-.shell .migo-open { margin: 12px 20px; padding: 16px 18px; border: 0; border-radius: 12px; background: rgb(var(--w-danger-rgb) / .09); }
+.shell .migo-open { margin: 12px 20px; padding: 16px 18px; border: 0; border-radius: 3px; background: rgb(var(--w-danger-rgb) / .09); }
 .shell .migo-open h3 { font-size: 16px; font-weight: 700; color: var(--w-num-danger); }
 .shell .migo-open li { border-bottom-color: rgb(var(--w-danger-rgb) / .16); }
 .shell .migo-open li:last-child { border-bottom: 0; }
 .shell .shortage-details { border: 0 !important; background: transparent !important; }
-.shell .stock-rule-banner { border: 0 !important; border-radius: 12px; background: var(--w-surface-2) !important; }
-.shell .op-item-add, .shell .manual-bulk { border: 0 !important; box-shadow: none !important; font-size: 13px !important; font-weight: 600 !important; border-radius: 10px; }
+.shell .stock-rule-banner { border: 0 !important; border-radius: 3px; background: var(--w-surface-2) !important; }
+.shell .op-item-add, .shell .manual-bulk { border: 0 !important; box-shadow: none !important; font-size: 13px !important; font-weight: 600 !important; border-radius: 3px; }
 .shell .op-item-add { background: var(--w-button) !important; color: var(--w-text) !important; }
 .shell .op-item-add:hover:not(:disabled) { background: var(--w-button-hover) !important; }
 .shell .manual-bulk { background: rgb(var(--w-success-rgb) / .15) !important; color: var(--w-success-text) !important; }
@@ -159,7 +159,7 @@
 .shell .stock-filter-tabs button[aria-pressed=true] { background: var(--w-strong-bg) !important; color: var(--w-strong-fg) !important; }
 .shell .shortage-scroll tbody tr, .shell .shortage-scroll .stock-7000, .shell .shortage-scroll .stock-2000 { background: transparent; }
 .shell .shortage-scroll .table-scroll-body td:nth-child(2) { background: var(--w-surface); }
-.shell .shortage-scroll .manual-cell .part-actions button { white-space: normal; border: 0; background: var(--w-button); color: var(--w-text-2); border-radius: 7px; }
+.shell .shortage-scroll .manual-cell .part-actions button { white-space: normal; border: 0; background: var(--w-button); color: var(--w-text-2); border-radius: 3px; }
 .shell .shortage-scroll .manual-cell .part-actions button:hover:not(:disabled) { background: var(--w-button-hover); }
 .shell .mb51-status { border: 0 !important; border-radius: 99px !important; padding: 3px 10px !important; }
 .shell .mb51-status-complete { background: rgb(var(--w-success-rgb) / .14) !important; }
@@ -172,26 +172,26 @@
 .shell .inventory-scroll { border: 0; border-radius: 0; }
 .shell .inventory thead th { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; background: var(--w-surface); border-bottom-color: var(--w-border-strong); }
 .shell .inventory .depot { border: 0; background: var(--w-surface-2); }
-.shell .abc-card, .shell .abc-card:hover { border: 0; border-radius: 12px; padding: 14px 16px; }
+.shell .abc-card, .shell .abc-card:hover { border: 0; border-radius: 3px; padding: 14px 16px; }
 .shell .abc-card b { font-size: 15px; }
 .shell .abc-card.abc-a { background: rgb(var(--w-danger-rgb) / .10); } .shell .abc-card.abc-a b { color: var(--w-num-danger); }
 .shell .abc-card.abc-b { background: rgb(var(--w-warning-rgb) / .16); } .shell .abc-card.abc-b b { color: var(--w-num-warning); }
 .shell .abc-card.abc-c { background: rgb(var(--w-success-rgb) / .12); } .shell .abc-card.abc-c b { color: var(--w-num-success); }
 .shell .abc-card.is-active { box-shadow: 0 0 0 2px var(--w-brand); }
-.shell .abc-badge { border-radius: 8px; }
+.shell .abc-badge { border-radius: 3px; }
 .shell .abc-badge.abc-a { background: var(--w-solid-danger); color: var(--w-solid-danger-on); } .shell .abc-badge.abc-b { background: var(--w-solid-warning); color: var(--w-solid-warning-on); } .shell .abc-badge.abc-c { background: var(--w-solid-success); color: var(--w-solid-success-on); }
 
 /* ---------- Atualizar saldos ---------- */
 .shell .sap-updater-panel { padding: 20px 22px; }
 .shell .sap-updater-status h2 { letter-spacing: 0; font-weight: 600; }
-.shell .sap-updater button, .shell .sap-updater-download { border-radius: 9px; font-size: 12.5px; }
+.shell .sap-updater button, .shell .sap-updater-download { border-radius: 3px; font-size: 12.5px; }
 .shell .sap-updater-download { border: 0; background: var(--w-button); }
-.shell .sap-updater-scope, .shell .sap-updater-code { background: var(--w-surface-2); border-radius: 10px; }
+.shell .sap-updater-scope, .shell .sap-updater-code { background: var(--w-surface-2); border-radius: 3px; }
 .shell .sap-updater-buttons label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--w-text-2); }
 .shell .sap-updater-buttons select { height: 34px; padding: 0 9px; font-size: 13px; max-width: 100%; }
 .shell .migo-sim .migo-post:not(:disabled), .shell .co11n .migo-post:not(:disabled) { background: var(--w-solid-danger); border-color: transparent; color: var(--w-solid-danger-on); }
 .shell .migo-sim .migo-post:hover:not(:disabled), .shell .co11n .migo-post:hover:not(:disabled) { background: #b30c21; }
-.shell .migo-sim-op { border: 0; background: var(--w-surface-2); border-radius: 10px; }
+.shell .migo-sim-op { border: 0; background: var(--w-surface-2); border-radius: 3px; }
 .shell .migo-sim-op.is-posted { background: rgb(var(--w-success-rgb) / .10); }
 .shell .migo-sim-op.is-review { background: rgb(var(--w-warning-rgb) / .12); }
 .shell .migo-sim-op.is-error, .shell .migo-sim-op.is-uncertain { border: 0; background: rgb(var(--w-danger-rgb) / .10); }
@@ -199,14 +199,14 @@
 /* ---------- Blocos internos das outras abas: um só jeito, sem moldura ---------- */
 .shell :is(.warehouse-metrics article, .scrap-metrics article, .returns-kpis > *, .op-progress-totals article, .bom-vin-totals article, .supply-metrics > button, .stock-projects-metrics > *,
   .warehouse-filter-panel, .warehouse-criteria, .scrap-workflow, .scrap-section, .scrap-item, .scrap-adobe-help, .stock-projects-roles, .return-posto-source, .return-posto-tags, .returns-owner, .bom-vin-source) {
-  border: 0 !important; box-shadow: none !important; border-radius: 12px !important; background: var(--w-surface-2) !important;
+  border: 0 !important; box-shadow: none !important; border-radius: 3px !important; background: var(--w-surface-2) !important;
 }
-[data-slot=dialog-content] :is(.scrap-section, .scrap-item) { border: 0; background: var(--w-surface-2); border-radius: 12px; }
-.shell .scrap-filters { border: 0 !important; background: var(--w-surface-2) !important; border-radius: 12px !important; }
+[data-slot=dialog-content] :is(.scrap-section, .scrap-item) { border: 0; background: var(--w-surface-2); border-radius: 3px; }
+.shell .scrap-filters { border: 0 !important; background: var(--w-surface-2) !important; border-radius: 3px !important; }
 .shell :is(.returns-hub, .supply-dashboard) { border: 0; padding-inline: 0; background: transparent; box-shadow: none; }
 .shell :is(.supply-metrics > .supply-critical, .returns-kpis > .returns-danger) { background: rgb(var(--w-danger-rgb) / .10) !important; }
 .shell :is(.supply-metrics > .supply-surplus, .stock-projects-metrics .metric-return) { background: rgb(var(--w-warning-rgb) / .16) !important; }
-.shell .returns-policy { border: 0 !important; border-radius: 12px; background: rgb(var(--w-warning-rgb) / .14) !important; }
+.shell .returns-policy { border: 0 !important; border-radius: 3px; background: rgb(var(--w-warning-rgb) / .14) !important; }
 .shell .returns-eyebrow { letter-spacing: 0; font-size: 12px; font-weight: 600; }
 .shell .op-progress-totals article.status-complete strong { color: var(--w-num-success) !important; }
 .shell .op-progress-totals article.status-waiting strong { color: var(--w-num-warning) !important; }
@@ -226,7 +226,7 @@
 
 @media (max-width: 720px) {
   .shell .topbar { padding-bottom: 8px !important; }
-  .shell .topbar .main-nav button { border-radius: 9px !important; background: transparent !important; }
+  .shell .topbar .main-nav button { border-radius: 3px !important; background: transparent !important; }
   .shell .topbar .main-nav button[data-state=active] { background: var(--w-action) !important; }
 }
 @media (prefers-reduced-motion: reduce) { :is(.shell, [data-slot=dialog-content]) :where(button:not([class]):active:not(:disabled)) { transform: none; } }

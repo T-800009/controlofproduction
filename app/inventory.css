@@ -5,17 +5,17 @@
 .inventory-actions{display:flex;gap:8px;flex-wrap:wrap}
 .inventory-actions button{display:inline-flex;align-items:center;gap:6px}
 .inventory-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.inventory-filters .search{flex:1 1 280px;display:flex;align-items:center;gap:8px;padding:0 12px;min-height:40px;border:1px solid var(--w-border);border-radius:8px;background:var(--w-surface)}
+.inventory-filters .search{flex:1 1 280px;display:flex;align-items:center;gap:8px;padding:0 12px;min-height:40px;border:1px solid var(--w-border);border-radius:3px;background:var(--w-surface)}
 .inventory-filters .search input{flex:1;border:0;background:transparent;color:var(--w-text);min-height:38px;outline:0}
-.inventory-filters select{min-height:40px;padding:0 10px;border-radius:8px;border:1px solid var(--w-border);background:var(--w-surface);color:var(--w-text)}
+.inventory-filters select{min-height:40px;padding:0 10px;border-radius:3px;border:1px solid var(--w-border);background:var(--w-surface);color:var(--w-text)}
 .inventory-totals{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:.8125rem;color:var(--w-text-2)}
 .inventory-totals b{color:var(--w-text)}
 .inventory-totals .is-neg b{color:var(--w-danger-text)}
 .inventory-totals .is-pos b{color:var(--w-success-text)}
 .inventory-totals .link{background:none;border:0;padding:0;color:var(--w-brand-text);text-decoration:underline;cursor:pointer;font-size:.8125rem}
-.inventory-scroll{overflow:auto;max-height:70vh;border:1px solid var(--w-border);border-radius:10px}
+.inventory-scroll{overflow:auto;max-height:70vh;border:1px solid var(--w-border);border-radius:3px}
 .inventory table{width:100%;border-collapse:collapse;font-size:.8125rem;font-variant-numeric:tabular-nums}
-.inventory thead th{position:sticky;top:0;z-index:1;background:var(--w-head,var(--w-surface-2));text-align:left;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--w-text-2);padding:10px 12px;border-bottom:1px solid var(--w-border)}
+.inventory thead th{position:sticky;top:0;z-index:1;background:var(--w-head,var(--w-surface-2));text-align:left;font-size:.72rem;text-transform:none;letter-spacing:.04em;color:var(--w-text-2);padding:10px 12px;border-bottom:1px solid var(--w-border)}
 .inventory td{padding:10px 12px;border-bottom:1px solid var(--w-border);vertical-align:top}
 .inventory tbody tr:hover{background:rgb(var(--w-brand-rgb) / .05)}
 .inventory .num{text-align:right;white-space:nowrap}
@@ -25,11 +25,11 @@
 .inventory .rank{color:var(--w-text-3);width:34px}
 .inventory .code{font-weight:700}
 .inventory .eng-pn{display:block;margin-top:3px;font-size:.78rem;font-weight:600;color:var(--w-text-2);letter-spacing:.2px;overflow-wrap:anywhere}
-.inventory .depot{display:inline-block;padding:2px 7px;border-radius:6px;border:1px solid var(--w-border);font-weight:700;font-size:.72rem}
+.inventory .depot{display:inline-block;padding:2px 7px;border-radius:3px;border:1px solid var(--w-border);font-weight:700;font-size:.72rem}
 .inventory .places{min-width:220px}
-.inventory .places span{display:inline-flex;align-items:center;gap:4px;margin:0 6px 4px 0;padding:2px 7px;border-radius:6px;background:var(--w-surface-2);font-size:.75rem;white-space:nowrap}
+.inventory .places span{display:inline-flex;align-items:center;gap:4px;margin:0 6px 4px 0;padding:2px 7px;border-radius:3px;background:var(--w-surface-2);font-size:.75rem;white-space:nowrap}
 .inventory .places em{color:var(--w-text-3);font-size:.75rem}
-.inventory td input{width:86px;min-height:32px;padding:0 8px;text-align:right;border:1px solid var(--w-border);border-radius:6px;background:var(--w-surface);color:var(--w-text);font:inherit}
+.inventory td input{width:86px;min-height:32px;padding:0 8px;text-align:right;border:1px solid var(--w-border);border-radius:3px;background:var(--w-surface);color:var(--w-text);font:inherit}
 .inventory tr.is-ok td:last-child b{color:var(--w-success-text)}
 .inventory tr.is-diff td:last-child b{color:var(--w-danger-text)}
 .inventory .empty{text-align:center;color:var(--w-text-3);padding:28px}
@@ -43,11 +43,11 @@
 .inventory .places span{white-space:normal}
 .inventory td:nth-child(3),.inventory th:nth-child(3){width:60%}.inventory .places,.inventory th:nth-child(8){width:40%;min-width:320px}
 .inventory-abc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.abc-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;border-radius:10px;border:1px solid var(--w-border);background:var(--w-surface);color:var(--w-text);text-align:left;cursor:pointer;border-left-width:4px}
+.abc-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;border-radius:3px;border:1px solid var(--w-border);background:var(--w-surface);color:var(--w-text);text-align:left;cursor:pointer;border-left-width:4px}
 .abc-card b{font-size:.9rem}.abc-card span{font-size:.8125rem;font-variant-numeric:tabular-nums}.abc-card small{font-size:.72rem;color:var(--w-text-3)}
 .abc-card.is-active{background:rgb(var(--w-brand-rgb) / .1);box-shadow:0 0 0 1px rgb(var(--w-brand-rgb) / .5)}
 .abc-card.abc-a{border-left-color:#e5484d}.abc-card.abc-b{border-left-color:#f5a524}.abc-card.abc-c{border-left-color:#30a46c}
-.abc-badge{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:6px;font-weight:800;font-size:.8rem;color:#fff}
+.abc-badge{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:3px;font-weight:800;font-size:.8rem;color:#fff}
 .abc-badge.abc-a{background:#c8333a}.abc-badge.abc-b{background:#b7791f}.abc-badge.abc-c{background:#23845a}
 @media(max-width:760px){.inventory-abc{grid-template-columns:1fr}}
 .shell .inventory table th:first-child,.shell .inventory table td:first-child{width:44px;min-width:0!important;max-width:none;white-space:nowrap!important}

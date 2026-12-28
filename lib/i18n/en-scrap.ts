@@ -1,5 +1,7 @@
 // PT → EN · SCRAP FORM, Baixa em CC (FO.FI.C.007), importação e conferência de PDFs.
 export const text: Record<string, string> = {
+  "Cada responsável assina no Adobe com o ID digital. O portal confere as assinaturas e guarda o PDF final.": "Each approver signs in Adobe with their digital ID. The portal checks the signatures and keeps the final PDF.",
+  "Monte pelos Scrap Forms assinados, por Excel, pelo PDF do Relatório de Avarias ou item a item. Assinam: Solicitante, Gestor, Warehouse e Financeiro.": "Build it from signed Scrap Forms, Excel, the Damage Report PDF or item by item. Signed by: Requester, Manager, Warehouse and Finance.",
   "Chefe da Qualidade": "Head of Quality",
   "quem assinou": "the signer",
   "ID digital a confirmar ·": "Digital ID to confirm ·",

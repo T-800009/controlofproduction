@@ -583,11 +583,7 @@ export default function StockProjects({initialProject,initialOp}:{initialProject
     <section className="shortages panel stock-projects" aria-label={`Saldo ${depot} por projeto`}>
       <div className="warehouse-heading">
         <div>
-          <p className="eyebrow">CONTROLE DE DEVOLUÇÕES · WAREHOUSE</p>
-          <h3>Conferência e retorno dos materiais</h3>
-          <p>
-            Selecione o projeto e a OP, confira o excedente e acompanhe o retorno físico e sistêmico ao Warehouse.
-          </p>
+          <h3>Análise do saldo</h3>
         </div>
         <div className="stock-projects-actions">
           <label>Fábrica do saldo <select aria-label="Fábrica do saldo" value={depot} disabled={busy} onChange={e=>{run.current++;setDepot(e.target.value as ProductionDepot);setLoaded(null);setSupplyAudit(null);setError('');setPage(0);}}>{PRODUCTION_DEPOTS.map(factory=><option key={factory.id} value={factory.id}>{factory.label}</option>)}</select></label>
