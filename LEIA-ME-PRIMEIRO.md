@@ -10,6 +10,19 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-219 — Queda da conexão do SAP: o robô percebe, entra de novo e continua
+
+- Erro **"connection to partner ... broken / WSAECONNRESET 10054"**: quem corta é o servidor do SAP ou a rede. O robô não evita a queda, mas agora não perde a fila por causa dela.
+- Caiu **antes do Registrar**: nada foi gravado naquela OP. Com o login do SAP salvo (`Configurar-Automatico.cmd`), ele espera 30 segundos, entra de novo e segue com as OPs que faltam. A OP que derrubou volta uma vez, no fim da fila; se derrubar de novo, fica para a próxima rodada. Cinco quedas na mesma rodada param tudo.
+- Caiu **com o Registrar já enviado**: ninguém sabe se o SAP gravou. Os registros ficam travados até você conferir na MB51, como antes.
+- `sap-queda.ps1`: o aviso do SAP segura o robô até alguém clicar em OK. Quando a tela para de andar, este script procura **só esse aviso** (janela do SAP com o texto da conexão) e clica em OK. O que fechou fica em `%LOCALAPPDATA%\WBYD-Atualizar-Saldos\quedas-sap.log`.
+- Em Consumo na MIGO, o site mostra as quedas das últimas 24 horas: horário, OP e **passo exato** (abrir a OP, rolar, Enter, Verificar, ordenar, Registrar).
+- O robô não mexe mais no tamanho da janela do SAP.
+- Item de estorno interrompido por queda não espera mais 24 horas para tentar de novo.
+- **O conector do Windows mudou**: baixe o novo em Atualizar saldos.
+
+---
+
 # MB51-218 — MB51 do robô só com as OPs do BOM × OP
 
 - O robô coloca no campo **Ordem** da MB51 só as OPs das BOMs do **BOM × OP** que ainda não estão Concluídas. A COOIS não entra mais nessa escolha: com a COOIS antiga, OP nova do BOM × OP ficava de fora da leitura.

@@ -75,3 +75,4 @@
 .co11n-log{margin-top:8px}
 @media(max-width:620px){.line-follow-boms li{grid-template-columns:minmax(0,1fr) auto}.line-follow-boms span{grid-column:1/-1;grid-row:2}}
 .sap-updater-orders{margin:10px 0}.sap-updater-orders summary{cursor:pointer;font-size:13px;font-weight:600}.sap-updater-orders p{margin:8px 0 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.migo-drops{display:block}.migo-drops p{margin:0}.migo-drops ul{margin:8px 0 0;padding-left:18px;font-variant-numeric:tabular-nums}

@@ -261,7 +261,9 @@ test('conector baixado aponta para o site atual e traz o modo automático',async
  const bytes=Buffer.from(await download.arrayBuffer()),text=bytes.toString('latin1');
  assert.ok(text.includes('var PORTAL='+JSON.stringify(origin)),'PORTAL trocado pela origem');
  assert.ok(!text.includes('wesleyoriginal31'));
- for(const name of ['Configurar-Automatico.cmd','Configurar-Automatico.ps1','sap-login.vbs'])assert.ok(text.includes(name),name);
+ for(const name of ['Configurar-Automatico.cmd','Configurar-Automatico.ps1','sap-login.vbs','sap-queda.ps1'])assert.ok(text.includes(name),name);
+ // O aviso de queda é o único que o robô fecha sozinho, e só pelo texto dele.
+ const drop=text.slice(text.indexOf('sap-queda.ps1'));assert.ok(drop.includes("if ($text -notmatch 'connection to partner|partner .+ (broken|not reached)|WSAECONN|WSAETIMEDOUT') { continue }"));
  assert.ok(text.includes('\xef\xbb\xbf# WBYD'),'ps1 com BOM UTF-8');
  assert.ok(!/sap-login\.xml"?\s*,\s*"[^"]/.test(text)&&!text.includes('sap-login.xml":'),'o pacote não leva login salvo');
 });
@@ -413,6 +415,39 @@ test('MIGO com mais de 400 linhas: tudo entra no BOM × OP; lista cortada do con
  assert.equal(old.cut,true);
  const {statuses}=await storage.listOpStatuses(f.db,'consumo:bc12-longa');
  assert.equal(statuses[ops[0]].status,'complete');assert.equal(statuses[ops[1]].status,'waiting','400 linhas do conector antigo: ainda falta ler o resto');
+});
+
+test('queda do SAP: entra de novo e segue a fila; a OP que derrubou volta uma vez; no Registrar trava para conferir',async t=>{
+ const f=await fixture(t),ops=['19000009001','19000009002','19000009003'],features=['migo-sim','migo-post','auto-login'];
+ await storage.save(f.db,{id:'consumo:bc12-queda',name:'BC12S01 teste',revision:'9000',source:'Teste',ops,version:'new',rows:[{id:'1',material:'10000001-00',description:'Peça sintética',unit:'PCS',classification:'C',required:1,consumption:Object.fromEntries(ops.map(op=>[op,0]))}]});
+ for(const op of ops)await storage.updateOpStatus(f.db,'consumo:bc12-queda',op,'waiting');
+ const {token}=await f.pair(2);let known=features;
+ const poll=async()=>(await (await f.native('poll',{features:known},token)).json()).job,state=async()=>(await f.api()).json();
+ const lost=(op,status='error',step='Enter depois de preencher (1 linhas)')=>({lost:true,halted:true,step,op,status,message:'caiu',lines:[]});
+ const posted=(op,n)=>({op,status:'posted',complete:true,document:'490000000'+n,message:'',lines:[{line:1,material:'10000001-00',description:'X',proposed:1,consumed:1,unit:'PCS',state:'ok'}]});
+ const finish=async(job,rows)=>assert.equal((await f.native('complete',{id:job.id,rows},token)).status,200);
+ const start=async()=>{await f.api({action:'cancel'});await poll();assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,202);return poll();};
+ let job=await start();const first=job.migo.map(order=>order.op);assert.equal(first.length,3);
+ await finish(job,[posted(first[0],1),lost(first[1])]);
+ let now=await state();
+ assert.match(now.activity[0].message,/caiu na OP \d+, no passo "Enter depois de preencher \(1 linhas\)"; nada foi registrado nela\. O robô entra de novo e continua: faltam 2 OPs/);
+ assert.deepEqual(now.drops.map(drop=>[drop.op,drop.uncertain]),[[first[1],undefined]]);assert.equal(now.migoHold,undefined);
+ job=await poll();assert.equal(job.depot,'MIGO');assert.equal(job.post,true);
+ assert.deepEqual(job.migo.map(order=>order.op),[first[2],first[1]],'a que já saiu não volta; a que derrubou vai para o fim');
+ await finish(job,[posted(first[2],2),lost(first[1])]);
+ now=await state();assert.match(now.activity[0].message,/Caiu duas vezes nela, então o robô não tenta de novo/);assert.equal(now.drops.length,2);
+ assert.equal((await poll()).depot,'MB51','segue para a MB51 sem insistir na mesma OP');
+ // Sem o login salvo não adianta insistir: para e diz o que fazer.
+ known=features.slice(0,2);job=await start();
+ await finish(job,[lost(job.migo[0].op)]);
+ now=await state();assert.match(now.activity[0].message,/Abra o SAP e mande registrar de novo.*Configurar-Automatico\.cmd/);
+ assert.equal((await poll()).depot,'MB51');
+ // Caiu com o Registrar enviado: ninguém sabe se gravou. Trava, mesmo com login salvo.
+ known=features;job=await start();
+ await finish(job,[lost(job.migo[0].op,'uncertain','Registrar')]);
+ now=await state();assert.ok(now.migoHold);assert.equal(now.drops[0].uncertain,true);
+ assert.equal((await poll()).depot,'MB51');await f.api({action:'cancel'});
+ assert.equal((await f.api({action:'start',depot:'MIGO',post:true})).status,409);
 });
 
 test('pacote do conector: Registrar só existe em MigoPost, no modo de registro e depois do Verificar',()=>{

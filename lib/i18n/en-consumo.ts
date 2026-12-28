@@ -1,5 +1,9 @@
 // PT → EN · GRÁFICO, BOM × OP (pendências), WAREHOUSE, status das OPs, MB51 e SCRAP.
 export const text: Record<string, string> = {
+  "A conexão com o SAP caiu": "The SAP connection dropped",
+  "1 vez": "once",
+  "nas últimas 24 horas.": "in the last 24 hours.",
+  "Quem corta é o servidor do SAP ou a rede, não a MIGO. Se for sempre no mesmo passo, mostre esta lista para a TI.": "The SAP server or the network cuts it, not MIGO. If it is always at the same step, show this list to IT.",
   "OPs do BOM × OP": "BOM × Order orders",
   "Lendo as OPs…": "Reading the orders…",
   "Nenhuma OP em andamento": "No order in progress",
@@ -613,6 +617,9 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "{} vezes": "{} times",
+  "{} · OP {} · {}{}": "{} · Order {} · {}{}",
+  "A conexão com o SAP caiu. Entrando de novo para continuar: faltam {} OPs…": "The SAP connection dropped. Logging in again to continue: {} orders left…",
   "{} OPs vão para a MB51": "{} orders go to MB51",
   "{} OPs Concluídas ficam com a última leitura.": "{} Completed orders keep the last reading.",
   "Aguardando o Windows executar a MB51 de {} OPs do BOM × OP…": "Waiting for Windows to run MB51 for {} BOM × Order orders…",

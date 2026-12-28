@@ -117,14 +117,14 @@ export function reversalOutcome(raw:unknown,items:ExtraRunItem[],post:boolean,at
   const key=extraKey(item.op,item.material),own=lines.filter(entry=>entry.key===key).map(({line})=>{
    const row=answers.get(line.n),document=/^\d{10}$/.test(String(row?.document||''))?String(row.document):'';
    const status=!row?'missing':row.status==='posted'?(post&&document?'posted':'uncertain'):['checked','uncertain'].includes(row.status)?row.status:'error';
-   return {line,status,document,message:clean(row?.message,400)};
+   return {line,status,document,message:clean(row?.message,400),lost:row?.lost===true};
   });
   const posted=own.filter(entry=>entry.status==='posted'),documents=posted.map(entry=>entry.document).join(', '),bad=own.find(entry=>entry.status==='uncertain')||own.find(entry=>entry.status==='error');
   if(posted.length)result.posted.push({op:item.op,material:item.material,quantity:posted.reduce((sum,entry)=>sum+entry.line.quantity,0),document:documents,at});
   if(own.some(entry=>entry.status==='uncertain')&&!result.uncertain)result.uncertain=`OP ${item.op}, material ${item.material}: ${bad!.message||'o SAP não confirmou o estorno.'}`;
   const state=own.some(entry=>entry.status==='uncertain')?'uncertain' as const:bad||own.some(entry=>entry.status==='missing')?'error' as const:posted.length===own.length?'reversed' as const:'checked' as const;
   const message=(posted.length&&state!=='reversed'?`Estornado só em parte (${documents}). `:'')+(bad?.message||(state==='error'?'O robô parou antes desta linha.':own.at(-1)?.message||''));
-  result.items.set(key,{state,document:documents,message,refused:state==='error'&&!!bad});
+  result.items.set(key,{state,document:documents,message,refused:state==='error'&&!!bad&&!bad.lost});
  }
  return result;
 }

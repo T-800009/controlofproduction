@@ -17,14 +17,14 @@ import {externalRecipients,MAX_RECIPIENTS,parseRecipients} from '../lib/email-re
 import {stockModule} from '../lib/stock-modules.ts';
 import {
   activeStockJob,sapMb51Rows,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
-  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type Mb51Orders,type RoundRequest,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
+  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type Mb51Orders,type RoundRequest,type SapDrop,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
 } from '../lib/stock-updater.ts';
 import {EXTRA_AUTO_LIMIT,EXTRA_MAIL_DAYS,extraKey,type ExtraRun,type ExtraRunItem,type ExtraSettings} from '../lib/extra-consumption.ts';
 import {extraItems,inboxProblem,inboxReading,listReversals,readExtraRun,releaseReversals,reversalLines,reversalOutcome,saveExtraRun,saveReversals,startItems} from './extra';
 import {connectorZip} from '../lib/connector-zip.ts';
 import {CONNECTOR_FILES} from './stock-connector-source';
 
-type Agent={hash:string;expires:number;seen:number;protocol?:number;paired?:number;migo?:boolean;email?:boolean;co11n?:boolean;extra?:boolean};
+type Agent={hash:string;expires:number;seen:number;protocol?:number;paired?:number;migo?:boolean;email?:boolean;co11n?:boolean;extra?:boolean;/** O login do SAP está salvo neste Windows: depois de uma queda ele entra sozinho. */login?:boolean};
 /** A conexão do Windows se renova a cada contato (8 h de folga), até 30 dias após o pareamento. */
 const AGENT_WINDOW=8*3600_000,AGENT_MAX=30*24*3600_000;
 function touchAgent(agent:Agent,now=Date.now()){agent.seen=now;agent.expires=Math.max(agent.expires,Math.min((agent.paired??agent.expires-AGENT_WINDOW)+AGENT_MAX,now+AGENT_WINDOW));}
@@ -41,6 +41,8 @@ type State={
   /** 10, 20, 30 ou todas. Sem isso, vale o BOM × VIN (line.enabled) ou só as amarelas. */
   migoScope?:Exclude<MigoScope,'yellow'|'line'>;
   migoHold?:MigoHold;
+  /** Últimas quedas da conexão com o SAP, a mais nova primeiro. */
+  drops?:SapDrop[];
   email?:EmailSettings;
   /** Fim da rodada, esperando um portal aberto como ADM. */
   round?:RoundRequest;
@@ -108,7 +110,7 @@ function publicState(state:State):UpdaterStatus{
     connected,agentExpiresAt:agent?new Date(agent.expires).toISOString():null,
     lastSeen:agent?new Date(agent.seen).toISOString():null,protocol:agent?.protocol||1,job,
     remaining:activeStockJob(job)?state.queue?.filter(next=>next.depot!=='EMAIL'||next.email?.mail).map(next=>next.depot):[],
-    activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoScope:state.migoScope??(state.line?.enabled?'line':'yellow'),migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),
+    activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoScope:state.migoScope??(state.line?.enabled?'line':'yellow'),migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),drops:state.drops?.filter(drop=>Date.now()-Date.parse(drop.at)<DROP_DAY),
     co11nReady:!!state.agent?.co11n,line:state.line?{enabled:state.line.enabled,at:state.line.at,error:state.line.error}:undefined,
     extra:state.extra,extraReady:!!state.agent?.extra,extraProvenAt:state.extraProvenAt,
     statusRound:state.statusRound,emailReady:!!state.agent?.email,email:state.email?{enabled:state.email.enabled,to:state.email.to,cc:state.email.cc,last:state.email.last,hour:state.email.hour??EMAIL_HOUR,waiting:!!roundRequest(state)?.mail,sentToday:sentToday(state)}:undefined,
@@ -222,8 +224,8 @@ async function agentRoute(req:Request,db:PortalDatabase,coois?:CooisReader):Prom
       let agent=agentOf(state,digest);
       // O conector novo avisa que sabe fazer a MIGO na mesma tela; os antigos não recebem esse pedido.
       const pollData=await body(req).catch(()=>({} as Record<string,unknown>));
-      const has=(feature:string)=>Array.isArray(pollData.features)&&pollData.features.includes(feature),migoReady=has('migo-post'),emailReady=has('email-files'),co11nReady=has('co11n'),extraReady=has('estorno');
-      if(migoReady!==!!agent.migo||emailReady!==!!agent.email||co11nReady!==!!agent.co11n||extraReady!==!!agent.extra){await mutate(db,next=>{Object.assign(agentOf(next,digest),{migo:migoReady,email:emailReady,co11n:co11nReady,extra:extraReady});});({state}=await current(db));agent=agentOf(state,digest);}
+      const has=(feature:string)=>Array.isArray(pollData.features)&&pollData.features.includes(feature),migoReady=has('migo-post'),emailReady=has('email-files'),co11nReady=has('co11n'),extraReady=has('estorno'),login=has('auto-login');
+      if(migoReady!==!!agent.migo||emailReady!==!!agent.email||co11nReady!==!!agent.co11n||extraReady!==!!agent.extra||login!==!!agent.login){await mutate(db,next=>{Object.assign(agentOf(next,digest),{migo:migoReady,email:emailReady,co11n:co11nReady,extra:extraReady,login});});({state}=await current(db));agent=agentOf(state,digest);}
       if(!scheduleDue(state)&&migoDue(state)){
         await startReports(db,MIGO_ROUND,digest,'migo',{post:!!state.migo?.post,coois});
         ({state}=await current(db));
@@ -373,6 +375,16 @@ export async function syncBomWithMigo(db:PortalDatabase,results:MigoResult[],ord
   }
   return {ok,missing,waiting,finished};
 }
+/** Queda da conexão avisada pelo robô, com a OP e o passo em que ele estava. */
+function dropOf(rows:unknown,at:string,name?:(row:any)=>string):SapDrop|null{
+  const row=(Array.isArray(rows)?rows:[]).find(entry=>entry?.lost===true);
+  return row?{at,op:cleanText(name?name(row):row.op||'',40),step:cleanText(row.step||'',80),...(row.status==='uncertain'?{uncertain:true}:{})}:null;
+}
+function dropText(drop:SapDrop,resume:boolean,left:number,login:boolean){
+  const text=` A conexão com o SAP caiu na OP ${drop.op}, no passo "${drop.step}"; nada foi registrado nela.`;
+  if(resume)return text+(left?` O robô entra de novo e continua: faltam ${left} OPs.`:' Caiu duas vezes nela, então o robô não tenta de novo nesta rodada.');
+  return text+(login?' Caiu vezes demais nesta rodada; o robô parou.':' Abra o SAP e mande registrar de novo. Para ele voltar sozinho, configure o login automático no conector (Configurar-Automatico.cmd).');
+}
 async function completeMigo(db:PortalDatabase,job:StockJob,data:{id?:unknown;rows?:unknown},digest:string){
   const post=job.post===true,results=migoResults(data.rows,job.migo||[],post);
   await migoSchema.write(db);
@@ -386,8 +398,16 @@ async function completeMigo(db:PortalDatabase,job:StockJob,data:{id?:unknown;row
   if(post)try{await ensureSchema(db);const synced=await syncBomWithMigo(db,results,job.migo||[],createdAt);marks=` BOM × OP atualizado: ${synced.missing} em falta, ${synced.ok} com OK${synced.waiting?`, ${synced.waiting} OPs em amarelo`:''}${synced.finished?`, ${synced.finished} OPs em verde`:''}.`;}
   catch(error){marks=' O BOM × OP não foi atualizado: '+cleanText((error as Error).message,120);}
   // Rodada cortada pelo tempo: o que sobrou entra na frente da MB51, sem ninguém clicar.
-  const halted=(data.rows as any[]).some(entry=>entry?.halted===true),visited=new Set(results.map(result=>result.op));
-  const left=halted||uncertain||!results.length?[]:(job.migo||[]).filter(order=>!visited.has(order.op));
+  const stopped=(data.rows as any[]).some(entry=>entry?.halted===true),visited=new Set(results.map(result=>result.op));
+  const rest=(job.migo||[]).filter(order=>!visited.has(order.op));
+  // A conexão do SAP caiu antes do Registrar: nada foi gravado nessa OP. O robô entra de novo e segue; a OP
+  // que derrubou volta no fim da fila, uma vez só. Caiu com o Registrar enviado: aí é sem confirmação, e trava.
+  const drop=dropOf(data.rows,createdAt),drops={...job.drops};
+  if(drop)drops[drop.op]=(drops[drop.op]||0)+1;
+  const again=drop&&drops[drop.op]<2?(job.migo||[]).filter(order=>order.op===drop.op):[];
+  const login=!!(await current(db)).state.agent?.login,falls=Object.values(drops).reduce((sum,count)=>sum+count,0);
+  const resume=!!drop&&!uncertain&&login&&falls<MAX_DROPS,halted=stopped&&!resume;
+  const left=halted||uncertain||!results.length?[]:[...rest,...(resume?again:[])];
   const lines=results.reduce((sum,result)=>sum+result.lines.length,0);
   const missing=results.reduce((sum,result)=>sum+result.lines.filter(line=>line.state==='deficit'||line.state==='partial').length,0);
   await mutate(db,next=>{
@@ -397,15 +417,16 @@ async function completeMigo(db:PortalDatabase,job:StockJob,data:{id?:unknown;row
     const skip=Object.fromEntries(Object.entries(next.line?.skip||{}).filter(([,when])=>Date.now()-Date.parse(when)<RETRY_MS));
     for(const result of results){
       const order=job.migo?.find(entry=>entry.op===result.op);
-      if(result.status==='empty'&&(order?.line||order?.extra)||result.status==='error'&&order?.extra&&!halted)skip[result.op]=createdAt;
+      if(result.status==='empty'&&(order?.line||order?.extra)||result.status==='error'&&order?.extra&&!stopped)skip[result.op]=createdAt;
     }
     if(next.line||Object.keys(skip).length)next.line={enabled:false,...next.line,skip};
     // Parou ou ficou sem confirmação: as outras partes da rodada também não registram nada.
     if(halted||uncertain)next.queue=(next.queue||[]).filter(entry=>entry.depot!=='MIGO');
     if(uncertain)next.migoHold={at:createdAt,message:cleanText(`OP ${uncertain.op}: ${uncertain.message}`,300)};
-    if(left.length)next.queue=[{id:crypto.randomUUID(),depot:'MIGO',status:'queued',createdAt:createdAt,updatedAt:createdAt,message:`Continuando a MIGO: faltam ${left.length} OPs…`,version:'seed',migo:left,post},...(next.queue||[])];
-    finishJob(next,active,'complete',post?`MIGO: ${posted.length} de ${results.length} OPs registradas, ${missing} itens com falta.${marks}${uncertain?' Uma OP ficou sem confirmação.':halted?' O robô parou antes do fim; veja a última OP.':''}`
-      :`Simulação da MIGO: ${results.length} OPs, ${lines} linhas, ${missing} com falta. Nada foi registrado.`,lines);
+    if(drop)next.drops=[drop,...(next.drops||[])].slice(0,20);
+    if(left.length)next.queue=[{id:crypto.randomUUID(),depot:'MIGO',status:'queued',createdAt:createdAt,updatedAt:createdAt,message:drop?`A conexão com o SAP caiu. Entrando de novo para continuar: faltam ${left.length} OPs…`:`Continuando a MIGO: faltam ${left.length} OPs…`,version:'seed',migo:left,post,...(Object.keys(drops).length?{drops}:{})},...(next.queue||[])];
+    finishJob(next,active,'complete',post?`MIGO: ${posted.length} de ${results.length} OPs registradas, ${missing} itens com falta.${marks}${uncertain?' Uma OP ficou sem confirmação.':drop?dropText(drop,resume,left.length,login):halted?' O robô parou antes do fim; veja a última OP.':''}`
+      :`Simulação da MIGO: ${results.length} OPs, ${lines} linhas, ${missing} com falta. Nada foi registrado.${drop?dropText(drop,resume,left.length,login):''}`,lines);
     next.agent!.seen=Date.now();
   });
   return response({ok:true,rows:lines,updatedAt:createdAt});
@@ -727,6 +748,8 @@ async function completeReversal(db:PortalDatabase,job:StockJob,data:{id?:unknown
       if(!next.extraProvenAt)next.extraProvenAt=at;
       next.recheck=[...new Set([...outcome.posted.map(entry=>entry.op),...(next.recheck||[])])].slice(0,MAX_RECHECK);
     }
+    const drop=dropOf(data.rows,at,row=>reversalLines(items).find(entry=>entry.line.n===row.n)?.line.op||'');
+    if(drop)next.drops=[drop,...(next.drops||[])].slice(0,20);
     if(outcome.uncertain){next.migoHold={at,message:cleanText('Estorno: '+outcome.uncertain,300)};next.queue=(next.queue||[]).filter(entry=>entry.depot!=='MIGO'&&entry.depot!=='ESTORNO');}
     finishJob(next,active,'complete',post?`Estorno: ${done} de ${items.length} ${items.length===1?'item':'itens'} com documento do SAP${wrong?`, ${wrong} com erro`:''}.${outcome.uncertain?' Um ficou sem confirmação.':''}`:`Estorno simulado: ${items.length-wrong} de ${items.length} aceitos pelo SAP. Nada foi lançado.`,items.length);
     next.agent!.seen=Date.now();
@@ -808,7 +831,7 @@ async function freshLine(db:PortalDatabase,coois?:CooisReader):Promise<LineSnaps
   return readLineOrders(db);
 }
 type MigoPlan={orders:MigoOrder[];/** Amarelas de modelo sem depósito definido. */skipped:number;/** Amarelas que só o robô marcou: não são lançadas sozinhas. */held:MigoOrder[];/** Abertas de BC12 e BC10. */open:number;/** Abertas em que só falta peça sem saldo: a MIGO não teria o que consumir. */idle:number};
-const MB51_MAX_ORDERS=2500,RETRY_MS=24*3600_000,MIGO_MAX_ORDERS=400,MIGO_JOB_ORDERS=100;
+const DROP_DAY=24*3600_000,MAX_DROPS=5,MB51_MAX_ORDERS=2500,RETRY_MS=24*3600_000,MIGO_MAX_ORDERS=400,MIGO_JOB_ORDERS=100;
 /**
  * Fila da MIGO, com o depósito pelo modelo da BOM (BC12 → 7000, BC10 → 7001). Concluída nunca entra.
  * Com 10, 20, 30 ou todas: primeiro as amarelas e as que estão na linha, depois as outras abertas

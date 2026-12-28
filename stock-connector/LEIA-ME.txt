@@ -14,6 +14,8 @@ Todos os relatórios SAP exportados ficam em %LOCALAPPDATA%\WBYD-Atualizar-Saldo
 
 O código de conexão vale por dez minutos e só pode ser usado uma vez. O conector fica ligado ao site por até oito horas. Se o Windows ou o SAP bloquear a execução de scripts, contate o suporte do seu ambiente de trabalho.
 
+Se a conexão do SAP cair ("connection to partner broken"), o conector fecha esse aviso, entra de novo com o login salvo no passo 6 e continua a fila. Sem login salvo, ele para e avisa no site. As quedas ficam em %LOCALAPPDATA%\WBYD-Atualizar-Saldos\quedas-sap.log.
+
 MODO AUTOMÁTICO (sem ninguém no computador)
 
 6. Abra Configurar-Automatico.cmd e escolha:

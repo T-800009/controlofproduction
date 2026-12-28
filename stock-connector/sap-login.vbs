@@ -36,7 +36,7 @@ End Function
 
 ' Uma sessão já logada (com usuário) basta: o conector usa a que estiver livre.
 Function LoggedSession(engine)
-    Dim c, s, conn, sess
+    Dim c, s, conn, sess, busy, user
     LoggedSession = False
     If engine Is Nothing Then Exit Function
     On Error Resume Next
@@ -44,8 +44,14 @@ Function LoggedSession(engine)
         Set conn = engine.Children.ElementAt(CLng(c))
         For s = 0 To conn.Children.Count - 1
             Set sess = conn.Children.ElementAt(CLng(s))
-            If Not sess.Busy Then
-                If Len(CStr(sess.Info.User)) > 0 Then LoggedSession = True: Exit Function
+            ' Sessão que perdeu a conexão dá erro aqui: não conta como logada.
+            busy = True: user = ""
+            Err.Clear
+            busy = sess.Busy
+            If Err.Number = 0 Then user = CStr(sess.Info.User)
+            If Err.Number <> 0 Then user = ""
+            If Len(user) > 0 Then
+                If Not busy Then LoggedSession = True: Exit Function
             End If
         Next
     Next

@@ -1,7 +1,7 @@
 Option Explicit
 Dim fs, req, outputPath, statusPath, cancelPath, errorCode, workerStage, book, excel, stream, exportTrace, selfCheckPath, readCopyPath
 Const M_MAT = 0, M_TEXT = 1, M_QTY = 2, M_UNIT = 3, M_STATE = 4, M_MSG = 5, M_TICK = 6, M_NUM = 7, M_POST = 8, M_LIGHT = 9, M_DEPOT = 10, M_PUT = 11, M_LINE = 12, M_POS = 13, M_SHOWN = 14, M_GOT = 15, M_SEEN = 16, M_OPEN = 17, MIGO_ROWS = 5000
-Dim migoL(5000, 17), migoSeen, migoCols, migoNames, migoDepots, migoCount, migoDecimal, migoNote, migoStage, migoMode, migoFails, migoSkip, migoAt, migoKeys, migoTwins, migoPath, migoEnd, migoSorts, migoUp, migoMoved, migoChecked, migoSnap, migoFast, migoLit, migoDoubt, migoParser
+Dim migoL(5000, 17), migoSeen, migoCols, migoNames, migoDepots, migoCount, migoDecimal, migoNote, migoStage, migoMode, migoFails, migoSkip, migoAt, migoKeys, migoTwins, migoPath, migoEnd, migoSorts, migoUp, migoMoved, migoChecked, migoSnap, migoFast, migoLit, migoDoubt, migoParser, sapStep, sapTrips
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set req = CreateObject("Scripting.Dictionary")
 Set book = Nothing
@@ -23,6 +23,7 @@ If Err.Number <> 0 Then
     finalError = Err.Description
     finalNumber = Err.Number
     Err.Clear
+    If LostNumber(finalNumber) Then errorCode = "SAP_LOST": finalError = "A conexão com o servidor do SAP caiu durante a consulta. Os dados anteriores continuam no site; abra o SAP e tente de novo."
     Call Cleanup
     Call Fail(errorCode, finalError, finalNumber)
 End If
@@ -42,6 +43,29 @@ Sub LoadRequest(path)
 End Sub
 Function Param(name, fallback)
     If req.Exists(name) Then Param = req(name) Else Param = fallback
+End Function
+' A conexão com o servidor caiu? O SAP GUI fecha a sessão e nada mais responde nela.
+Function SapLost(session)
+    Dim user, i
+    SapLost = False
+    On Error Resume Next
+    For i = 1 To 3
+        user = ""
+        Err.Clear
+        user = CStr(session.Info.User)
+        If Err.Number <> 0 Then user = ""
+        If user <> "" Then Exit For
+        WScript.Sleep 500
+    Next
+    Err.Clear
+    SapLost = (user = "")
+End Function
+Function SapLostText()
+    SapLostText = "A conexão com o servidor do SAP caiu às " & Right("0" & Hour(Now), 2) & ":" & Right("0" & Minute(Now), 2) & ", no passo """ & sapStep & """ (" & sapTrips & " idas ao SAP nesta rodada)."
+End Function
+' Erros do Windows para "o SAP GUI fechou esta sessão".
+Function LostNumber(number)
+    LostNumber = (number = -2147417848 Or number = -2147023174 Or number = -2147023170 Or number = -2147417851 Or number = 462)
 End Function
 Sub Cleanup
     On Error Resume Next
@@ -283,6 +307,7 @@ Sub WaitReady(session)
     For count = 1 To 300
         CheckCancel
         If Not session.Busy Then
+            sapTrips = sapTrips + 1
             ' Depois de uma ida ao SAP, a foto da lista da MIGO não vale mais.
             If IsObject(migoSnap) Then migoSnap.RemoveAll
             Exit Sub
@@ -2524,6 +2549,7 @@ Function MigoOrderField(session)
 End Function
 Sub MigoOpen(session)
     Dim action, refdoc
+    sapStep = "abrir a MIGO"
     Transaction session, "MIGO"
     Set action = MigoNamed(session, "GODYNPRO-ACTION", Array("GuiComboBox"))
     If action Is Nothing Then MigoStop "MIGO_LAYOUT", "A MIGO não mostrou o campo Ação. " & MigoBar(session)
@@ -2532,11 +2558,6 @@ Sub MigoOpen(session)
     If refdoc Is Nothing Then MigoStop "MIGO_LAYOUT", "A MIGO não mostrou o documento de referência."
     If CStr(refdoc.Key) <> "R08" Then refdoc.Key = "R08": WaitReady session
     If MigoOrderField(session) Is Nothing Then MigoStop "MIGO_LAYOUT", "A MIGO não mostrou o campo da ordem."
-    ' Janela inteira: quanto mais linhas aparecem, menos o robô precisa rolar.
-    On Error Resume Next
-    session.findById("wnd[0]").maximize
-    Err.Clear
-    On Error GoTo 0
 End Sub
 Function MigoHasItems(session)
     Dim table, cText, cQty
@@ -2564,6 +2585,7 @@ Sub MigoReady(session)
     If Not MigoHasItems(session) Then Exit Sub
     Set button = MigoButton(session, Array("começar de novo", "reiniciar", "restart"))
     If Not button Is Nothing Then
+        sapStep = "Começar de novo"
         button.press
         WScript.Sleep 400
         WaitReady session
@@ -2901,6 +2923,7 @@ Sub MigoHold(table, row, i)
 End Sub
 ' Enter para o SAP processar o que foi digitado. Janela que abrir é cancelada, nunca confirmada.
 Sub MigoEnter(session)
+    sapStep = "Enter depois de preencher até a linha " & migoCount
     session.findById("wnd[0]").sendVKey 0
     WaitReady session
     MigoShut session
@@ -2931,6 +2954,7 @@ Function MigoScroll(session, index)
             MigoEnter session
             Set table = MigoTable(session)
         End If
+        sapStep = "rolar até a linha " & (index + 1)
         On Error Resume Next
         table.VerticalScrollbar.Position = CLng(index)
         Err.Clear
@@ -3139,6 +3163,7 @@ Function MigoSort(session)
         Err.Clear
         If Not failed Then
             migoMoved = True
+            sapStep = "ordenar pelo Status"
             session.findById("wnd[0]").sendVKey CLng(key)
             failed = (Err.Number <> 0)
             Err.Clear
@@ -3204,6 +3229,7 @@ Function MigoVerify(session, ByRef text)
     MigoVerify = False
     Set button = MigoButton(session, Array("verificar", "check"))
     If button Is Nothing Then MigoStop "MIGO_LAYOUT", "Não encontrei o botão Verificar. " & MigoLayoutText(session)
+    sapStep = "Verificar"
     button.press
     WScript.Sleep 700
     WaitReady session
@@ -3375,6 +3401,7 @@ Function MigoPost(session, op)
     Journal op, "REGISTRANDO", MigoTicked() & " linhas"
     failure = ""
     migoStage = "registro enviado"
+    sapStep = "Registrar"
     On Error Resume Next
     button.press
     If Err.Number <> 0 Then failure = Err.Description
@@ -3433,6 +3460,7 @@ Function ConsumeMigo(session, op, depot, diagnose)
     migoStage = "digitar a OP"
     Set order = MigoOrderField(session)
     order.Text = op
+    sapStep = "abrir a OP"
     session.findById("wnd[0]").sendVKey 0
     WScript.Sleep 500
     WaitReady session
@@ -3511,7 +3539,7 @@ End Sub
 ' Erro numa OP fica só nela e o robô segue para a próxima. Encerram a rodada:
 ' registro sem confirmação, cancelamento, SAP parado ou 3 OPs seguidas com erro.
 Function SafeConsumeMigo(session, op, depot, diagnose, ByRef halted)
-    Dim result, number, description, code, status
+    Dim result, number, description, code, status, lost
     errorCode = "WORKER_ERROR"
     migoNote = ""
     On Error Resume Next
@@ -3520,9 +3548,16 @@ Function SafeConsumeMigo(session, op, depot, diagnose, ByRef halted)
     Err.Clear
     On Error GoTo 0
     If number = 0 Then migoFails = 0: SafeConsumeMigo = result: Exit Function
-    status = "error"
+    status = "error": lost = False
     migoFails = migoFails + 1
-    If code = "MIGO_UNCERTAIN" Or migoStage = "registro enviado" Then
+    If code <> "CANCELLED" And code <> "SAP_TIMEOUT" Then lost = SapLost(session)
+    If lost Then
+        halted = True
+        description = SapLostText()
+        ' Caiu com o Registrar já enviado: ninguém sabe se o SAP gravou. Antes disso, nada foi gravado.
+        If migoStage = "registro enviado" Then status = "uncertain": description = description & " Confira na MB51 se o documento desta OP saiu." Else description = description & " Nada foi registrado nesta OP."
+        Journal op, "CONEXAO CAIU", description
+    ElseIf code = "MIGO_UNCERTAIN" Or migoStage = "registro enviado" Then
         status = "uncertain": halted = True
     ElseIf code = "CANCELLED" Or code = "SAP_TIMEOUT" Or code = "MIGO_MODE" Or migoFails >= 3 Then
         halted = True
@@ -3533,8 +3568,10 @@ Function SafeConsumeMigo(session, op, depot, diagnose, ByRef halted)
         Err.Clear
         On Error GoTo 0
     End If
-    result = MigoResultJson(op, status, "Parou em """ & migoStage & """: " & description, "")
+    If Not lost Then description = "Parou em """ & migoStage & """: " & description
+    result = MigoResultJson(op, status, description, "")
     If halted Then result = "{""halted"":true," & Mid(result, 2)
+    If lost Then result = "{""lost"":true,""step"":" & Q(sapStep) & "," & Mid(result, 2)
     SafeConsumeMigo = result
 End Function
 Sub MigoStart(mode)
@@ -3553,6 +3590,7 @@ Sub MigoStart(mode)
     migoParser.Global = True
     migoParser.IgnoreCase = True
     migoParser.Pattern = """(properties|id|text|selected|iconname|tooltip|changeable)""\s*:\s*(\{|""(?:[^""\\]|\\.)*""|[^,}\s]+)"
+    sapStep = "começar": sapTrips = 0
     migoFast = "": migoLit = "": migoDoubt = 0
     migoPath = "": migoUp = False: migoMoved = False: migoChecked = False: migoEnd = False
 End Sub
@@ -3739,7 +3777,8 @@ End Function
 ' Erro numa linha fica só nela. Registro sem confirmação, cancelamento, SAP parado
 ' ou 3 telas seguidas que o robô não entendeu encerram tudo.
 Function SafeReverse(session, n, parts, ByRef halted)
-    Dim status, text, document, number, description, code
+    Dim status, text, document, number, description, code, lost
+    lost = False
     status = "error": text = "": document = ""
     errorCode = "WORKER_ERROR"
     On Error Resume Next
@@ -3750,7 +3789,13 @@ Function SafeReverse(session, n, parts, ByRef halted)
     If number <> 0 Then
         status = "error": document = ""
         text = "Parou em """ & migoStage & """: " & description
-        If code = "MIGO_UNCERTAIN" Or migoStage = "registro enviado" Then
+        If code <> "CANCELLED" And code <> "SAP_TIMEOUT" Then lost = SapLost(session)
+        If lost Then
+            halted = True
+            text = SapLostText()
+            If migoStage = "registro enviado" Then status = "uncertain": text = text & " Confira na MB51 se o estorno saiu." Else text = text & " Este estorno não foi lançado."
+            Journal parts(2), "CONEXAO CAIU", text
+        ElseIf code = "MIGO_UNCERTAIN" Or migoStage = "registro enviado" Then
             status = "uncertain": halted = True
         ElseIf code = "CANCELLED" Or code = "SAP_TIMEOUT" Or code = "MIGO_MODE" Then
             halted = True
@@ -3768,6 +3813,7 @@ Function SafeReverse(session, n, parts, ByRef halted)
     End If
     SafeReverse = "{""n"":" & n & ",""status"":" & Q(status) & ",""document"":" & Q(document) & ",""message"":" & Q(Left(text, 600)) & "}"
     If halted Then SafeReverse = "{""halted"":true," & Mid(SafeReverse, 2)
+    If lost Then SafeReverse = "{""lost"":true,""step"":" & Q(sapStep) & "," & Mid(SafeReverse, 2)
 End Function
 Sub RunReversal(session, mode)
     Dim f, list, i, parts, results, halted, started

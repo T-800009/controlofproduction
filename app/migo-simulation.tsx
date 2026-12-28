@@ -61,6 +61,10 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
     <p>O robô abre a <b>MIGO</b> uma vez (saída 261 para ordem) e passa por cada OP da fila: <b>BC12 pelo 7000</b> e <b>BC10 pelo 7001</b>. Preenche o <b>Recebedor</b> com o número da OP, consome o que está verde e desmarca o vermelho. No fim, a OP fica amarela no BOM × OP se faltou algo, ou verde se não faltou nada, e o robô atualiza a MB51 e os depósitos.</p>
     {hold&&<div className="notice danger" role="alert"><p><b>Registro sem confirmação em {when(hold.at)}.</b> {hold.message} Confira essa OP no SAP. Até você liberar, o robô não registra mais nada.</p>
       <button type="button" disabled={busy||running} onClick={()=>void change({action:'migo-release'})}>Já conferi no SAP, liberar</button></div>}
+    {!!status?.drops?.length&&<div className="notice migo-drops" role="status">
+      <p><b>A conexão com o SAP caiu {status.drops.length===1?'1 vez':`${status.drops.length} vezes`} nas últimas 24 horas.</b> Quem corta é o servidor do SAP ou a rede, não a MIGO. Se for sempre no mesmo passo, mostre esta lista para a TI.</p>
+      <ul>{status.drops.slice(0,8).map(drop=><li key={drop.at+drop.op}>{`${when(drop.at)} · OP ${drop.op} · ${drop.step}${drop.uncertain?' · confira na MB51':' · nada registrado'}`}</li>)}</ul>
+    </div>}
     <div className="migo-scope" role="group" aria-label="Quais OPs consumir">
       <h3>Quais OPs consumir</h3>
       <div className="migo-scope-options">{SCOPES.map(item=><button type="button" key={item.value} aria-pressed={item.value===scope} disabled={busy||!status} onClick={()=>void choose(item.value)}>{item.label}</button>)}</div>

@@ -1,6 +1,6 @@
 (function(){
  // Windows JScript COM dispatch supports indexed property setters.
- var PORTAL="https://controlofproduction.ribero731.workers.dev",fs,shell,appDir,dataDir,token="",timer=null,job=null,polling=false;
+ var PORTAL="https://controlofproduction.ribero731.workers.dev",fs,shell,appDir,dataDir,token="",timer=null,job=null,polling=false,pauseUntil=0;
  var allowed={"7000":true,"7001":true,"2000":true,"1500":true,"MB51":true,"SAP":true,"MIGO":true,"EMAIL":true,"CO11N":true,"INBOX":true,"ESTORNO":true};
  function el(id){return document.getElementById(id);}
  function status(message){el("status").innerText=String(message);}
@@ -55,9 +55,18 @@
   catch(e){status(e.message);}finally{el("connect").disabled=false;}
  }
  function disconnected(message){token="";remove(tokenFile());if(timer)clearInterval(timer);timer=null;el("setup").className="";status(message);}
+ // auto-login: este Windows tem o login do SAP salvo, entao a fila pode continuar depois de uma queda.
+ function features(){var list=["migo-sim","migo-post","email","email-files","co11n","inbox","estorno"];if(fs.FileExists(dataDir+"\\sap-login.xml"))list.push("auto-login");return list;}
+ // O aviso "connection to partner broken" segura o SAP e o robo ate alguem clicar em OK.
+ // Quando a tela para de andar, sap-queda.ps1 procura esse aviso, e so ele, e fecha.
+ function closeDropNotice(){
+  if(!fs.FileExists(appDir+"\\sap-queda.ps1"))return;
+  try{shell.Run(quote(shell.ExpandEnvironmentStrings("%SystemRoot%")+"\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")+" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "+quote(appDir+"\\sap-queda.ps1"),0,false);}catch(ignore){}
+ }
+ function dropped(list){for(var i=0;i<list.length;i++)if(list[i]&&list[i].lost===true)return true;return false;}
  function poll(){
-  if(!token||polling||job)return;polling=true;
-  try{var result=post("/api/stock-updater/agent/poll",{features:["migo-sim","migo-post","email","email-files","co11n","inbox","estorno"]},token);if(result.job)run(result.job);else if(result.openPortal===true)openPortal();}
+  if(!token||polling||job||new Date().getTime()<pauseUntil)return;polling=true;
+  try{var result=post("/api/stock-updater/agent/poll",{features:features()},token);if(result.job)run(result.job);else if(result.openPortal===true)openPortal();}
   catch(e){if(e.httpStatus===401)disconnected(e.message);else status("Nao foi possivel consultar os pedidos. Nova tentativa em instantes. "+e.message);}
   finally{polling=false;}
  }
@@ -145,7 +154,7 @@
   for(i=0;i<list.length;i++)if(!list[i]||typeof list[i].name!=="string"||list[i].name.length>160||/[\\\/:*?"<>|\u0000-\u001f]/.test(list[i].name)||!/\.(png|xlsx)$/i.test(list[i].name)||typeof list[i].data!=="string"||!/^[A-Za-z0-9+\/]+={0,2}$/.test(list[i].data)||list[i].cid&&!/^[A-Za-z0-9@._-]{1,80}$/.test(list[i].cid))return "Um anexo do e-mail e invalido.";
   return "";
  }
- function jobLabel(){return job.depot==="INBOX"?"Procurando os materiais nos e-mails do Outlook":job.depot==="ESTORNO"?(job.post?"Estornando na MIGO":"Simulando o estorno na MIGO (sem registrar)"):job.depot==="CO11N"?(job.post?"Apontando a OP na CO11N":"Conferindo a OP na CO11N (sem gravar)"):job.depot==="EMAIL"?"Enviando o e-mail do BOM x OP pelo Outlook":job.depot==="MIGO"?(job.post?"Consumindo na MIGO":"Simulando a MIGO (sem registrar)"):job.depot==="SAP"?"Testando a sessao SAP":job.depot==="MB51"?"Consultando MB51 das OPs da COOIS":"Consultando MB52 do deposito "+job.depot;}
+ function jobLabel(){return job.depot==="INBOX"?"Procurando os materiais nos e-mails do Outlook":job.depot==="ESTORNO"?(job.post?"Estornando na MIGO":"Simulando o estorno na MIGO (sem registrar)"):job.depot==="CO11N"?(job.post?"Apontando a OP na CO11N":"Conferindo a OP na CO11N (sem gravar)"):job.depot==="EMAIL"?"Enviando o e-mail do BOM x OP pelo Outlook":job.depot==="MIGO"?(job.post?"Consumindo na MIGO":"Simulando a MIGO (sem registrar)"):job.depot==="SAP"?"Testando a sessao SAP":job.depot==="MB51"?"Consultando MB51 das OPs do BOM x OP":"Consultando MB52 do deposito "+job.depot;}
  // started: o robo da MIGO chegou a rodar em modo de registro e nao disse como terminou.
  function fail(id,message,started){try{post("/api/stock-updater/agent/fail",{id:id,error:message,started:!!started},token);}catch(ignore){}status(message);}
  function cleanup(){if(!job)return;clearInterval(job.timer);remove(job.input);remove(job.output);remove(job.progress);remove(job.cancel);if(job.ordersFile)remove(job.ordersFile);removeExtra(job.extra,job.extraDir);job=null;}
@@ -168,8 +177,8 @@
     if(job.depot==="EMAIL"){complete(job.id,[{note:String(result.note||"")}],0);return;}
     if(job.depot==="CO11N"){if(result.format!=="co11n"||Object.prototype.toString.call(result.ops)!=="[object Array]")throw new Error("O robo nao devolveu o resultado da CO11N.");complete(job.id,result.ops,0);return;}
     if(job.depot==="INBOX"){if(result.format!=="inbox"||Object.prototype.toString.call(result.materials)!=="[object Array]")throw new Error("O robo nao devolveu a leitura do Outlook.");complete(job.id,[{scanned:result.scanned,unread:result.unread,partial:result.partial===true,materials:result.materials}],0);return;}
-    if(job.depot==="ESTORNO"){if(result.format!=="estorno"||Object.prototype.toString.call(result.rows)!=="[object Array]")throw new Error("O robo nao devolveu o resultado do estorno.");complete(job.id,result.rows,0);return;}
-    if(job.depot==="MIGO"){if(result.format!=="migo"||Object.prototype.toString.call(result.ops)!=="[object Array]")throw new Error("O robo nao devolveu a simulacao da MIGO.");status("Enviando o resultado da MIGO de "+result.ops.length+" OPs ao site...");complete(job.id,result.ops,0);return;}
+    if(job.depot==="ESTORNO"){if(result.format!=="estorno"||Object.prototype.toString.call(result.rows)!=="[object Array]")throw new Error("O robo nao devolveu o resultado do estorno.");if(dropped(result.rows))pauseUntil=new Date().getTime()+30000;complete(job.id,result.rows,0);return;}
+    if(job.depot==="MIGO"){if(result.format!=="migo"||Object.prototype.toString.call(result.ops)!=="[object Array]")throw new Error("O robo nao devolveu a simulacao da MIGO.");if(dropped(result.ops))pauseUntil=new Date().getTime()+30000;status("Enviando o resultado da MIGO de "+result.ops.length+" OPs ao site...");complete(job.id,result.ops,0);return;}
     if(result.source!==job.depot||(result.format!=="sap-workbook"&&result.format!=="sap-text"))throw new Error("O SAP retornou um relatorio diferente do solicitado.");
     var raw=result.format==="sap-text"?window.T800Core.sapText(result.text):result.rows;
     var rows=job.depot==="MB51"?window.T800Core.mb51Export(raw,job.orders,"BR02",job.decimal):window.T800Core.stockExport(raw,job.depot,"BR02");
@@ -178,8 +187,10 @@
     status("Validando e enviando "+(rows.length-1)+" linhas ao site...");complete(job.id,rows,0);return;
    }
    if(!job.timedOut&&Date.now()-job.lastSent>20000){
-    var message=jobLabel()+"...";
+    var message=jobLabel()+"...",now=new Date().getTime();
     try{if(fs.FileExists(job.progress)){var info=JSON.parse(read(job.progress));message=info.message||message;status(message);}}catch(partialStatus){}
+    if(job.depot!=="EMAIL"&&job.depot!=="INBOX"&&message===job.lastMessage&&now-(job.watched||0)>35000){job.watched=now;closeDropNotice();}
+    job.lastMessage=message;
     try{post("/api/stock-updater/agent/progress",{id:job.id,message:message},token);}catch(e){
      if(e.httpStatus===401||e.httpStatus===409){job.timedOut=true;write(job.cancel,"cancel");status(e.message);if(e.httpStatus===401)disconnected(e.message);}
     }

@@ -7,7 +7,9 @@ export const UPDATER_DEPOTS=['7000','7001','2000','1500'] as const;
 export type UpdaterDepot=typeof UPDATER_DEPOTS[number];
 export type SapReport=UpdaterDepot|'MB51'|'SAP'|'MIGO'|'EMAIL'|'CO11N'|'INBOX'|'ESTORNO';
 export type StockJobStatus='queued'|'running'|'saving'|'complete'|'failed';
-export type StockJob={id:string;depot:SapReport;status:StockJobStatus;createdAt:string;updatedAt:string;message:string;rows?:number;version?:string;agentHash?:string;orders?:string[];migo?:MigoOrder[];post?:boolean;email?:EmailJob;/** Consumo extra: qual análise e, no estorno, quais linhas dela. */extra?:{run:string;keys?:string[]};co11n?:{op:string;bom:string}};
+export type StockJob={id:string;depot:SapReport;status:StockJobStatus;createdAt:string;updatedAt:string;message:string;rows?:number;version?:string;agentHash?:string;orders?:string[];migo?:MigoOrder[];post?:boolean;/** Quantas vezes a conexão do SAP caiu em cada OP desta rodada. */drops?:Record<string,number>;email?:EmailJob;/** Consumo extra: qual análise e, no estorno, quais linhas dela. */extra?:{run:string;keys?:string[]};co11n?:{op:string;bom:string}};
+/** Queda da conexão com o servidor do SAP: em que OP e em que passo o robô estava. */
+export type SapDrop={at:string;op:string;step:string;uncertain?:boolean};
 /** E-mail de faltas: teste vai só para quem está logado no Outlook. stale = relatórios que falharam antes dele. */
 /** Arquivo do e-mail em base64; com cid, é imagem dentro do corpo. */
 export type EmailFile={name:string;data:string;cid?:string};
@@ -50,7 +52,7 @@ export type StockScheduleHours=typeof STOCK_SCHEDULE_HOURS[number];
 export type StockSchedule={hours:StockScheduleHours;nextAt:string;lastQueuedAt?:string};
 /** OPs que o robô coloca na MB51: as do BOM × OP que ainda não estão Concluídas. */
 export type Mb51Orders={orders:string[];boms:{name:string;orders:string[]}[];complete:number;recheck?:string[]};
-export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoScope?:MigoScope;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean};/** Consumo extra do CHECK BOMS. */extra?:ExtraSettings;extraReady?:boolean;extraProvenAt?:string};
+export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoScope?:MigoScope;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;drops?:SapDrop[];co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean};/** Consumo extra do CHECK BOMS. */extra?:ExtraSettings;extraReady?:boolean;extraProvenAt?:string};
 export function updaterDepot(value:unknown):value is UpdaterDepot{return UPDATER_DEPOTS.includes(value as UpdaterDepot);}
 export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){return !!job&&['queued','running','saving'].includes(job.status)&&now-Date.parse(job.createdAt)<(job.depot==='MIGO'||job.depot==='ESTORNO'?65:25)*60_000;}
 
