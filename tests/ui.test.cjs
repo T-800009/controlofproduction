@@ -195,6 +195,48 @@ test('BOM × OP: a MB51 do robô conclui a OP, mostra o motivo e tira das difere
  ui.assertHealthy();
 });
 
+test('CHECK BOMS: consumo extra compara com a MB51 do robô, mostra o e-mail achado e só estorna o que foi marcado',async t=>{
+ const posted=[],[first,second]=bom.ops,at='2026-12-28T09:00:00Z';let run=null;
+ const robot={connected:true,protocol:2,lastSeen:at,job:null,extraReady:true};
+ const ui=await mount(t,{url:'https://portal.test/?modulo=ana',respond(url,options){
+  if(url.pathname==='/api/session')return Response.json({role:'admin',via:'password'});
+  if(url.pathname==='/api/automatic'&&url.searchParams.get('source')==='sap')return Response.json({orders:bom.ops,rows:[
+   {Ordem:first,Material:'001-A','Texto breve material':'Peça comum',Quantidade:-136,'Tipo de movimento':'261','UM básica':'PCS',Centro:'BR02','Depósito':'7000','Doc.material':'4900000001','Item doc.material':1,'Data de lançamento':'2026-12-20'},
+   {Ordem:second,Material:'FORA-1','Texto breve material':'Fora da BOM',Quantidade:-2,'Tipo de movimento':'261','UM básica':'PCS',Centro:'BR02','Depósito':'7000','Doc.material':'4900000002','Item doc.material':1,'Data de lançamento':'2026-12-20'}]},{headers:{'X-Source-Format':'portal-mb51','X-Source-Read-At':at}});
+  if(url.pathname==='/api/stock-updater'){
+   if(options?.method==='POST'){
+    const data=JSON.parse(options.body);posted.push(data);
+    if(data.action==='extra-start')run={id:'r1',at,mb51At:at,auto:false,scanned:1200,items:data.items.map(item=>item.material==='001-A'?{...item,state:'clear'}:{...item,state:'mail',mailCount:1,mails:[{subject:'RES: troca de peça',from:'Pessoa Teste',at:'20/12/2026',text:'usamos o FORA-1'}]})};
+    return Response.json(robot);
+   }
+   return Response.json(url.searchParams.get('report')==='EXTRA'?{run,reversed:[]}:robot);
+  }
+  return apiResponse(url);
+ }});
+ await ui.settle(()=>ui.container.querySelector('.ana-extra-actions .primary')&&!ui.container.querySelector('.ana-extra-actions .primary').disabled);
+ assert.equal(ui.container.querySelector('.ana-extra-switch').disabled,true,'Automático espera o primeiro estorno confirmado');
+ await ui.click('.ana-extra-actions button','Analisar esta BOM');
+ // A conta roda num módulo carregado na hora.
+ for(let i=0;i<40&&!run;i++)await act(async()=>wait(50));
+ await ui.settle(()=>ui.container.querySelectorAll('.ana-extra-table tbody tr').length===1);
+ const sent=posted[0].items;assert.deepEqual(sent.map(item=>[item.op,item.material,item.required,item.extra,item.inBom,item.documents.length]),[[first,'001-A',3,133,true,0],[second,'FORA-1',0,2,false,1]]);
+ const row=()=>ui.container.querySelector('.ana-extra-table tbody tr');
+ assert.match(row().textContent,/001-A.*3136\+133 PCS.*Sem e-mail.*Estorna só 133 para o 7000/);
+ let asked='';window.confirm=text=>{asked=text;return true;};
+ await act(async()=>{row().querySelector('input').click();});
+ await ui.click('.ana-extra-post','Estornar no SAP (1)');
+ await ui.settle(()=>posted.length===2);
+ assert.match(asked,/Estornar no SAP \(262\) 133 PCS do material 001-A/);
+ assert.deepEqual(posted[1],{action:'extra-reverse',run:'r1',keys:[first+'|001-A'],post:true});
+ await ui.click('.ana-extra .ana-review-tabs button','Com e-mail1');
+ assert.match(row().textContent,/FORA-1.*Não pede.*1 e-mail.*RES: troca de peça.*usamos o FORA-1/);
+ ui.assertHealthy();
+});
+test('CHECK BOMS: consulta não vê o estorno de consumo extra',async t=>{
+ const ui=await mount(t,{url:'https://portal.test/?modulo=ana'});
+ await ui.settle(()=>ui.container.querySelector('select[aria-label="BOM do CHECK BOMS"]'));
+ assert.equal(ui.container.querySelector('.ana-extra'),null);assert.equal(ui.requests.some(url=>url.startsWith('/api/stock-updater')),false);ui.assertHealthy();
+});
 test('CHECK BOMS: envio mostra qual arquivo está incompleto e avisa quando a KOB1 vem cortada',async t=>{
  const ui=await mount(t,{url:'https://portal.test/?modulo=ana'});
  await ui.settle(()=>ui.container.querySelector('select[aria-label="BOM do CHECK BOMS"]').value===bom.id);

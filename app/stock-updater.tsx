@@ -27,7 +27,7 @@ function OrderStatusRound({status}:{status:UpdaterStatus|null}){
     {!!last?.failed.length&&<p className="notice danger" role="alert">BOM não lida nesta rodada: {last.failed.join('; ')}</p>}
   </section>;
 }
-const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':report==='EMAIL'?'E-mail do BOM × OP':report==='CO11N'?'Apontamento · CO11N':`Depósito ${report} · MB52`;
+const reportLabel=(report:SapReport)=>report==='SAP'?'Conexão SAP':report==='MB51'?'Consumo · MB51':report==='MIGO'?'Consumo · MIGO':report==='EMAIL'?'E-mail do BOM × OP':report==='CO11N'?'Apontamento · CO11N':report==='INBOX'?'Consumo extra · e-mails':report==='ESTORNO'?'Consumo extra · estorno':`Depósito ${report} · MB52`;
 
 type Props={depot:string;model:string;onNavigate:(module:string)=>void};
 
@@ -67,7 +67,7 @@ export default function StockUpdater({depot,model,onNavigate}:Props){
   const pending=useRef(false),revision=useRef(0),fileInput=useRef<HTMLInputElement>(null),agentExpiry=useRef<string|null>(null);
   const active=activeStockJob(status?.job);
   const activity=status?.activity||[];
-  const latest=activity.find(job=>job.status==='complete'&&job.depot!=='SAP'&&job.depot!=='EMAIL'&&job.depot!=='CO11N');
+  const latest=activity.find(job=>job.status==='complete'&&job.depot!=='SAP'&&job.depot!=='EMAIL'&&job.depot!=='CO11N'&&job.depot!=='INBOX'&&job.depot!=='ESTORNO');
   const connected=!!status?.connected,fullConnector=connected&&(status?.protocol||1)>=2;
   const canRun=connected&&!active&&!busy;
   const canReadMb51=canRun&&fullConnector&&!!status?.coois?.count;

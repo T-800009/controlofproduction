@@ -19,10 +19,12 @@ import {
   activeStockJob,sapMb51Rows,sapOrders,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
   brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type LineSettings,type RoundRequest,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
 } from '../lib/stock-updater.ts';
+import {EXTRA_AUTO_LIMIT,EXTRA_MAIL_DAYS,extraKey,type ExtraRun,type ExtraRunItem,type ExtraSettings} from '../lib/extra-consumption.ts';
+import {extraItems,inboxProblem,inboxReading,listReversals,readExtraRun,releaseReversals,reversalLines,reversalOutcome,saveExtraRun,saveReversals,startItems} from './extra';
 import {connectorZip} from '../lib/connector-zip.ts';
 import {CONNECTOR_FILES} from './stock-connector-source';
 
-type Agent={hash:string;expires:number;seen:number;protocol?:number;paired?:number;migo?:boolean;email?:boolean;co11n?:boolean};
+type Agent={hash:string;expires:number;seen:number;protocol?:number;paired?:number;migo?:boolean;email?:boolean;co11n?:boolean;extra?:boolean};
 /** A conexão do Windows se renova a cada contato (8 h de folga), até 30 dias após o pareamento. */
 const AGENT_WINDOW=8*3600_000,AGENT_MAX=30*24*3600_000;
 function touchAgent(agent:Agent,now=Date.now()){agent.seen=now;agent.expires=Math.max(agent.expires,Math.min((agent.paired??agent.expires-AGENT_WINDOW)+AGENT_MAX,now+AGENT_WINDOW));}
@@ -47,6 +49,11 @@ type State={
   /** OPs concluídas pela equipe que ainda têm item em aberto: a próxima MB51 relê. */
   recheck?:string[];
   line?:LineSettings;
+  extra?:ExtraSettings;
+  /** OPs que a última MB51 releu de verdade; as concluídas ficam com a leitura antiga. */
+  mb51Read?:{at:string;orders:string[]};
+  /** Primeiro estorno confirmado pelo SAP: libera o automático. */
+  extraProvenAt?:string;
 };
 class UpdateError extends Error {
   constructor(message:string,readonly status=400){super(message);}
@@ -61,7 +68,7 @@ const response=(value:unknown,status=200)=>Response.json(value,{status,headers:{
 const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
 const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),n=>n.toString(16).padStart(2,'0')).join('');
 const nowText=()=>new Date().toISOString();
-const label=(report:SapReport)=>report==='SAP'?'a conexão SAP':report==='MB51'?'a MB51':report==='MIGO'?'a MIGO':report==='EMAIL'?'o e-mail do BOM × OP':report==='CO11N'?'a CO11N':`a MB52 do depósito ${report}`;
+const label=(report:SapReport)=>report==='SAP'?'a conexão SAP':report==='MB51'?'a MB51':report==='MIGO'?'a MIGO':report==='EMAIL'?'o e-mail do BOM × OP':report==='CO11N'?'a CO11N':report==='INBOX'?'a caixa de entrada do Outlook':report==='ESTORNO'?'o estorno na MIGO':`a MB52 do depósito ${report}`;
 const datasetId=(report:SapReport)=>report==='MB51'?SAP_MB51_ID:report;
 const cleanText=(value:unknown,max:number)=>String(value??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,max);
 
@@ -81,7 +88,7 @@ async function mutate<T>(db:PortalDatabase,change:(state:State)=>T){
   throw new UpdateError('A atualização mudou em outra janela. Tente novamente.',409);
 }
 function summary(job:StockJob){
-  const {orders,version,agentHash,email,migo,...publicJob}=job;
+  const {orders,version,agentHash,email,migo,extra,...publicJob}=job;
   return publicJob;
 }
 /** Registro que o Windows começou e nunca respondeu também trava os próximos. */
@@ -105,6 +112,7 @@ function publicState(state:State):UpdaterStatus{
     remaining:activeStockJob(job)?state.queue?.filter(next=>next.depot!=='EMAIL'||next.email?.mail).map(next=>next.depot):[],
     activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoScope:state.migoScope??(state.line?.enabled?'line':'yellow'),migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),
     co11nReady:!!state.agent?.co11n,line:state.line?{enabled:state.line.enabled,at:state.line.at,error:state.line.error}:undefined,
+    extra:state.extra,extraReady:!!state.agent?.extra,extraProvenAt:state.extraProvenAt,
     statusRound:state.statusRound,emailReady:!!state.agent?.email,email:state.email?{enabled:state.email.enabled,to:state.email.to,cc:state.email.cc,last:state.email.last,hour:state.email.hour??EMAIL_HOUR,waiting:!!roundRequest(state)?.mail,sentToday:sentToday(state)}:undefined,
   };
 }
@@ -116,7 +124,7 @@ function finishJob(state:State,job:StockJob,status:'complete'|'failed',message:s
   const finished={...summary(job),agentHash:job.agentHash,status,message,rows,updatedAt:nowText()};
   state.activity=[finished,...(state.activity||[])].slice(0,20);
   if(status==='complete')state.reports={...state.reports,[job.depot]:summary(finished)};
-  const lost=status==='failed'?(state.queue||[]).filter(entry=>!keepQueue||job.depot==='EMAIL'||['MIGO','CO11N'].includes(job.depot)&&!entry.email?.mail):[];
+  const lost=status==='failed'?(state.queue||[]).filter(entry=>!keepQueue||job.depot==='EMAIL'||['MIGO','CO11N','ESTORNO'].includes(job.depot)&&!entry.email?.mail):[];
   let queue=(state.queue||[]).filter(entry=>!lost.includes(entry));
   const mails=[...(status==='failed'?[job]:[]),...lost].filter(entry=>entry.email?.mail&&!entry.email.test);
   if(mails.length&&state.email){
@@ -216,8 +224,8 @@ async function agentRoute(req:Request,db:PortalDatabase,coois?:CooisReader):Prom
       let agent=agentOf(state,digest);
       // O conector novo avisa que sabe fazer a MIGO na mesma tela; os antigos não recebem esse pedido.
       const pollData=await body(req).catch(()=>({} as Record<string,unknown>));
-      const has=(feature:string)=>Array.isArray(pollData.features)&&pollData.features.includes(feature),migoReady=has('migo-post'),emailReady=has('email-files'),co11nReady=has('co11n');
-      if(migoReady!==!!agent.migo||emailReady!==!!agent.email||co11nReady!==!!agent.co11n){await mutate(db,next=>{Object.assign(agentOf(next,digest),{migo:migoReady,email:emailReady,co11n:co11nReady});});({state}=await current(db));agent=agentOf(state,digest);}
+      const has=(feature:string)=>Array.isArray(pollData.features)&&pollData.features.includes(feature),migoReady=has('migo-post'),emailReady=has('email-files'),co11nReady=has('co11n'),extraReady=has('estorno');
+      if(migoReady!==!!agent.migo||emailReady!==!!agent.email||co11nReady!==!!agent.co11n||extraReady!==!!agent.extra){await mutate(db,next=>{Object.assign(agentOf(next,digest),{migo:migoReady,email:emailReady,co11n:co11nReady,extra:extraReady});});({state}=await current(db));agent=agentOf(state,digest);}
       if(!scheduleDue(state)&&migoDue(state)){
         await startReports(db,migoRound(state),digest,'migo',{post:!!state.migo?.post,coois});
         ({state}=await current(db));
@@ -249,14 +257,15 @@ async function agentRoute(req:Request,db:PortalDatabase,coois?:CooisReader):Prom
         const job=next.job;
         if(job?.status!=='queued'||!activeStockJob(job))return null;
         next.job={...job,status:'running',agentHash:digest,updatedAt:nowText(),message:`Executando ${label(job.depot)} no Windows…`};
-        return {id:job.id,depot:job.depot,plant:'BR02',...(job.orders?{orders:job.orders}:{}),...(job.migo?{migo:job.migo.map(({op,depot})=>({op,depot})),post:job.post===true}:{}),...(job.co11n?{co11n:{op:job.co11n.op},post:job.post===true}:{})};
+        return {id:job.id,depot:job.depot,plant:'BR02',...(job.orders?{orders:job.orders}:{}),...(job.migo?{migo:job.migo.map(({op,depot,skip})=>({op,depot,...(skip?{skip}:{})})),post:job.post===true}:{}),...(job.co11n?{co11n:{op:job.co11n.op},post:job.post===true}:{})};
       });
       if(claimed?.depot==='EMAIL')return response({job:await claimEmail(db,claimed.id,digest)});
+      if(claimed?.depot==='INBOX'||claimed?.depot==='ESTORNO')return response({job:await claimExtra(db,claimed.id,digest)});
       return response({job:claimed});
     }
     const data=await body(req);
     if(action==='progress'||action==='fail'){
-      await mutate(db,state=>{
+      const failed=await mutate(db,state=>{
         const job=runningJob(state,data.id,digest);
         if(job.status==='saving')throw new UpdateError('Os relatórios estão sendo gravados. Aguarde.',409);
         state.agent!.seen=Date.now();
@@ -266,7 +275,9 @@ async function agentRoute(req:Request,db:PortalDatabase,coois?:CooisReader):Prom
           job.message=cleanText(data.message||`Consultando ${label(job.depot)}…`,240);
           job.updatedAt=nowText();
         }
+        return action==='fail'?job:null;
       });
+      if(failed?.extra)await extraFailed(db,failed,cleanText(data.error||'O Windows não concluiu.',300),data.started===true);
       return response({ok:true});
     }
     if(action==='complete')return await completeJob(db,data,digest);
@@ -293,7 +304,7 @@ export function migoResults(raw:unknown,orders:MigoOrder[],post=false):MigoResul
     const lines=(Array.isArray(entry.lines)?entry.lines:[]).slice(0,400).map((line:any,index:number):MigoLine=>({
       line:Number.isInteger(line?.line)?line.line:index+1,material:cleanText(line?.material||'',40),description:cleanText(line?.description||'',120),
       proposed:num(line?.proposed),consumed:num(line?.consumed),unit:cleanText(line?.unit||'',8),depot:cleanText(line?.depot||order.depot,8),
-      state:['ok','partial','deficit','error'].includes(line?.state)?line.state:'unknown',message:cleanText(line?.message||'',300),
+      state:['ok','partial','deficit','error','held'].includes(line?.state)?line.state:'unknown',message:cleanText(line?.message||'',300),
     }));
     const document=/^\d{10}$/.test(String(entry?.document||''))?String(entry.document):'';
     let status:MigoResult['status']=['checked','empty','uncertain'].includes(entry?.status)?entry.status:'error';
@@ -327,7 +338,8 @@ export async function syncBomWithMigo(db:PortalDatabase,results:MigoResult[],ord
       const rows=shared||consolidated(result.op),inBom=new Set(rows.map(row=>opItemMaterialKey(row.material)));
       const items=new Map<string,MigoOpenItem>();
       for(const line of result.lines){
-        if(line.state==='ok')continue;
+        // held = estornado por consumo extra: a BOM do site já está atendida, não é falta.
+        if(line.state==='ok'||line.state==='held')continue;
         const key=opItemMaterialKey(line.material)||'linha '+line.line,before=items.get(key);
         const left=line.proposed==null||line.consumed==null?null:Math.max(0,Math.round((line.proposed-line.consumed)*1000)/1000);
         items.set(key,{material:line.material,description:line.description,unit:line.unit,depot:result.depot,
@@ -465,6 +477,8 @@ async function completeJob(db:PortalDatabase,data:{id?:unknown;rows?:unknown},di
   if(report==='MIGO')return completeMigo(db,job,data,digest);
   if(report==='EMAIL')return completeEmail(db,job,data,digest);
   if(report==='CO11N')return completeCo11n(db,job,data,digest);
+  if(report==='INBOX')return completeInbox(db,job,data,digest);
+  if(report==='ESTORNO')return completeReversal(db,job,data,digest);
   const rows=report==='SAP'?[]:report==='MB51'?sapMb51Rows(data.rows,job.orders||[]):stockUpdaterRows(data.rows,report);
   await mutate(db,next=>{
     const active=runningJob(next,data.id,digest);
@@ -485,6 +499,7 @@ async function completeJob(db:PortalDatabase,data:{id?:unknown;rows?:unknown},di
     }
     await mutate(db,next=>{
       const active=runningJob(next,data.id,digest);
+      if(report==='MB51'){const orders=active.orders||[],asked=new Set(orders);next.mb51Read={at:updatedAt,orders};next.recheck=next.recheck?.filter(op=>!asked.has(op));}
       finishJob(next,active,'complete',report==='SAP'?'Sessão SAP disponível.':`${rows.length.toLocaleString('pt-BR')} linhas de ${report} gravadas no portal.`,rows.length);
       next.agent!.seen=Date.now();
     });
@@ -540,6 +555,7 @@ async function completeEmail(db:PortalDatabase,job:StockJob,data:{id?:unknown;ro
   if(job.email?.mail)await dropParcel(db,job.email.mail);
   return response({ok:true,rows:1,updatedAt});
 }
+const EXTRA_FRESH_MS=3*3600_000;
 const MAX_RECHECK=80,MAX_FILES=6,MAX_HTML=2_000_000,MAX_FILE=6_000_000;
 /** Só os arquivos que o e-mail do BOM × OP gera: gráficos PNG no corpo e a planilha. */
 function emailFiles(value:unknown):EmailParcel['files']{
@@ -562,13 +578,14 @@ async function claimRound(db:PortalDatabase,data:Record<string,unknown>){
     if(!request||request.id!==data.id)throw new UpdateError('Esta rodada já terminou.',409);
     if(roundClaimed(request)&&request.tab!==tab)throw new UpdateError('Outra aba já está cuidando desta rodada.',409);
     state.round={...request,tab,claimedAt:nowText()};
-    return {mail:request.mail&&!!state.email?.enabled,done:request.done,email:state.email};
+    return {mail:request.mail&&!!state.email?.enabled,done:request.done,email:state.email,extra:!!state.extra?.enabled&&!!state.agent?.extra};
   });
   // OPs registradas desde o último envio (ou nas últimas 24 horas): a BOM que terminou ontem ainda sai no e-mail de hoje.
   const yesterday=new Date(Date.now()-24*3600_000).toISOString(),since=[taken.email?.sentAt||yesterday,yesterday].sort()[0];
   const posted=(await postedRound(db,since)).filter(result=>result.status==='posted').map(result=>result.op),{day}=brazilClock();
   const boms=await roundBoms(db,new Set(posted));
-  return {mail:taken.mail,posted,to:taken.email?.to||[],cc:taken.email?.cc||[],boms:boms.map(bom=>({...bom,sent:taken.done.includes(bom.dataset)||taken.email?.days?.[bom.dataset]===day}))};
+  const everyBom=taken.extra?((await list(db)) as any[]).filter(bom=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)&&bom.ops.length).map(bom=>({dataset:bom.id as string,name:cleanText(`${bom.name} ${bom.revision}`,80)})):[];
+  return {extra:everyBom,mail:taken.mail,posted,to:taken.email?.to||[],cc:taken.email?.cc||[],boms:boms.map(bom=>({...bom,sent:taken.done.includes(bom.dataset)||taken.email?.days?.[bom.dataset]===day}))};
 }
 async function queueEmail(db:PortalDatabase,data:Record<string,unknown>){
   const test=data.test===true,subject=cleanText(data.subject,200),html=data.html,files=emailFiles(data.files);
@@ -606,6 +623,143 @@ async function queueEmail(db:PortalDatabase,data:Record<string,unknown>){
     });
   }catch(error){await dropParcel(db,id);throw error;}
 }
+/** Consumo extra com OP e material conferidos contra as BOMs do site. */
+async function startExtra(db:PortalDatabase,data:Record<string,unknown>){
+  await ensureSchema(db);
+  const auto=data.id!==undefined,known=new Map<string,Set<string>>();
+  for(const bom of (await list(db)) as any[])if(String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops))known.set(bom.id,new Set(bom.ops.map(String)));
+  let items;try{items=extraItems(data.items,known);}catch(error){throw new UpdateError((error as Error).message);}
+  const fresh=(await current(db)).state.mb51Read;
+  // Sem a leitura desta hora, um estorno feito à mão no SAP não apareceria e o robô estornaria de novo.
+  if(!fresh||Date.now()-Date.parse(fresh.at)>EXTRA_FRESH_MS)throw new UpdateError('A MB51 do robô tem mais de 3 horas. Atualize a MB51 em Atualizar saldos e analise de novo.',409);
+  const mb51At=fresh.at,readNow=new Set(fresh.orders.map(orderKey)),unread=new Set<string>(),reversals=await listReversals(db);
+  for(const item of items)if(!readNow.has(orderKey(item.op))){unread.add(item.op);item.block||='Esta OP não entrou na última MB51 (concluída no site). A próxima MB51 relê; analise de novo depois dela.';}
+  // A BOM passou a pedir mais do que ficou consumido depois do estorno: a MIGO pode voltar a consumir.
+  const short=new Set((Array.isArray(data.short)?data.short:[]).slice(0,2000).map(String));
+  await releaseReversals(db,[...reversals.entries()].filter(([key,entry])=>short.has(key)&&entry.at<mb51At).map(([,entry])=>entry));
+  const run:ExtraRun={id:crypto.randomUUID(),at:nowText(),mb51At,auto,items:startItems(items,reversals,mb51At,auto?await readExtraRun(db):null)};
+  const waiting=run.items.some(item=>item.state==='waiting');
+  if(!waiting)run.note=run.items.length?'Nada para procurar no e-mail agora.':'Nenhum consumo extra nesta leitura.';
+  const check=(state:State)=>{
+    if(auto){
+      const request=roundRequest(state);
+      if(!request||request.id!==data.id||request.tab!==data.tab||!state.extra?.enabled||!state.agent?.extra)throw new UpdateError('Esta rodada já terminou.',409);
+    }else{
+      if(!publicState(state).connected)throw new UpdateError('Conecte o Windows antes de procurar nos e-mails.',409);
+      if(!state.agent?.extra)throw new UpdateError('Baixe o conector Windows atual para procurar nos e-mails e estornar.',409);
+      if(activeStockJob(state.job))throw new UpdateError('Já existe uma consulta em andamento. Aguarde a conclusão.',409);
+    }
+  };
+  const {state}=await current(db);if(waiting||auto)check(state);
+  await saveExtraRun(db,run);
+  if(unread.size)await mutate(db,next=>{next.recheck=[...new Set([...(next.recheck||[]),...unread])].slice(0,MAX_RECHECK);});
+  if(waiting)await mutate(db,next=>{check(next);queueJob(next,extraJob('INBOX',{run:run.id},'Aguardando o Windows procurar os materiais na caixa de entrada…'));});
+  return {run,...publicState((await current(db)).state)};
+}
+const extraJob=(depot:'INBOX'|'ESTORNO',extra:NonNullable<StockJob['extra']>,message:string,post?:boolean):StockJob=>({id:crypto.randomUUID(),depot,status:'queued',createdAt:nowText(),updatedAt:nowText(),message,version:'seed',extra,...(post===undefined?{}:{post})});
+function queueJob(state:State,job:StockJob,first=false){
+  if(activeStockJob(state.job))state.queue=first?[job,...(state.queue||[])]:[...(state.queue||[]),job];
+  else{state.job=job;state.queue=[];}
+}
+const picked=(run:ExtraRun,keys?:string[])=>run.items.filter(item=>!keys||keys.includes(extraKey(item.op,item.material)));
+/** Entrega ao Windows só o necessário: códigos para procurar ou lançamentos para estornar. */
+async function claimExtra(db:PortalDatabase,id:string,digest:string){
+  try{
+    const {state}=await current(db),job=runningJob(state,id,digest),run=await readExtraRun(db,job.extra?.run);
+    if(!run)throw Error('a análise não está mais guardada.');
+    if(job.depot==='INBOX')return {id,depot:'INBOX',plant:'BR02',inbox:{days:EXTRA_MAIL_DAYS,materials:[...new Set(run.items.filter(item=>item.state==='waiting').map(item=>item.material))]}};
+    return {id,depot:'ESTORNO',plant:'BR02',post:job.post===true,estorno:reversalLines(picked(run,job.extra!.keys)).map(entry=>entry.line)};
+  }catch(error){
+    await mutate(db,next=>{if(next.job?.id===id&&next.job.agentHash===digest&&next.job.status==='running')finishJob(next,next.job,'failed','O pedido não foi entregue: '+cleanText((error as Error).message,300),undefined,true);});
+    return null;
+  }
+}
+async function extraFailed(db:PortalDatabase,job:StockJob,message:string,started:boolean){
+  const run=await readExtraRun(db,job.extra!.run);if(!run)return;
+  if(job.depot==='INBOX')run.note='Os e-mails não foram lidos, então nada foi estornado. '+message;
+  else for(const item of picked(run,job.extra!.keys))if(item.state==='queued'){item.state=started&&job.post?'uncertain':'error';item.message=message;}
+  await saveExtraRun(db,run);
+}
+/** Caixa de entrada lida: quem tem e-mail fica para você; quem não tem segue para o estorno, se o automático estiver ligado. */
+async function completeInbox(db:PortalDatabase,job:StockJob,data:{id?:unknown;rows?:unknown},digest:string){
+  const run=await readExtraRun(db,job.extra?.run);if(!run)throw new UpdateError('A análise não está mais guardada.',409);
+  const waiting=run.items.filter(item=>item.state==='waiting');
+  let reading;try{reading=inboxReading(data.rows,[...new Set(waiting.map(item=>item.material))]);}catch(error){throw new UpdateError((error as Error).message);}
+  const problem=inboxProblem(reading);
+  run.scanned=reading.scanned;
+  for(const item of waiting){
+    const hit=reading.found.get(item.material);
+    if(hit){item.state='mail';item.mails=hit.mails;item.mailCount=hit.count;}
+    else if(!problem)item.state=item.message?'again':'clear';
+  }
+  const {state}=await current(db),auto=run.auto&&!problem&&!!state.extra?.enabled;
+  const ready=auto?run.items.filter(item=>item.state==='clear'&&(item.inBom||state.extra!.outside)):[];
+  const stop=!ready.length?'':!state.extraProvenAt?'Falta o primeiro estorno confirmado para o automático lançar sozinho.':holdOf(state)?'Há um registro sem confirmação: o automático não estornou.':
+    ready.length>EXTRA_AUTO_LIMIT?`${ready.length} itens de uma vez é mais do que o normal (limite ${EXTRA_AUTO_LIMIT}). Confira se a BOM do site está certa e estorne pela lista.`:'';
+  const go=ready.length>0&&!stop;
+  if(go)for(const item of ready)item.state='queued';
+  run.note=problem?problem+' Nada foi estornado.':stop||undefined;
+  await saveExtraRun(db,run);
+  const mails=run.items.filter(item=>item.state==='mail').length,clear=run.items.filter(item=>item.state==='clear').length;
+  await mutate(db,next=>{
+    const active=runningJob(next,data.id,digest);
+    // O estorno vai na frente do resto da fila, com a análise ainda fresca.
+    if(go)next.queue=[extraJob('ESTORNO',{run:run.id,keys:ready.map(item=>extraKey(item.op,item.material))},`Aguardando o Windows estornar ${ready.length} ${ready.length===1?'item':'itens'} na MIGO…`,true),...(next.queue||[])];
+    finishJob(next,active,problem?'failed':'complete',problem?run.note!:`${reading.scanned.toLocaleString('pt-BR')} e-mails lidos: ${mails} ${mails===1?'item tem':'itens têm'} e-mail, ${clear+ready.length} sem nada.`,reading.scanned,true);
+    next.agent!.seen=Date.now();
+  });
+  return response({ok:true,rows:reading.scanned,updatedAt:nowText()});
+}
+async function completeReversal(db:PortalDatabase,job:StockJob,data:{id?:unknown;rows?:unknown},digest:string){
+  const run=await readExtraRun(db,job.extra?.run);if(!run)throw new UpdateError('A análise não está mais guardada.',409);
+  const at=nowText(),post=job.post===true,items=picked(run,job.extra!.keys);
+  let outcome;try{outcome=reversalOutcome(data.rows,items,post,at);}catch(error){throw new UpdateError((error as Error).message);}
+  // A prova do que o SAP lançou é gravada antes de tudo.
+  await saveReversals(db,outcome.posted);
+  for(const item of items){const answer=outcome.items.get(extraKey(item.op,item.material))!;item.state=answer.state;item.message=answer.message;if(answer.document)item.document=answer.document;else delete item.document;if(answer.refused)item.failedAt=at;else delete item.failedAt;}
+  await saveExtraRun(db,run);
+  const done=items.filter(item=>item.state==='reversed').length,wrong=items.filter(item=>item.state==='error').length;
+  await mutate(db,next=>{
+    const active=runningJob(next,data.id,digest);
+    if(outcome.posted.length){
+      if(!next.extraProvenAt)next.extraProvenAt=at;
+      next.recheck=[...new Set([...outcome.posted.map(entry=>entry.op),...(next.recheck||[])])].slice(0,MAX_RECHECK);
+    }
+    if(outcome.uncertain){next.migoHold={at,message:cleanText('Estorno: '+outcome.uncertain,300)};next.queue=(next.queue||[]).filter(entry=>entry.depot!=='MIGO'&&entry.depot!=='ESTORNO');}
+    finishJob(next,active,'complete',post?`Estorno: ${done} de ${items.length} ${items.length===1?'item':'itens'} com documento do SAP${wrong?`, ${wrong} com erro`:''}.${outcome.uncertain?' Um ficou sem confirmação.':''}`:`Estorno simulado: ${items.length-wrong} de ${items.length} aceitos pelo SAP. Nada foi lançado.`,items.length);
+    next.agent!.seen=Date.now();
+  });
+  return response({ok:true,rows:items.length,updatedAt:at});
+}
+/** Pela lista: você escolhe as linhas da última análise. Com e-mail também pode, porque aí quem decidiu foi você. */
+async function reverseExtra(db:PortalDatabase,data:Record<string,unknown>){
+  const run=await readExtraRun(db),keys=[...new Set((Array.isArray(data.keys)?data.keys:[]).map(String))],post=data.post===true;
+  if(!run||run.id!==data.run)throw new UpdateError('Esta análise já foi substituída. Confira a lista nova.',409);
+  if(Date.now()-Date.parse(run.at)>EXTRA_FRESH_MS)throw new UpdateError('A análise tem mais de 3 horas. Analise de novo antes de estornar.',409);
+  const items=picked(run,keys),allowed=(item:ExtraRunItem)=>['clear','mail','again','checked','error'].includes(item.state)&&!item.document&&!item.block;
+  if(!items.length||items.length!==keys.length||!items.every(allowed))throw new UpdateError('Há linha que não pode ser estornada nesta seleção.',409);
+  const check=(state:State)=>{
+    if(!publicState(state).connected)throw new UpdateError('Conecte o Windows com o SAP aberto antes de estornar.',409);
+    if(!state.agent?.extra)throw new UpdateError('Baixe o conector Windows atual para estornar.',409);
+    if(activeStockJob(state.job))throw new UpdateError('Já existe uma consulta em andamento. Aguarde a conclusão.',409);
+    const hold=holdOf(state);
+    if(post&&hold)throw new UpdateError('Há um registro sem confirmação. Confira no SAP e libere antes. '+hold.message,409);
+  };
+  check((await current(db)).state);
+  for(const item of items)item.state='queued';
+  await saveExtraRun(db,run);
+  return mutate(db,next=>{check(next);queueJob(next,extraJob('ESTORNO',{run:run.id,keys},`Aguardando o Windows ${post?'estornar':'simular o estorno de'} ${items.length} ${items.length===1?'item':'itens'} na MIGO…`,post));return publicState(next);});
+}
+async function extraSettings(db:PortalDatabase,data:Record<string,unknown>){
+  if(typeof data.enabled!=='boolean'||typeof data.outside!=='boolean')throw new UpdateError('Informe se o estorno automático deve ficar ligado.');
+  const settings={enabled:data.enabled,outside:data.outside};
+  return mutate(db,state=>{
+    if(settings.enabled&&!state.extraProvenAt)throw new UpdateError('Estorne um item pela lista primeiro. Depois do primeiro documento confirmado, o automático é liberado.',409);
+    if(settings.enabled&&holdOf(state))throw new UpdateError('Há um registro sem confirmação. Confira no SAP e libere antes.',409);
+    state.extra=settings;
+    return publicState(state);
+  });
+}
 /** O portal terminou a rodada: situação das OPs, o que não deu para montar e as OPs para a próxima MB51 reler. */
 async function closeRound(db:PortalDatabase,data:Record<string,unknown>){
   const texts=(value:unknown)=>Array.isArray(value)?value.slice(0,40).map(entry=>cleanText(entry,240)).filter(Boolean):[];
@@ -616,7 +770,8 @@ async function closeRound(db:PortalDatabase,data:Record<string,unknown>){
   return mutate(db,state=>{
     const request=roundRequest(state);
     if(!request||request.id!==data.id||request.tab!==data.tab)throw new UpdateError('Esta rodada já terminou.',409);
-    state.recheck=recheck;
+    // As OPs que a análise de consumo extra pediu para reler continuam na lista até a MB51 lê-las.
+    state.recheck=[...new Set([...recheck,...(state.recheck||[])])].slice(0,MAX_RECHECK);
     state.statusRound={at:nowText(),waiting:total(data.waiting),complete:total(data.complete),failed:unread};
     if(request.mail&&state.email){
       const run={sent:state.email.run?.sent||[],failed},queued=request.done.length>run.sent.length;
@@ -739,6 +894,12 @@ async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent
   // Uma OP avulsa usa a leitura guardada; a rodada completa relê a linha.
   const snapshot=line?.enabled?options.op?await readLineOrders(db):await freshLine(db,options.coois):null;
   const migo=reports.includes('MIGO')?await migoOrders(db,{line:snapshot,scope,only:options.op,skip:options.op?undefined:line?.skip}):null,post=options.post===true;
+  // O que o robô estornou por consumo extra não volta a ser consumido.
+  if(migo?.orders.length){
+    const reversed=new Map<string,string[]>();
+    for(const {op,material} of (await listReversals(db)).values())reversed.set(op,[...(reversed.get(op)||[]),material]);
+    for(const order of migo.orders)if(reversed.has(order.op))order.skip=reversed.get(order.op)!.slice(0,100);
+  }
   // Na rotina, sem OP para a MIGO a rodada segue com a MB51 e os depósitos: é ela que diz quem começou.
   if(scheduledAgent&&kind==='migo'&&!migo?.orders.length&&reports.includes('MB51'))reports=reports.filter(report=>report!=='MIGO');
   const mb51=reports.includes('MB51')?await activeMb51Orders(db,(await current(db)).state.coois?.orders||[]):null;
@@ -812,6 +973,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
         const orders=(snapshot?.boms||[]).flatMap(bom=>bom.orders.filter(order=>order.state==='out'&&!order.forecast&&!done.has(order.op)).map(order=>({op:order.op,vin:order.vin,exit:order.exit,bom:bom.name})));
         return response({log:log.slice(0,20),orders:orders.sort((a,b)=>b.exit.localeCompare(a.exit)).slice(0,60)});
       }
+      if(report==='EXTRA')return response({run:await readExtraRun(db),reversed:[...(await listReversals(db)).keys()]});
       if(report==='ROUND'){
         const request=roundRequest((await current(db)).state);
         return response({request:request?{id:request.id,claimed:roundClaimed(request)}:null});
@@ -898,6 +1060,9 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       if(data.hour!==undefined&&!(Number.isInteger(data.hour)&&Number(data.hour)>=0&&Number(data.hour)<=23))throw new UpdateError('Escolha uma hora de 0 a 23.');
       return response(await mutate(db,state=>{state.email={...state.email,enabled,to,cc,...(data.hour!==undefined?{hour:Number(data.hour)}:{})};return publicState(state);}));
     }
+    if(data.action==='extra-start')return response(await startExtra(db,data),202);
+    if(data.action==='extra-reverse')return response(await reverseExtra(db,data),202);
+    if(data.action==='extra-settings')return response(await extraSettings(db,data));
     if(data.action==='round-claim')return response(await claimRound(db,data));
     if(data.action==='email-queue')return response(await queueEmail(db,data),202);
     if(data.action==='round-done')return response(await closeRound(db,data));

@@ -243,6 +243,20 @@ export async function readBomMb51(base:Dataset):Promise<Dataset>{
 
 
 
+/**
+ * Só a MB51 que o robô leu no SAP, sem juntar arquivo nem planilha. É a base do estorno de
+ * consumo extra: uma cópia sem o número do item poderia contar um lançamento duas vezes.
+ */
+export async function readSapConsumption(base:Dataset):Promise<Dataset>{
+ const rows=(base.registeredBomRows||base.rows).map(({sapRequirements,sapPlanningRequired,sapPlanningIssue,sapUnitSource,requiredSource,...row})=>row);
+ const registered={...base,rows,registeredBomRows:rows,sapPlanning:undefined};
+ const sap=await consumptionSource('/api/automatic?id='+encodeURIComponent(base.id)+'&source=sap');
+ if(sap.origin!=='SAP'||!sap.rows.length)throw Error('O robô ainda não leu a MB51 no SAP.');
+ const merged=mergeMb51([{rows:sap.rows,label:'Conector SAP'}]),failed=merged.perSource.find(part=>part.error);
+ if(failed)throw Error(failed.error);
+ const part=await joinOrderSources(registered,{...sap,rows:merged.rows,orders:null},()=>Promise.reject(Error('MB51 indisponível.')),true);
+ return consumptionDataset(registered,part,{scrap:undefined,scrapSource:''},part.readAt);
+}
 export async function readAnaBomConsumption(base:Dataset):Promise<Dataset>{return readBomMb51(base);}
 
 /** CHECK BOMS: uma leitura auxiliar independente, sem SCRAP nem alteração da conta KOB1 − ZPP009. */

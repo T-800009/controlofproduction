@@ -1,7 +1,7 @@
 Option Explicit
 Dim fs, req, outputPath, statusPath, cancelPath, errorCode, workerStage, book, excel, stream, exportTrace, selfCheckPath, readCopyPath
 Const M_MAT = 0, M_TEXT = 1, M_QTY = 2, M_UNIT = 3, M_STATE = 4, M_MSG = 5, M_TICK = 6, M_NUM = 7, M_POST = 8, M_LIGHT = 9, M_DEPOT = 10, M_PUT = 11
-Dim migoL(400, 11), migoSeen, migoCols, migoNames, migoDepots, migoCount, migoDecimal, migoNote, migoStage, migoMode, migoFails
+Dim migoL(400, 11), migoSeen, migoCols, migoNames, migoDepots, migoCount, migoDecimal, migoNote, migoStage, migoMode, migoFails, migoSkip
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set req = CreateObject("Scripting.Dictionary")
 Set book = Nothing
@@ -148,6 +148,13 @@ Sub RunJob
     ElseIf action = "email" Then
         CheckCancel
         SendOutlook
+    ElseIf action = "inbox" Then
+        CheckCancel
+        ScanInbox
+    ElseIf action = "estorno-sim" Or action = "estorno-post" Then
+        CheckCancel
+        Set session = ConnectSAP()
+        RunReversal session, action
     ElseIf action = "excel" Then
         ImportExcel
     ElseIf action = "saved-report" Then
@@ -1722,24 +1729,14 @@ End Sub
 ' aceita automação.
 ' ============================================================================
 Sub SendOutlook
-    Dim app, names, mail, f, html, wasOpen, address, missing, i, subject
+    Dim app, names, mail, f, html, address, missing, i, subject
     errorCode = "OUTLOOK"
     workerStage = "Abrir o Outlook"
     Set f = fs.OpenTextFile(Param("bodyFile", ""), 1, False, -1)
     html = f.ReadAll
     f.Close
     subject = Param("subject", "")
-    Set app = Nothing
-    wasOpen = True
-    On Error Resume Next
-    Set app = GetObject(, "Outlook.Application")
-    Err.Clear
-    If app Is Nothing Then wasOpen = False: Set app = CreateObject("Outlook.Application")
-    Err.Clear
-    On Error GoTo 0
-    If app Is Nothing Then Err.Raise vbObjectError + 150, "T800", "Não consegui abrir o Outlook. É preciso o Outlook clássico instalado e com a sua conta; o novo Outlook não aceita envio automático."
-    Set names = app.GetNamespace("MAPI")
-    If Not wasOpen Then names.Logon "", "", False, False
+    Set app = OpenOutlook(names)
     workerStage = "Montar o e-mail"
     Set mail = app.CreateItem(0)
     mail.Subject = subject
@@ -1776,6 +1773,173 @@ Sub SendOutlook
     Set mail = Nothing
     ' Já foi entregue ao Outlook. Daqui em diante nada pode virar erro, para o site não mandar de novo.
     SaveText outputPath, "{""ok"":true,""format"":""email"",""note"":" & Q(OutboxNote(names, subject)) & "}"
+End Sub
+Function OpenOutlook(ByRef names)
+    Dim app, wasOpen
+    Set app = Nothing
+    wasOpen = True
+    On Error Resume Next
+    Set app = GetObject(, "Outlook.Application")
+    Err.Clear
+    If app Is Nothing Then wasOpen = False: Set app = CreateObject("Outlook.Application")
+    Err.Clear
+    On Error GoTo 0
+    If app Is Nothing Then Err.Raise vbObjectError + 150, "T800", "Não consegui abrir o Outlook. É preciso o Outlook clássico instalado e com a sua conta; o novo Outlook não aceita automação."
+    Set names = app.GetNamespace("MAPI")
+    If Not wasOpen Then names.Logon "", "", False, False
+    Set OpenOutlook = app
+End Function
+' ============================================================================
+' CAIXA DE ENTRADA: procura códigos de material nos e-mails dos últimos dias.
+' Só leitura: não abre, não marca como lido, não move e não apaga nada. Lê o
+' assunto, o corpo e o NOME dos anexos (não o conteúdo deles). Para o site vão
+' só assunto, remetente, data e o trecho em volta do código.
+' ============================================================================
+Sub ScanInbox
+    Dim app, names, items, mail, f, code, wanted, texts, hits, days, limit, scanned, unread, partial, started, received, k, token, found, text, lower, digits, failed, entry
+    Const MAX_MAILS = 12000
+    errorCode = "OUTLOOK"
+    workerStage = "Abrir o Outlook"
+    Set wanted = CreateObject("Scripting.Dictionary")
+    Set texts = CreateObject("Scripting.Dictionary")
+    Set hits = CreateObject("Scripting.Dictionary")
+    Set f = fs.OpenTextFile(Param("ordersFile", ""), 1, False, -1)
+    For Each code In Split(Replace(f.ReadAll, vbCr, ""), vbLf)
+        code = Trim(code)
+        If code <> "" Then
+            digits = InboxDigits(code)
+            If digits = "" Then
+                texts(LCase(code)) = code
+            Else
+                ' "12345678-00" também aparece como 12345678 ou 1234567800.
+                InboxWant wanted, Replace(digits, "-", ""), code
+                If InStr(digits, "-") > 0 Then InboxWant wanted, Left(digits, InStr(digits, "-") - 1), code
+            End If
+        End If
+    Next
+    f.Close
+    Set app = OpenOutlook(names)
+    workerStage = "Ler a caixa de entrada"
+    days = CLng(Param("days", "90"))
+    limit = DateAdd("d", -days, Now)
+    Set items = names.GetDefaultFolder(6).Items
+    items.Sort "[ReceivedTime]", True
+    Set token = New RegExp
+    token.Global = True
+    token.Pattern = "\d{5,}"
+    scanned = 0: unread = 0: partial = False: started = Now
+    Set mail = items.GetFirst
+    Do While Not mail Is Nothing
+        If scanned Mod 25 = 0 Then
+            CheckCancel
+            Status "Procurando os materiais nos e-mails (" & scanned & " lidos)", 0, 0
+            If DateDiff("n", started, Now) >= 12 Then partial = True: Exit Do
+        End If
+        If scanned >= MAX_MAILS Then partial = True: Exit Do
+        received = Empty: text = "": failed = False
+        On Error Resume Next
+        received = mail.ReceivedTime
+        Err.Clear
+        On Error GoTo 0
+        If IsDate(received) Then
+            If received < limit Then Exit Do
+        End If
+        text = InboxText(mail, failed)
+        scanned = scanned + 1
+        If failed Then unread = unread + 1
+        If Not InboxOwn(text) Then
+            Set found = CreateObject("Scripting.Dictionary")
+            For Each k In token.Execute(text)
+                If wanted.Exists(CStr(k.Value)) Then
+                    For Each code In Split(wanted(CStr(k.Value)), "|")
+                        If Not found.Exists(code) Then found(code) = k.FirstIndex + 1
+                    Next
+                End If
+            Next
+            lower = LCase(text)
+            For Each k In texts.Keys
+                If InStr(lower, k) > 0 Then found(texts(k)) = InStr(lower, k)
+            Next
+            For Each code In found.Keys
+                InboxHit hits, code, mail, text, found(code)
+            Next
+        End If
+        Set mail = items.GetNext
+    Loop
+    text = ""
+    For Each code In hits.Keys
+        If text <> "" Then text = text & ","
+        entry = hits(code)
+        text = text & "{""material"":" & Q(code) & ",""count"":" & entry(0) & ",""mails"":[" & entry(1) & "]}"
+    Next
+    SaveText outputPath, "{""ok"":true,""format"":""inbox"",""scanned"":" & scanned & ",""unread"":" & unread & ",""partial"":" & InboxFlag(partial) & ",""materials"":[" & text & "]}"
+End Sub
+Function InboxFlag(value)
+    If value Then InboxFlag = "true" Else InboxFlag = "false"
+End Function
+' Só números, com ou sem o sufixo "-00". Outro formato de código é procurado como texto.
+Function InboxDigits(code)
+    Dim re
+    InboxDigits = ""
+    Set re = New RegExp
+    re.Pattern = "^\d{5,}(-\d{1,3})?$"
+    If re.Test(code) Then InboxDigits = code
+End Function
+Sub InboxWant(wanted, key, code)
+    If wanted.Exists(key) Then
+        If InStr("|" & wanted(key) & "|", "|" & code & "|") = 0 Then wanted(key) = wanted(key) & "|" & code
+    Else
+        wanted(key) = code
+    End If
+End Sub
+' Assunto na primeira linha, corpo e nomes dos anexos. failed = o Outlook não deixou ler o corpo.
+Function InboxText(mail, ByRef failed)
+    Dim subject, body, files, i
+    subject = "": body = "": files = "": failed = False
+    On Error Resume Next
+    subject = CStr(mail.Subject)
+    Err.Clear
+    body = CStr(mail.Body)
+    If Err.Number <> 0 Then failed = True
+    Err.Clear
+    For i = 1 To mail.Attachments.Count
+        files = files & " " & CStr(mail.Attachments.Item(CLng(i)).FileName)
+        If i >= 20 Then Exit For
+    Next
+    Err.Clear
+    On Error GoTo 0
+    InboxText = Replace(Replace(subject, vbCr, " "), vbLf, " ") & vbLf & body & vbLf & files
+End Function
+' O e-mail automático do próprio robô não conta. Resposta de alguém a ele conta.
+Function InboxOwn(text)
+    Dim subject
+    subject = LCase(Trim(Left(text, InStr(text, vbLf) - 1)))
+    If Left(subject, 7) = "[teste]" Then subject = Trim(Mid(subject, 8))
+    InboxOwn = (Left(subject, 22) = "acompanhamento das ops" Or subject = "check boms")
+End Function
+Sub InboxHit(hits, code, mail, text, position)
+    Dim entry, count, list, sender, received, start, piece, re
+    count = 0: list = ""
+    If hits.Exists(code) Then entry = hits(code): count = entry(0): list = entry(1)
+    count = count + 1
+    ' Do mais novo para o mais antigo: bastam três exemplos.
+    If count <= 3 Then
+        sender = "": received = ""
+        On Error Resume Next
+        sender = CStr(mail.SenderName)
+        received = CStr(mail.ReceivedTime)
+        Err.Clear
+        On Error GoTo 0
+        start = position - 70
+        If start < 1 Then start = 1
+        Set re = New RegExp
+        re.Global = True
+        re.Pattern = "\s+"
+        piece = Trim(re.Replace(Mid(text, start, 180), " "))
+        If list <> "" Then list = list & ","
+        list = list & "{""subject"":" & Q(Left(text, InStr(text, vbLf) - 1)) & ",""from"":" & Q(sender) & ",""at"":" & Q(received) & ",""text"":" & Q(piece) & "}"
+    End If
+    hits(code) = Array(count, list)
 End Sub
 ' Gráficos no corpo (com cid) e a planilha em anexo. Cada linha: arquivo em base64|nome|cid.
 Sub OutlookFiles(mail)
@@ -2077,6 +2241,7 @@ Function MigoCol(table, which)
         Case "receiver": MigoCol = MigoColumn(table, "WEMPF", Array("recebedor", "goods recipient"))
         Case "light": MigoCol = MigoColumn(table, "STATUS_ICON", Array("status"))
         Case "depot": MigoCol = MigoColumn(table, "LGOBE", Array("depósito", "sloc", "stor. location"))
+        Case "move": MigoCol = MigoColumn(table, "BWART", Array("tp.mov.", "tmv", "tipo de movimento", "tipo movimento", "mvt type", "movement type", "m"))
     End Select
 End Function
 Function MigoCellText(table, row, col)
@@ -2384,6 +2549,7 @@ End Function
 Sub MigoFill(table, row, i, op, depot)
     Dim missing, cell, ticked
     missing = ""
+    If migoSkip.Exists(op & "|" & UCase(migoL(i, M_MAT))) Then MigoHold table, row, i: Exit Sub
     migoL(i, M_PUT) = MigoPut(table, row, "depot", depot)
     If Not migoL(i, M_PUT) Then missing = "o depósito " & depot
     If Not MigoPut(table, row, "receiver", op) Then
@@ -2407,6 +2573,20 @@ Sub MigoFill(table, row, i, op, depot)
         migoL(i, M_STATE) = "error"
         If missing = "" Then migoL(i, M_MSG) = "A MIGO não deixou marcar OK." Else migoL(i, M_MSG) = "A MIGO não deixou preencher " & missing & "."
     End If
+End Sub
+' Material que o robô estornou por consumo extra: a BOM do site já está atendida.
+' A linha fica sem OK, para não consumir de novo o que acabou de ser devolvido.
+Sub MigoHold(table, row, i)
+    Dim cell
+    Set cell = MigoCell(table, row, "ok")
+    On Error Resume Next
+    If CBool(cell.Selected) Then cell.Selected = False
+    Err.Clear
+    On Error GoTo 0
+    migoL(i, M_TICK) = False
+    migoL(i, M_POST) = 0
+    migoL(i, M_STATE) = "held"
+    migoL(i, M_MSG) = "Estornado por consumo extra; não consome de novo."
 End Sub
 ' Enter para o SAP processar o que foi digitado. Janela que abrir é cancelada, nunca confirmada.
 Sub MigoEnter(session)
@@ -2440,6 +2620,7 @@ Sub MigoLoad(session, op, depot)
     migoCount = 0
     Set table = MigoTable(session)
     For Each which In Array("ok", "mat", "depot", "receiver")
+        If depot = "" And which = "receiver" Then Exit For
         If MigoCol(table, which) < 0 Then MigoStop "MIGO_LAYOUT", "Faltam as colunas OK, Material, Depósito ou Recebedor na MIGO. " & MigoLayoutText(session)
     Next
     Do While migoCount < 400
@@ -2467,12 +2648,23 @@ Sub MigoLoad(session, op, depot)
                 migoL(i, M_DEPOT) = MigoRead(table, r, "depot")
                 migoL(i, M_POST) = 0: migoL(i, M_LIGHT) = ""
                 MigoLearnDecimal migoL(i, M_QTY)
-                MigoFill table, r, i, op, depot
+                If depot = "" Then
+                    ' Estorno: só lê. Quem marca a linha certa é quem chamou.
+                    migoL(i, M_TICK) = False: migoL(i, M_PUT) = False: migoL(i, M_STATE) = "unknown": migoL(i, M_MSG) = ""
+                Else
+                    MigoFill table, r, i, op, depot
+                End If
                 migoCount = migoCount + 1
             End If
         Next
         If migoCount = before Then MigoStop "MIGO_LAYOUT", "A lista da MIGO não rolou; o robô leu só " & migoCount & " linhas."
     Loop
+    If depot = "" Then
+        For i = 0 To migoCount - 1
+            migoL(i, M_NUM) = MigoNumber(migoL(i, M_QTY), migoDecimal)
+        Next
+        Exit Sub
+    End If
     MigoEnter session
     MigoEnsure session, op, depot
     For i = 0 To migoCount - 1
@@ -2505,6 +2697,7 @@ Sub MigoEnsure(session, op, depot)
         bad = 0
         name = MigoDepotName(session, depot)
         For i = 0 To migoCount - 1
+            If migoL(i, M_STATE) <> "held" Then
             Set table = MigoSeek(session, i, row)
             shownDepot = MigoRead(table, row, "depot"): shownReceiver = MigoRead(table, row, "receiver")
             If shownReceiver <> op Or shownDepot = "" Or (name <> "" And shownDepot <> name) Or Not migoL(i, M_TICK) Then
@@ -2516,6 +2709,7 @@ Sub MigoEnsure(session, op, depot)
                 ElseIf migoL(i, M_TICK) Then
                     MigoUntick session, i, "error", "A MIGO não aceitou o depósito " & depot & " com a OP no Recebedor (ficou " & shownDepot & " / " & shownReceiver & ")."
                 End If
+            End If
             End If
         Next
         If bad = 0 Then Exit For
@@ -2711,12 +2905,20 @@ End Function
 ' Sem confirmação clara do SAP o robô para a rodada inteira (MIGO_UNCERTAIN).
 Function MigoPost(session, op)
     Dim button, movement, i, bar, kind, re, failure
-    If migoMode <> "migo-post" Then MigoStop "MIGO_MODE", "Registro pedido fora do modo de registro."
-    Set movement = MigoNamed(session, "GODEFAULT_TV-BWART", Array("GuiCTextField", "GuiTextField"))
-    If Not movement Is Nothing Then
-        If Trim(CStr(movement.Text)) <> "261" Then MigoStop "MIGO_MODE", "O tipo de movimento da MIGO é " & movement.Text & ", e não 261."
+    If migoMode <> "migo-post" And migoMode <> "estorno-post" Then MigoStop "MIGO_MODE", "Registro pedido fora do modo de registro."
+    If migoMode = "estorno-post" Then
+        ' No estorno vale o que está na linha: uma só marcada, e com 262.
+        If MigoTicked() <> 1 Then MigoStop "MIGO_MODE", "O estorno precisa de uma linha marcada, e a MIGO tem " & MigoTicked() & "."
+        For i = 0 To migoCount - 1
+            If migoL(i, M_TICK) Then ReverseMovement session, i
+        Next
+    Else
+        Set movement = MigoNamed(session, "GODEFAULT_TV-BWART", Array("GuiCTextField", "GuiTextField"))
+        If Not movement Is Nothing Then
+            If Trim(CStr(movement.Text)) <> "261" Then MigoStop "MIGO_MODE", "O tipo de movimento da MIGO é " & movement.Text & ", e não 261."
+        End If
     End If
-    If InStr(CStr(session.findById("wnd[0]").Text), op) = 0 Then MigoStop "MIGO_MODE", "O título da MIGO não é da OP " & op & "."
+    If InStr(CStr(session.findById("wnd[0]").Text), op) = 0 Then MigoStop "MIGO_MODE", "O título da MIGO não é de " & op & "."
     Set button = MigoButton(session, Array("registrar", "lançar", "post"))
     If button Is Nothing Then MigoStop "MIGO_LAYOUT", "Não encontrei o botão Registrar. " & MigoLayoutText(session)
     CheckCancel
@@ -2877,8 +3079,7 @@ Function SafeConsumeMigo(session, op, depot, diagnose, ByRef halted)
     If halted Then result = "{""halted"":true," & Mid(result, 2)
     SafeConsumeMigo = result
 End Function
-Sub RunMigo(session, mode)
-    Dim f, list, i, parts, results, done, total, halted, started, note
+Sub MigoStart(mode)
     migoMode = mode
     workerStage = mode
     migoDecimal = ""
@@ -2887,6 +3088,11 @@ Sub RunMigo(session, mode)
     Set migoCols = CreateObject("Scripting.Dictionary")
     Set migoNames = CreateObject("Scripting.Dictionary")
     Set migoDepots = CreateObject("Scripting.Dictionary")
+    Set migoSkip = CreateObject("Scripting.Dictionary")
+End Sub
+Sub RunMigo(session, mode)
+    Dim f, list, i, parts, part, results, done, total, halted, started, note
+    MigoStart mode
     Set f = fs.OpenTextFile(Param("ordersFile", ""), 1, False, -1)
     list = Split(Replace(f.ReadAll, vbCr, ""), vbLf)
     f.Close
@@ -2897,6 +3103,11 @@ Sub RunMigo(session, mode)
         If InStr(list(i), ";") > 0 Then
             If DateDiff("n", started, Now) >= 45 Then note = "A rodada parou aos 45 minutos; as OPs restantes ficam para a próxima.": Exit For
             parts = Split(list(i), ";")
+            If UBound(parts) >= 2 Then
+                For Each part In Split(parts(2), ",")
+                    If Trim(part) <> "" Then migoSkip(Trim(parts(0)) & "|" & UCase(Trim(part))) = True
+                Next
+            End If
             done = done + 1
             Status "MIGO: OP " & parts(0) & " (" & done & " de " & total & ")", done, total
             If results <> "" Then results = results & ","
@@ -2912,4 +3123,191 @@ Sub RunMigo(session, mode)
         On Error GoTo 0
     End If
     SaveText outputPath, "{""ok"":true,""format"":""migo"",""note"":" & Q(note) & ",""ops"":[" & results & "]}"
+End Sub
+' ============================================================================
+' MIGO · ESTORNO DE CONSUMO EXTRA (262)
+' Uma linha do pedido por vez, sempre numa MIGO aberta do zero:
+'   D: o excesso é um lançamento inteiro. Ação Estorno (A03), documento de
+'      material (R02); marca só o item pedido.
+'   Q: o excesso é parte do consumo. Saída (A07) para ordem (R08) com o
+'      movimento 262 digitado ANTES da OP; marca só o material e a quantidade.
+' O SAP às vezes ignora o 262 e deixa 261 na linha, o que consumiria de novo.
+' Por isso a linha marcada tem que MOSTRAR 262, senão nada é lançado.
+'   estorno-sim: para no Verificar. estorno-post: grava pelo MigoPost.
+' ============================================================================
+Sub ReverseOpen(session, action, refdoc)
+    Dim control
+    MigoLeave session
+    Transaction session, "MIGO"
+    Set control = MigoNamed(session, "GODYNPRO-ACTION", Array("GuiComboBox"))
+    If control Is Nothing Then MigoStop "MIGO_LAYOUT", "A MIGO não mostrou o campo Ação. " & MigoBar(session)
+    If CStr(control.Key) <> action Then control.Key = action: WaitReady session
+    MigoDiscardPopups session
+    Set control = MigoNamed(session, "GODYNPRO-REFDOC", Array("GuiComboBox"))
+    If control Is Nothing Then MigoStop "MIGO_LAYOUT", "A MIGO não mostrou o documento de referência."
+    If CStr(control.Key) <> refdoc Then control.Key = refdoc: WaitReady session
+    If CStr(MigoNamed(session, "GODYNPRO-ACTION", Array("GuiComboBox")).Key) <> action Then MigoStop "MIGO_LAYOUT", "A MIGO não ficou na ação " & action & "."
+End Sub
+Sub ReverseEnter(session)
+    session.findById("wnd[0]").sendVKey 0
+    WScript.Sleep 500
+    WaitReady session
+    If Not SafeControl(session, "wnd[1]") Is Nothing Then MigoStop "MIGO_POPUP", "A MIGO abriu uma janela e o robô parou: " & Left(PopupText(session), 300)
+End Sub
+' Código sem pontuação: 12345678-00, 12345678.00 e 1234567800 são o mesmo material.
+Function ReverseCode(value)
+    ReverseCode = UCase(Replace(Replace(Replace(Trim(CStr(value)), "-", ""), ".", ""), " ", ""))
+End Function
+' A linha marcada tem que mostrar 262. Sem a coluna, o robô não tem como garantir e para.
+Sub ReverseMovement(session, i)
+    Dim table, row, shown
+    Set table = MigoSeek(session, i, row)
+    If MigoCol(table, "move") < 0 Then MigoStop "MIGO_LAYOUT", "A MIGO não mostra a coluna Tipo de movimento; sem ela o robô não estorna. " & MigoLayoutText(session)
+    shown = MigoRead(table, row, "move")
+    If shown <> "262" Then MigoStop "MIGO_LAYOUT", "A linha " & (i + 1) & " está com o movimento """ & shown & """, e não 262. Nada foi lançado."
+End Sub
+' Deixa OK só na linha escolhida e confere a lista inteira.
+Sub ReverseOnly(session, chosen)
+    Dim i, table, row, col
+    For i = 0 To migoCount - 1
+        Set table = MigoSeek(session, i, row)
+        col = CLng(MigoCol(table, "ok"))
+        If CBool(table.GetCell(CLng(row), col).Selected) <> (i = chosen) Then MigoSetTick session, i, (i = chosen)
+        migoL(i, M_TICK) = (i = chosen)
+    Next
+    For i = 0 To migoCount - 1
+        Set table = MigoSeek(session, i, row)
+        If CBool(table.GetCell(CLng(row), CLng(MigoCol(table, "ok"))).Selected) <> (i = chosen) Then MigoStop "MIGO_LAYOUT", "O OK da linha " & (i + 1) & " não ficou como o robô pediu. Nada foi lançado."
+    Next
+End Sub
+Function ReverseItem(session, mode, op, material, quantity, depot, document, docYear, ByRef status, ByRef text)
+    Dim field, i, chosen, title, table, row, amount, verified, cell, shown
+    ReverseItem = ""
+    status = "error": text = ""
+    migoCount = 0
+    migoStage = "abrir a MIGO"
+    If mode = "D" Then
+        ReverseOpen session, "A03", "R02"
+        Set field = MigoNamed(session, "GODYNPRO-MAT_DOC", Array("GuiCTextField", "GuiTextField"))
+        If field Is Nothing Then MigoStop "MIGO_LAYOUT", "A MIGO não mostrou o campo do documento de material."
+        field.Text = document
+        Set field = MigoNamed(session, "GODYNPRO-DOC_YEAR", Array("GuiTextField", "GuiCTextField"))
+        If field Is Nothing Then MigoStop "MIGO_LAYOUT", "A MIGO não mostrou o campo do ano do documento."
+        field.Text = docYear
+        title = document
+    Else
+        ReverseOpen session, "A07", "R08"
+        Set field = MigoNamed(session, "GODEFAULT_TV-BWART", Array("GuiCTextField", "GuiTextField"))
+        If field Is Nothing Then MigoStop "MIGO_LAYOUT", "A MIGO não mostrou o campo do tipo de movimento."
+        field.Text = "262"
+        ReverseEnter session
+        shown = Trim(CStr(MigoNamed(session, "GODEFAULT_TV-BWART", Array("GuiCTextField", "GuiTextField")).Text))
+        If shown <> "262" Then MigoStop "MIGO_LAYOUT", "A MIGO não aceitou o movimento 262 (ficou " & shown & ")."
+        If MigoOrderField(session) Is Nothing Then MigoStop "MIGO_LAYOUT", "A MIGO não mostrou o campo da ordem."
+        MigoOrderField(session).Text = op
+        title = op
+    End If
+    migoStage = "abrir os itens"
+    ReverseEnter session
+    If Not MigoHasItems(session) Then text = "A MIGO não trouxe itens para estornar. " & MigoBar(session): Exit Function
+    If InStr(CStr(session.findById("wnd[0]").Text), title) = 0 Then text = "O título da MIGO não é de " & title & ": " & CStr(session.findById("wnd[0]").Text): Exit Function
+    MigoLoad session, op, ""
+    migoStage = "achar o item"
+    chosen = -1
+    For i = 0 To migoCount - 1
+        If ReverseCode(migoL(i, M_MAT)) = ReverseCode(material) And Not IsNull(migoL(i, M_NUM)) Then
+            If mode = "D" Then
+                If Abs(migoL(i, M_NUM) - quantity) < 0.0005 Then chosen = i: Exit For
+            ElseIf migoL(i, M_NUM) >= quantity - 0.0005 Then
+                If chosen < 0 Then chosen = i
+            End If
+        End If
+    Next
+    If chosen < 0 Then text = "Não achei o material " & material & " com a quantidade " & quantity & " entre as " & migoCount & " linhas da MIGO.": Exit Function
+    ReverseMovement session, chosen
+    If mode = "Q" Then
+        migoStage = "preencher a quantidade"
+        amount = CStr(quantity)
+        If quantity <> Fix(quantity) Then
+            If migoDecimal = "" Then text = "A quantidade tem casas decimais e a MIGO não mostrou qual separador usa.": Exit Function
+            amount = Replace(Replace(amount, ",", "."), ".", migoDecimal)
+        End If
+        Set table = MigoSeek(session, chosen, row)
+        MigoFill table, row, chosen, op, depot
+        If Not migoL(chosen, M_TICK) Then text = migoL(chosen, M_MSG): Exit Function
+        Set cell = MigoCell(table, row, "qty")
+        cell.Text = amount
+        MigoEnter session
+        Set table = MigoSeek(session, chosen, row)
+        shown = MigoNumber(MigoRead(table, row, "qty"), migoDecimal)
+        If IsNull(shown) Then text = "Não consegui conferir a quantidade digitada.": Exit Function
+        If Abs(shown - quantity) >= 0.0005 Then text = "A MIGO ficou com a quantidade " & shown & ", e não " & quantity & ".": Exit Function
+        If MigoRead(table, row, "depot") = "" Or MigoRead(table, row, "receiver") <> op Then text = "A MIGO não manteve o depósito e a OP no Recebedor.": Exit Function
+    End If
+    ReverseOnly session, chosen
+    ReverseMovement session, chosen
+    migoStage = "verificar"
+    verified = MigoVerify(session, text)
+    If Not verified Then text = "O SAP não aceitou o estorno: " & text: Exit Function
+    If migoMode <> "estorno-post" Then status = "checked": Exit Function
+    ' Última olhada na tela, depois do Verificar e antes de gravar.
+    ReverseOnly session, chosen
+    ReverseMovement session, chosen
+    migoStage = "registrar"
+    If Not MigoVerify(session, text) Then text = "O último Verificar não confirmou o estorno: " & text: Exit Function
+    ReverseItem = MigoPost(session, title)
+    status = "posted"
+End Function
+' Erro numa linha fica só nela. Registro sem confirmação, cancelamento, SAP parado
+' ou 3 telas seguidas que o robô não entendeu encerram tudo.
+Function SafeReverse(session, n, parts, ByRef halted)
+    Dim status, text, document, number, description, code
+    status = "error": text = "": document = ""
+    errorCode = "WORKER_ERROR"
+    On Error Resume Next
+    document = ReverseItem(session, parts(1), parts(2), parts(3), CDbl(MigoNumber(parts(4), ".")), parts(5), parts(6), parts(7), status, text)
+    number = Err.Number: description = Err.Description: code = errorCode
+    Err.Clear
+    On Error GoTo 0
+    If number <> 0 Then
+        status = "error": document = ""
+        text = "Parou em """ & migoStage & """: " & description
+        If code = "MIGO_UNCERTAIN" Or migoStage = "registro enviado" Then
+            status = "uncertain": halted = True
+        ElseIf code = "CANCELLED" Or code = "SAP_TIMEOUT" Or code = "MIGO_MODE" Then
+            halted = True
+        End If
+    End If
+    ' Resposta clara do SAP (não achou, não aceitou) não conta; tela que o robô não entende, sim.
+    If number = 0 Then migoFails = 0 Else migoFails = migoFails + 1
+    If migoFails >= 3 Then halted = True
+    If Not halted Then
+        On Error Resume Next
+        MigoRecover session
+        If Err.Number <> 0 Then halted = True: text = text & " | Não consegui limpar a tela: " & Err.Description
+        Err.Clear
+        On Error GoTo 0
+    End If
+    SafeReverse = "{""n"":" & n & ",""status"":" & Q(status) & ",""document"":" & Q(document) & ",""message"":" & Q(Left(text, 600)) & "}"
+    If halted Then SafeReverse = "{""halted"":true," & Mid(SafeReverse, 2)
+End Function
+Sub RunReversal(session, mode)
+    Dim f, list, i, parts, results, halted, started
+    MigoStart mode
+    Set f = fs.OpenTextFile(Param("ordersFile", ""), 1, False, -1)
+    list = Split(Replace(f.ReadAll, vbCr, ""), vbLf)
+    f.Close
+    results = "": halted = False: started = Now
+    For i = 0 To UBound(list)
+        parts = Split(list(i), ";")
+        If UBound(parts) = 7 Then
+            If DateDiff("n", started, Now) >= 45 Then Exit For
+            CheckCancel
+            Status "Estorno: OP " & parts(2) & ", " & parts(3) & " (" & (i + 1) & " de " & (UBound(list) + 1) & ")", i + 1, UBound(list) + 1
+            If results <> "" Then results = results & ","
+            results = results & SafeReverse(session, parts(0), parts, halted)
+            If halted Then Exit For
+        End If
+    Next
+    SaveText outputPath, "{""ok"":true,""format"":""estorno"",""rows"":[" & results & "]}"
 End Sub

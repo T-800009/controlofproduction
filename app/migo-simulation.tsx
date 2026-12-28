@@ -11,6 +11,7 @@ function lineLabel(state:string,posted:boolean){
   if(state==='ok')return posted?'Consumido':'Com saldo';
   if(state==='partial')return posted?'Consumido em parte':'Saldo só para uma parte';
   if(state==='deficit')return 'Sem saldo';
+  if(state==='held')return 'Estornado, não consome de novo';
   return state==='error'?'Erro nesta linha':'Sem confirmação';
 }
 

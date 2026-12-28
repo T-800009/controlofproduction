@@ -1,12 +1,13 @@
 import {normalize,type Row} from './materials.ts';
 import {mb51Columns} from './mb51-columns.ts';
 import {orderKey} from './mb51-evidence.ts';
+import type {ExtraSettings} from './extra-consumption.ts';
 
 export const UPDATER_DEPOTS=['7000','7001','2000','1500'] as const;
 export type UpdaterDepot=typeof UPDATER_DEPOTS[number];
-export type SapReport=UpdaterDepot|'MB51'|'SAP'|'MIGO'|'EMAIL'|'CO11N';
+export type SapReport=UpdaterDepot|'MB51'|'SAP'|'MIGO'|'EMAIL'|'CO11N'|'INBOX'|'ESTORNO';
 export type StockJobStatus='queued'|'running'|'saving'|'complete'|'failed';
-export type StockJob={id:string;depot:SapReport;status:StockJobStatus;createdAt:string;updatedAt:string;message:string;rows?:number;version?:string;agentHash?:string;orders?:string[];migo?:MigoOrder[];post?:boolean;email?:EmailJob;co11n?:{op:string;bom:string}};
+export type StockJob={id:string;depot:SapReport;status:StockJobStatus;createdAt:string;updatedAt:string;message:string;rows?:number;version?:string;agentHash?:string;orders?:string[];migo?:MigoOrder[];post?:boolean;email?:EmailJob;/** Consumo extra: qual análise e, no estorno, quais linhas dela. */extra?:{run:string;keys?:string[]};co11n?:{op:string;bom:string}};
 /** E-mail de faltas: teste vai só para quem está logado no Outlook. stale = relatórios que falharam antes dele. */
 /** Arquivo do e-mail em base64; com cid, é imagem dentro do corpo. */
 export type EmailFile={name:string;data:string;cid?:string};
@@ -16,7 +17,7 @@ export type EmailJob={test?:boolean;statusOnly?:boolean;dataset?:string;name?:st
 export type RoundRequest={id:string;at:string;mail:boolean;tab?:string;claimedAt?:string;openedAt?:string;done:string[]};
 export type EmailSettings={enabled:boolean;to:string[];cc:string[];/** Sai depois da primeira rodada completa a partir desta hora. */hour?:number;/** Dia (Brasília) do último envio de cada BOM: um por dia. */days?:Record<string,string>;/** Começo do último envio do dia. */sentAt?:string;/** O que já saiu na rodada atual. */run?:{sent:string[];failed:string[]};last?:{at:string;status:'sent'|'skipped'|'failed';message:string}};
 /** OP da MIGO, o depósito de onde sai o consumo e a BOM do site a que ela pertence. */
-export type MigoOrder={op:string;depot:string;bom:string;dataset?:string;/** Veio do BOM × VIN, e não da marca amarela. */line?:boolean;forecast?:boolean;/** Entrou pela escolha de 10, 20, 30 ou todas: sem marca amarela e fora do BOM × VIN. */extra?:boolean};
+export type MigoOrder={op:string;depot:string;bom:string;dataset?:string;/** Materiais que o robô estornou por consumo extra: a MIGO não consome de novo. */skip?:string[];/** Veio do BOM × VIN, e não da marca amarela. */line?:boolean;forecast?:boolean;/** Entrou pela escolha de 10, 20, 30 ou todas: sem marca amarela e fora do BOM × VIN. */extra?:boolean};
 /** Quais OPs de BC12 e BC10 a MIGO pega: só as amarelas, até o último chassi do BOM × VIN, as próximas 10/20/30 ou todas as abertas. */
 export const MIGO_SCOPES=['yellow','line',10,20,30,'all'] as const;
 export type MigoScope=typeof MIGO_SCOPES[number];
@@ -28,7 +29,7 @@ export type Co11nResult={id:string;op:string;bom:string;createdAt:string;post:bo
 /** Depósito de consumo por modelo: BC12 → 7000, BC10 → 7001. */
 export function migoDepot(name:string):string|null{const text=String(name||'').toUpperCase();if(/BC12/.test(text))return '7000';if(/BC10/.test(text))return '7001';return null;}
 /** Resultado por OP. Só "posted" foi lançado no SAP, com o documento; "uncertain" = o SAP não confirmou. */
-export type MigoLine={line:number;material:string;description:string;proposed:number|null;consumed?:number|null;unit:string;depot:string;state:'ok'|'partial'|'deficit'|'error'|'unknown';message:string};
+export type MigoLine={line:number;material:string;description:string;proposed:number|null;consumed?:number|null;unit:string;depot:string;state:'ok'|'partial'|'deficit'|'error'|'held'|'unknown';message:string};
 export type MigoResult={op:string;depot:string;bom:string;status:'posted'|'checked'|'error'|'empty'|'uncertain';document?:string;message:string;lines:MigoLine[]};
 /** Falta por OP que o BOM × OP mostra logo depois da MIGO. */
 export type MigoOpenItem={material:string;description:string;unit:string;missing:number|null;depot:string;reason:string;inBom:boolean};
@@ -47,9 +48,9 @@ export type StatusRound={at:string;waiting:number;complete:number;failed:string[
 export const STOCK_SCHEDULE_HOURS=[1,2,4,5] as const;
 export type StockScheduleHours=typeof STOCK_SCHEDULE_HOURS[number];
 export type StockSchedule={hours:StockScheduleHours;nextAt:string;lastQueuedAt?:string};
-export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoScope?:MigoScope;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean}};
+export type UpdaterStatus={connected:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;coois?:{name:string;count:number;updatedAt:string};remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoScope?:MigoScope;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean};/** Consumo extra do CHECK BOMS. */extra?:ExtraSettings;extraReady?:boolean;extraProvenAt?:string};
 export function updaterDepot(value:unknown):value is UpdaterDepot{return UPDATER_DEPOTS.includes(value as UpdaterDepot);}
-export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){return !!job&&['queued','running','saving'].includes(job.status)&&now-Date.parse(job.createdAt)<(job.depot==='MIGO'?65:25)*60_000;}
+export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){return !!job&&['queued','running','saving'].includes(job.status)&&now-Date.parse(job.createdAt)<(job.depot==='MIGO'||job.depot==='ESTORNO'?65:25)*60_000;}
 
 export function sapOrders(values:unknown):string[]{
  if(!Array.isArray(values)||!values.length||values.length>2500)throw Error('A COOIS deve conter de 1 a 2.500 OPs.');

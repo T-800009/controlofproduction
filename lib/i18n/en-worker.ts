@@ -1,5 +1,24 @@
 // PT → EN · mensagens do servidor (erros e avisos que aparecem na tela).
 export const text: Record<string, string> = {
+  "A leitura do Outlook trouxe um material que não foi pedido.": "The Outlook reading returned a material that was not requested.",
+  "Estornado; a próxima MB51 já traz o consumo novo.": "Reversed; the next MB51 brings the new consumption.",
+  "Há uma OP que não está na BOM informada.": "There is an order that is not in the given BOM.",
+  "O Windows não devolveu a leitura da caixa de entrada.": "Windows did not return the inbox reading.",
+  "O Windows não enviou o resultado do estorno.": "Windows did not send the reversal result.",
+  "O estorno trouxe uma linha que não foi pedida.": "The reversal returned a line that was not requested.",
+  "A MB51 do robô tem mais de 3 horas. Atualize a MB51 em Atualizar saldos e analise de novo.": "The robot's MB51 is more than 3 hours old. Update MB51 in Update balances and analyze again.",
+  "A análise não está mais guardada.": "The analysis is no longer stored.",
+  "a análise não está mais guardada.": "the analysis is no longer stored.",
+  "A análise tem mais de 3 horas. Analise de novo antes de estornar.": "The analysis is more than 3 hours old. Analyze again before reversing.",
+  "Baixe o conector Windows atual para estornar.": "Download the current Windows connector to reverse.",
+  "Baixe o conector Windows atual para procurar nos e-mails e estornar.": "Download the current Windows connector to search the e-mails and reverse.",
+  "Conecte o Windows antes de procurar nos e-mails.": "Connect Windows before searching the e-mails.",
+  "Conecte o Windows com o SAP aberto antes de estornar.": "Connect Windows with SAP open before reversing.",
+  "Esta análise já foi substituída. Confira a lista nova.": "This analysis was replaced. Check the new list.",
+  "Estorne um item pela lista primeiro. Depois do primeiro documento confirmado, o automático é liberado.": "Reverse one item from the list first. After the first confirmed document, automatic mode unlocks.",
+  "Estorno:": "Reversal:",
+  "Há linha que não pode ser estornada nesta seleção.": "There is a line in this selection that cannot be reversed.",
+  "Informe se o estorno automático deve ficar ligado.": "Tell whether the automatic reversal should be on.",
   "Muitas atualizações seguidas deste endereço. Aguarde um minuto e clique em Atualizar dados de novo.": "Too many refreshes in a row from this address. Wait a minute and click Refresh data again.",
   "Muitos PDFs enviados deste endereço na última hora. Aguarde um pouco ou peça ao Analista para anexar.": "Too many PDFs sent from this address in the last hour. Wait a little or ask the Analyst to attach it.",
   "Somente Analista ou Administrador confirma um ID digital.": "Only the Analyst or the Administrator can confirm a digital ID.",
@@ -155,6 +174,13 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "Depósito inválido na OP {}.": "Invalid warehouse in order {}.",
+  "Documento inválido na OP {}.": "Invalid document in order {}.",
+  "Envie no máximo {} itens com consumo extra.": "Send at most {} items with extra consumption.",
+  "Já foi estornado em {} e voltou a ter consumo extra.": "Already reversed on {} and has extra consumption again.",
+  "Linha inválida na OP {}.": "Invalid line in order {}.",
+  "O material {} veio repetido na OP {}.": "Material {} came twice in order {}.",
+  "Os documentos da OP {} não somam o consumo extra.": "The documents of order {} do not add up to the extra consumption.",
   "Este PDF já está no portal{}.": "This PDF is already in the portal{}.",
   "Este PDF não é do formulário {}.": "This PDF is not from form {}.",
   "O dossiê de {} ficou grande demais para guardar ({} KB). Cole só os lançamentos do período que interessa.": "The dossier for {} is too large to store ({} KB). Paste only the postings of the period you need.",

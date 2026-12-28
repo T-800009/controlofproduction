@@ -5,7 +5,7 @@ import {autoStatuses,type AutoStatus} from '@/lib/op-auto-status';
 import type {OpStatuses} from '@/lib/op-status';
 
 const ENDPOINT='/api/stock-updater',POLL_MS=30_000;
-type Taken={mail:boolean;posted:string[];to:string[];cc:string[];boms:{dataset:string;name:string;sent:boolean}[]};
+type Taken={mail:boolean;posted:string[];to:string[];cc:string[];boms:{dataset:string;name:string;sent:boolean}[];/** Estorno automático ligado: BOMs para procurar consumo extra. */extra?:{dataset:string;name:string}[]};
 
 /** Grava a situação que os dados provam; o servidor recusa o que a equipe desfez. */
 export async function saveAutoStatuses(dataset:string,auto:AutoStatus[]){
@@ -48,6 +48,14 @@ export async function finishRound(id:string,tab:string){
       // BOM que não abriu também ficou sem o e-mail do dia.
       if(step===unread&&taken.mail&&!bom.sent)failed.push(text);
     }
+  }
+  if(taken.extra?.length){
+    try{
+      await claim();
+      const {scanExtra}=await import('@/lib/extra-scan'),scan=await scanExtra(taken.extra);
+      unread.push(...scan.failed.map(text=>'Consumo extra: '+text));
+      await requestJson(ENDPOINT,{action:'extra-start',id,tab,items:scan.items,short:scan.short});
+    }catch(error){unread.push(`Consumo extra (${(error as Error).message})`);}
   }
   await requestJson(ENDPOINT,{action:'round-done',id,tab,failed,unread,recheck,waiting,complete});
   return {sent,failed,waiting,complete};

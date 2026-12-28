@@ -10,6 +10,7 @@ import AnaUpload from './ana-upload';
 import AnaMaterialMigos from './ana-material-migos';
 import AnaKob1Proof from './ana-kob1-proof';
 import AnaPartSearch from './ana-part-search';
+import AnaExtra from './ana-extra';
 import {PcpHelpButton} from './pcp-assistant';
 import TableViewport from '@/components/table-viewport';
 import './ana-independent.css';
@@ -142,7 +143,7 @@ function MaterialDetail({detail,orders,rows,mb51ReadAt,onChange,onClose}:{
  </dialog>;
 }
 
-export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange,onAssistantOrder}:{boms:Dataset[];bomsReady:boolean;bomsUnavailable?:boolean;bom:string;onBomChange:(id:string)=>void;onAssistantOrder?:(order:string)=>void}){
+export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange,onAssistantOrder,canRobot=false}:{boms:Dataset[];bomsReady:boolean;bomsUnavailable?:boolean;bom:string;onBomChange:(id:string)=>void;onAssistantOrder?:(order:string)=>void;/** ADM com senha: vê e comanda o estorno de consumo extra. */canRobot?:boolean}){
  const [result,setResult]=useState<Result|null>(null);
  const [source,setSource]=useState<Source|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[uploadOpen,setUploadOpen]=useState(false);
@@ -318,6 +319,7 @@ export default function AnaCheck({boms,bomsReady,bomsUnavailable,bom,onBomChange
     <p>{result.bomScope.excludedOrders} OPs das extrações estão fora desta BOM. {result.bomScope.outsideBom} pares OP/material estão fora do cadastro e continuam visíveis para conferência.</p>
    </details>}
   </section>
+  {canRobot&&<AnaExtra boms={boms} bom={bom}/>}
   <div id="ana-upload-area" hidden={!uploadOpen}><AnaUpload key={bom} busy={busy} onCompare={compare}/></div>
   {error&&<div className="ana-review-warning" role="alert">
    <TriangleAlert size={18}/><div><b>Não foi possível concluir a operação.</b><p>{error}</p>{result&&<small>A última conferência continua disponível.</small>}<div><PcpHelpButton guide="base-incompleta"/></div></div>

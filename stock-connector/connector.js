@@ -1,7 +1,7 @@
 (function(){
  // Windows JScript COM dispatch supports indexed property setters.
  var PORTAL="https://controlofproduction.ribero731.workers.dev",fs,shell,appDir,dataDir,token="",timer=null,job=null,polling=false;
- var allowed={"7000":true,"7001":true,"2000":true,"1500":true,"MB51":true,"SAP":true,"MIGO":true,"EMAIL":true,"CO11N":true};
+ var allowed={"7000":true,"7001":true,"2000":true,"1500":true,"MB51":true,"SAP":true,"MIGO":true,"EMAIL":true,"CO11N":true,"INBOX":true,"ESTORNO":true};
  function el(id){return document.getElementById(id);}
  function status(message){el("status").innerText=String(message);}
  function quote(value){return '"'+String(value).replace(/"/g,'')+'"';}
@@ -57,7 +57,7 @@
  function disconnected(message){token="";remove(tokenFile());if(timer)clearInterval(timer);timer=null;el("setup").className="";status(message);}
  function poll(){
   if(!token||polling||job)return;polling=true;
-  try{var result=post("/api/stock-updater/agent/poll",{features:["migo-sim","migo-post","email","email-files","co11n"]},token);if(result.job)run(result.job);else if(result.openPortal===true)openPortal();}
+  try{var result=post("/api/stock-updater/agent/poll",{features:["migo-sim","migo-post","email","email-files","co11n","inbox","estorno"]},token);if(result.job)run(result.job);else if(result.openPortal===true)openPortal();}
   catch(e){if(e.httpStatus===401)disconnected(e.message);else status("Nao foi possivel consultar os pedidos. Nova tentativa em instantes. "+e.message);}
   finally{polling=false;}
  }
@@ -68,7 +68,7 @@
  }
  function run(request){
   if(!request||!/^[a-f0-9-]{36}$/.test(request.id)||!Object.prototype.hasOwnProperty.call(allowed,request.depot)||request.plant!=="BR02"){status("O site enviou um pedido de consulta invalido.");return;}
-  var mb51=request.depot==="MB51",checkSAP=request.depot==="SAP",migo=request.depot==="MIGO",email=request.depot==="EMAIL",co11n=request.depot==="CO11N";
+  var mb51=request.depot==="MB51",checkSAP=request.depot==="SAP",migo=request.depot==="MIGO",email=request.depot==="EMAIL",co11n=request.depot==="CO11N",inbox=request.depot==="INBOX",estorno=request.depot==="ESTORNO";
   // CO11N: uma OP por pedido; so grava quando o site pede post:true.
   if(co11n&&(!request.co11n||!/^\d{8,16}$/.test(request.co11n.op))){fail(request.id,"A OP da CO11N e invalida.");return;}
   // MIGO: so registra quando o site pede post:true; sem isso, vai ate o Verificar.
@@ -76,20 +76,26 @@
    if(Object.prototype.toString.call(request.migo)!=="[object Array]"||!request.migo.length||request.migo.length>100){fail(request.id,"A lista de OPs da MIGO esta vazia ou invalida.");return;}
    for(var m=0;m<request.migo.length;m++){var o=request.migo[m];if(!o||!/^\d{8,16}$/.test(o.op)||!/^\d{4}$/.test(o.depot)){fail(request.id,"A lista da MIGO contem uma OP ou deposito invalido.");return;}}
   }
+  // Caixa de entrada: so le. O site manda os codigos dos materiais e quantos dias olhar.
+  if(inbox){var inboxError=checkInbox(request.inbox);if(inboxError){fail(request.id,inboxError);return;}}
+  // Estorno 262: so grava quando o site pede post:true; sem isso, vai ate o Verificar.
+  if(estorno){var reverseError=checkReversal(request.estorno);if(reverseError){fail(request.id,reverseError);return;}}
   // E-mail: sai pelo Outlook deste usuario. O site manda destinatarios, assunto e corpo prontos.
   if(email){var mailError=checkEmail(request.email);if(mailError){fail(request.id,mailError);return;}}
   var variant=el(mb51?"variant51":"variant").value.replace(/^\s+|\s+$/g,"");
-  if(!checkSAP&&!migo&&!email&&!co11n&&!/^[A-Za-z0-9_\/ -]{0,40}$/.test(variant)){fail(request.id,"Confira a variante do relatorio SAP.");return;}
+  if(!checkSAP&&!migo&&!email&&!co11n&&!inbox&&!estorno&&!/^[A-Za-z0-9_\/ -]{0,40}$/.test(variant)){fail(request.id,"Confira a variante do relatorio SAP.");return;}
   if(mb51){
    if(Object.prototype.toString.call(request.orders)!=="[object Array]"||!request.orders.length||request.orders.length>2500){fail(request.id,"A lista de OPs da COOIS esta vazia ou invalida.");return;}
    for(var i=0;i<request.orders.length;i++)if(!/^\d{8,16}$/.test(request.orders[i])){fail(request.id,"A lista da COOIS contem uma OP invalida.");return;}
   }
-  var loginError=email?"":autoLogin();if(loginError){fail(request.id,loginError);return;}
+  var loginError=email||inbox?"":autoLogin();if(loginError){fail(request.id,loginError);return;}
   var input=dataDir+"\\"+request.id+".req",output=input+".result",progress=input+".status",cancel=input+".cancel";
   var params={action:"mb52",depot:request.depot,plant:"BR02",variant:variant,output:output,status:progress,cancel:cancel,exportDir:dataDir+"\\exportacoes",diagnostic:dataDir+"\\diagnostico-sap.txt"},lines=[],key;
   if(checkSAP)params.action="check";
   if(migo){params.action=request.post===true?"migo-post":"migo-sim";params.ordersFile=input+".orders";params.journal=dataDir+"\\migo-registros.log";}
   if(co11n){params.action=request.post===true?"co11n-post":"co11n-sim";params.op=request.co11n.op;params.journal=dataDir+"\\migo-registros.log";}
+  if(inbox){params.action="inbox";params.days=String(request.inbox.days);params.ordersFile=input+".orders";}
+  if(estorno){params.action=request.post===true?"estorno-post":"estorno-sim";params.ordersFile=input+".orders";params.journal=dataDir+"\\migo-registros.log";}
   if(email){params.action="email";params.bodyFile=input+".html";params.subject=request.email.subject;params.to=(request.email.to||[]).join(";");params.cc=(request.email.cc||[]).join(";");params.self=request.email.self===true?"1":"0";params.filesFile=input+".anexos.txt";params.filesDir=input+".anexos";}
   if(mb51){params.action="mb51";params.ordersFile=input+".orders";params.exe=appDir+"\\Apoio-SAP.exe";}
   for(key in params)if(Object.prototype.hasOwnProperty.call(params,key))lines.push(key+"="+String(params[key]).replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"));
@@ -101,12 +107,31 @@
     write(params.filesFile,index.join("\r\n"));
    }
    if(mb51)write(params.ordersFile,request.orders.join("\r\n"));
-   if(migo){var list=[];for(var k=0;k<request.migo.length;k++)list.push(request.migo[k].op+";"+request.migo[k].depot);write(params.ordersFile,list.join("\r\n"));}
+   if(migo){var list=[];for(var k=0;k<request.migo.length;k++)list.push(request.migo[k].op+";"+request.migo[k].depot+(request.migo[k].skip?";"+request.migo[k].skip.join(","):""));write(params.ordersFile,list.join("\r\n"));}
+   if(inbox)write(params.ordersFile,request.inbox.materials.join("\r\n"));
+   if(estorno){var back=[];for(var b=0;b<request.estorno.length;b++){var e=request.estorno[b];back.push([e.n,e.mode,e.op,e.material,e.quantity,e.depot,e.document,e.year].join(";"));}write(params.ordersFile,back.join("\r\n"));}
    write(input,lines.join("\r\n"));var host=cscriptHost();
    var process=shell.Exec(quote(host)+" //nologo "+quote(appDir+"\\worker.vbs")+" "+quote(input));
    job={id:request.id,depot:request.depot,input:input,output:output,progress:progress,cancel:cancel,process:process,started:Date.now(),lastSent:0,timedOut:false,orders:request.orders,migo:request.migo,post:request.post===true,ordersFile:params.ordersFile||params.bodyFile,extra:extra,extraDir:params.filesDir,decimal:el("decimal51").value};
    status(jobLabel()+"...");job.timer=setInterval(check,1000);
   }catch(e){remove(input);if(params.ordersFile)remove(params.ordersFile);if(params.bodyFile)remove(params.bodyFile);removeExtra(extra,params.filesDir);job=null;fail(request.id,"O Windows nao iniciou a consulta. "+e.message);}
+ }
+ var MATERIAL=/^[A-Z0-9][A-Z0-9 .\/_-]{2,39}$/;
+ function checkInbox(data){
+  var isList=data&&Object.prototype.toString.call(data.materials)==="[object Array]",i;
+  if(!isList||!data.materials.length||data.materials.length>400||typeof data.days!=="number"||!(data.days>=1&&data.days<=366)||data.days!==Math.floor(data.days))return "O pedido de leitura do Outlook veio incompleto do site.";
+  for(i=0;i<data.materials.length;i++)if(typeof data.materials[i]!=="string"||!MATERIAL.test(data.materials[i]))return "Ha um codigo de material invalido no pedido.";
+  return "";
+ }
+ function checkReversal(list){
+  var i,e;
+  if(Object.prototype.toString.call(list)!=="[object Array]"||!list.length||list.length>400)return "A lista de estornos esta vazia ou invalida.";
+  for(i=0;i<list.length;i++){
+   e=list[i];
+   if(!e||typeof e.n!=="number"||(e.mode!=="D"&&e.mode!=="Q")||!/^\d{8,16}$/.test(e.op)||!MATERIAL.test(e.material)||!/^\d{4}$/.test(e.depot)||typeof e.quantity!=="number"||!(e.quantity>0&&e.quantity<1e9)||!/^\d+(\.\d{1,6})?$/.test(String(e.quantity)))return "Ha uma linha de estorno invalida.";
+   if(e.mode==="D"?!/^\d{10}$/.test(e.document)||!/^\d{4}$/.test(e.year):e.document!==""||e.year!=="")return "Ha um documento invalido no estorno.";
+  }
+  return "";
  }
  function checkEmail(mail){
   var address=/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/,list,i;
@@ -120,20 +145,20 @@
   for(i=0;i<list.length;i++)if(!list[i]||typeof list[i].name!=="string"||list[i].name.length>160||/[\\\/:*?"<>|\u0000-\u001f]/.test(list[i].name)||!/\.(png|xlsx)$/i.test(list[i].name)||typeof list[i].data!=="string"||!/^[A-Za-z0-9+\/]+={0,2}$/.test(list[i].data)||list[i].cid&&!/^[A-Za-z0-9@._-]{1,80}$/.test(list[i].cid))return "Um anexo do e-mail e invalido.";
   return "";
  }
- function jobLabel(){return job.depot==="CO11N"?(job.post?"Apontando a OP na CO11N":"Conferindo a OP na CO11N (sem gravar)"):job.depot==="EMAIL"?"Enviando o e-mail do BOM x OP pelo Outlook":job.depot==="MIGO"?(job.post?"Consumindo na MIGO":"Simulando a MIGO (sem registrar)"):job.depot==="SAP"?"Testando a sessao SAP":job.depot==="MB51"?"Consultando MB51 das OPs da COOIS":"Consultando MB52 do deposito "+job.depot;}
+ function jobLabel(){return job.depot==="INBOX"?"Procurando os materiais nos e-mails do Outlook":job.depot==="ESTORNO"?(job.post?"Estornando na MIGO":"Simulando o estorno na MIGO (sem registrar)"):job.depot==="CO11N"?(job.post?"Apontando a OP na CO11N":"Conferindo a OP na CO11N (sem gravar)"):job.depot==="EMAIL"?"Enviando o e-mail do BOM x OP pelo Outlook":job.depot==="MIGO"?(job.post?"Consumindo na MIGO":"Simulando a MIGO (sem registrar)"):job.depot==="SAP"?"Testando a sessao SAP":job.depot==="MB51"?"Consultando MB51 das OPs da COOIS":"Consultando MB52 do deposito "+job.depot;}
  // started: o robo da MIGO chegou a rodar em modo de registro e nao disse como terminou.
  function fail(id,message,started){try{post("/api/stock-updater/agent/fail",{id:id,error:message,started:!!started},token);}catch(ignore){}status(message);}
  function cleanup(){if(!job)return;clearInterval(job.timer);remove(job.input);remove(job.output);remove(job.progress);remove(job.cancel);if(job.ordersFile)remove(job.ordersFile);removeExtra(job.extra,job.extraDir);job=null;}
  function removeExtra(files,folder){for(var i=0;files&&i<files.length;i++)remove(files[i]);try{if(folder&&fs.FolderExists(folder))fs.DeleteFolder(folder,true);}catch(ignore){}}
  function complete(id,rows,attempt){
   if(!job||job.id!==id)return;
-  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail do BOM x OP enviado.":job.depot==="CO11N"?"CO11N concluida. Veja o resultado no site.":job.depot+": "+result.rows+" linhas atualizadas no site."+(job.saved||""));cleanup();}
+  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail do BOM x OP enviado.":job.depot==="CO11N"?"CO11N concluida. Veja o resultado no site.":job.depot==="INBOX"||job.depot==="ESTORNO"?"Consumo extra: resultado enviado ao site.":job.depot+": "+result.rows+" linhas atualizadas no site."+(job.saved||""));cleanup();}
   catch(e){if(attempt<2&&(!e.httpStatus||e.httpStatus>=500||e.httpStatus===409)){status("Conferindo a confirmacao do site...");setTimeout(function(){complete(id,rows,attempt+1);},5000);return;}fail(id,"Nao foi possivel concluir o envio. "+e.message,job&&job.post);cleanup();}
  }
  function check(){
   if(!job)return;
   try{
-   var limit=job.depot==="MIGO"?60:job.depot==="EMAIL"?5:job.depot==="CO11N"?10:20;
+   var limit=job.depot==="MIGO"||job.depot==="ESTORNO"?60:job.depot==="EMAIL"?5:job.depot==="CO11N"?10:20;
    if(!job.timedOut&&Date.now()-job.started>limit*60000){job.timedOut=true;write(job.cancel,"cancel");fail(job.id,job.depot==="EMAIL"?"O Outlook nao respondeu em 5 minutos. Veja se ele abriu uma janela pedindo permissao.":"A consulta demorou mais de "+limit+" minutos. Confira a janela do SAP.",job.post);if(job.depot==="EMAIL")try{job.process.Terminate();}catch(ignore){}}
    if(job.process.Status!==0){
     clearInterval(job.timer);if(job.timedOut){cleanup();return;}
@@ -142,6 +167,8 @@
     if(job.depot==="SAP"){complete(job.id,[],0);return;}
     if(job.depot==="EMAIL"){complete(job.id,[{note:String(result.note||"")}],0);return;}
     if(job.depot==="CO11N"){if(result.format!=="co11n"||Object.prototype.toString.call(result.ops)!=="[object Array]")throw new Error("O robo nao devolveu o resultado da CO11N.");complete(job.id,result.ops,0);return;}
+    if(job.depot==="INBOX"){if(result.format!=="inbox"||Object.prototype.toString.call(result.materials)!=="[object Array]")throw new Error("O robo nao devolveu a leitura do Outlook.");complete(job.id,[{scanned:result.scanned,unread:result.unread,partial:result.partial===true,materials:result.materials}],0);return;}
+    if(job.depot==="ESTORNO"){if(result.format!=="estorno"||Object.prototype.toString.call(result.rows)!=="[object Array]")throw new Error("O robo nao devolveu o resultado do estorno.");complete(job.id,result.rows,0);return;}
     if(job.depot==="MIGO"){if(result.format!=="migo"||Object.prototype.toString.call(result.ops)!=="[object Array]")throw new Error("O robo nao devolveu a simulacao da MIGO.");status("Enviando o resultado da MIGO de "+result.ops.length+" OPs ao site...");complete(job.id,result.ops,0);return;}
     if(result.source!==job.depot||(result.format!=="sap-workbook"&&result.format!=="sap-text"))throw new Error("O SAP retornou um relatorio diferente do solicitado.");
     var raw=result.format==="sap-text"?window.T800Core.sapText(result.text):result.rows;

@@ -385,7 +385,8 @@ test('MIGO registrando: falta e OK vão para o BOM × OP antes da MB51, segue a 
 });
 
 test('pacote do conector: Registrar só existe em MigoPost, no modo de registro e depois do Verificar',()=>{
- const vbs=CONNECTOR_FILES['worker.vbs'],migo=vbs.slice(vbs.indexOf('MIGO · CONSUMO'));
+ const vbs=CONNECTOR_FILES['worker.vbs'],reversal=vbs.slice(vbs.indexOf('MIGO · ESTORNO DE CONSUMO EXTRA')),migo=vbs.slice(vbs.indexOf('MIGO · CONSUMO'),vbs.indexOf('MIGO · ESTORNO DE CONSUMO EXTRA'));
+ assert.ok(reversal&&!reversal.includes('Array("registrar"'),'o estorno também grava só pelo MigoPost');
  assert.equal((migo.match(/Array\("registrar"/g)||[]).length,1);
  assert.ok(!/btn\[11\]|sendVKey 11/.test(vbs),'sem Ctrl+S');
  const post=migo.slice(migo.indexOf('Function MigoPost'),migo.indexOf('Sub Journal'));
@@ -408,7 +409,7 @@ test('pacote do conector: Registrar só existe em MigoPost, no modo de registro 
 const mb51Head=['Data de lançamento','Documento material','Item doc.material','Centro','Depósito','Ordem','Material','Texto breve material','Quantidade em UM básica','UM básica','Tipo de movimento'];
 test('conector: o e-mail não passa pelo login do SAP e só aceita destinatários válidos',()=>{
  const js=CONNECTOR_FILES['connector.js'],vbs=CONNECTOR_FILES['worker.vbs'];
- assert.match(js,/loginError=email\?"":autoLogin\(\)/);assert.match(js,/"email","email-files","co11n"\]/);assert.match(js,/result\.openPortal===true\)openPortal\(\)/);assert.match(js,/shell\.Run\(PORTAL\+"\/\?modulo=atualizar-saldos",1,false\)/);
+ assert.match(js,/loginError=email\|\|inbox\?"":autoLogin\(\)/);assert.match(js,/"email","email-files","co11n","inbox","estorno"\]/);assert.match(js,/result\.openPortal===true\)openPortal\(\)/);assert.match(js,/shell\.Run\(PORTAL\+"\/\?modulo=atualizar-saldos",1,false\)/);
  const check=vm.runInNewContext('('+js.slice(js.indexOf('function checkEmail'),js.indexOf(' function jobLabel'))+')');
  const mail=over=>({subject:'a',html:'<p>',to:['a@byd.com'],cc:[],...over});
  assert.equal(check(mail({})),'');assert.equal(check(mail({self:true,to:[]})),'');
@@ -644,7 +645,7 @@ async function emailFixture(t){
   await storage.save(f.db,{id,name,revision,source:'Teste',ops:[op],version:'new',rows:[{id:'1',material:'10000001-00',description:'Peça',unit:'PCS',classification:'C',required:4,consumption:{[op]:0}}]});
   await storage.updateOpStatus(f.db,id,op,name==='BC22S02'?'complete':'waiting');
  }
- const {token}=await f.pair(2),full=['migo-sim','migo-post','email','email-files'];
+ const {token}=await f.pair(2),full=['migo-sim','migo-post','email','email-files','inbox','estorno'];
  const raw=async(features=full)=>(await f.native('poll',{features},token)).json(),poll=async features=>(await raw(features)).job,status=async()=>(await f.api()).json();
  const request=async()=>(await stockUpdaterRoute(f.req('/api/stock-updater?report=ROUND'),f.db,admin)).json();
  // "Atualizar tudo": MB51 e depósitos; a rodada termina com o pedido para o portal.
@@ -750,4 +751,113 @@ test('conector: anexos do e-mail são só PNG e XLSX, decodificados numa pasta p
  assert.match(js,/\\\.\(png\|xlsx\)\$/);assert.match(js,/removeExtra\(job\.extra,job\.extraDir\)/);
  const part=vbs.slice(vbs.indexOf('Sub OutlookFiles'),vbs.indexOf('Sub OutlookRecipient'));
  assert.match(part,/0x3712001F", CStr\(part\(2\)\)/);assert.match(part,/bin\.base64/);assert.ok(vbs.indexOf('OutlookFiles mail')<vbs.indexOf('mail.Send'));
+});
+
+// CHECK BOMS · consumo extra: BOM × MB51, e-mails do Outlook e estorno 262. Tudo fictício.
+const extraFeatures={features:['migo-sim','migo-post','email','email-files','co11n','inbox','estorno']};
+const inbox=(materials=[],data={})=>[{scanned:1200,unread:0,partial:false,materials,...data}];
+const aboutPart=material=>({material,count:1,mails:[{subject:'RES: retrabalho',from:'Pessoa Teste',at:'20/12/2026 10:00',text:'o material saiu a mais'}]});
+async function extraFixture(t){
+ const f=await emailFixture(t),dataset='consumo:a-bc12',op=f.boms.find(bom=>bom[0]===dataset)[3];
+ const poll=async()=>(await (await f.native('poll',extraFeatures,f.token)).json()).job;
+ const answer=(job,rows)=>f.native('complete',{id:job.id,rows},f.token);
+ const item=(material,data={})=>({dataset,bom:'BC12S01 1447',op,material,description:'Peça',unit:'PCS',required:10,inBom:true,consumed:143,extra:133,documents:[],depot:'7000',...data});
+ const report=async()=>(await (await stockUpdaterRoute(new Request(origin+'/api/stock-updater?report=EXTRA'),f.db,admin)).json());
+ const state=async()=>Object.fromEntries((await report()).run.items.map(entry=>[entry.material,entry.state]));
+ const key=material=>op+'|'+material;
+ await f.round();
+ return {...f,dataset,op,poll,answer,item,report,state,key};
+}
+test('consumo extra pela lista: procura no e-mail, só estorna com o seu clique e guarda o documento',async t=>{
+ const f=await extraFixture(t);await f.poll();
+ const whole={documents:[{document:'4900000777',year:'2026',item:'3',quantity:133,depot:'7000'}]};
+ for(const bad of [{op:'19000000000'},{extra:200},{depot:'70'},{material:'<b>'},{documents:[{...whole.documents[0],quantity:5}]}])assert.equal((await f.api({action:'extra-start',items:[f.item('99000001-00',bad)]})).status,400,JSON.stringify(bad));
+ const started=await f.api({action:'extra-start',items:[f.item('99000001-00',whole),f.item('99000002-00'),f.item('99000003-00',{block:'O consumo saiu de depósitos diferentes.'})]});
+ assert.equal(started.status,202,await started.clone().text());
+ let job=await f.poll();
+ assert.deepEqual([job.depot,job.inbox],['INBOX',{days:90,materials:['99000001-00','99000002-00']}],'Só o que o robô pode resolver vai para o Outlook');
+ assert.equal((await f.answer(job,inbox([aboutPart('99000009-00')]))).status,400,'Material que não foi pedido');
+ await f.answer(job,inbox([aboutPart('99000002-00')]));
+ assert.deepEqual(await f.state(),{'99000001-00':'clear','99000002-00':'mail','99000003-00':'blocked'});
+ assert.equal(await f.poll(),null,'Pela lista nada vai ao SAP sem clique');
+ const {run}=await f.report();assert.equal(run.items[1].mails[0].subject,'RES: retrabalho');
+ assert.equal((await f.api({action:'extra-settings',enabled:true,outside:false})).status,409,'Automático só depois do primeiro documento');
+ assert.equal((await f.api({action:'extra-reverse',run:run.id,keys:[f.key('99000003-00')],post:true})).status,409,'Linha travada');
+ // Simular não vira estornado, mesmo se o Windows disser que gravou.
+ assert.equal((await f.api({action:'extra-reverse',run:run.id,keys:[f.key('99000001-00')],post:false})).status,202);
+ job=await f.poll();assert.equal(job.post,false);await f.answer(job,[{n:1,status:'checked',document:'',message:'O.K.'}]);
+ assert.equal((await f.state())['99000001-00'],'checked');
+ assert.equal((await f.api({action:'extra-reverse',run:run.id,keys:[f.key('99000001-00'),f.key('99000002-00')],post:true})).status,202);
+ job=await f.poll();
+ assert.deepEqual(job.estorno,[{n:1,mode:'D',op:f.op,material:'99000001-00',quantity:133,depot:'7000',document:'4900000777',year:'2026',item:'3'},{n:2,mode:'Q',op:f.op,material:'99000002-00',quantity:133,depot:'7000',document:'',year:'',item:''}]);
+ await f.answer(job,[{n:1,status:'posted',document:'4900000900',message:'O.K.'},{n:2,status:'error',document:'',message:'Não achei o material.'}]);
+ assert.deepEqual(await f.state(),{'99000001-00':'reversed','99000002-00':'error','99000003-00':'blocked'});
+ const after=await f.report();assert.equal(after.run.items[0].document,'4900000900');assert.deepEqual(after.reversed,[f.key('99000001-00')]);
+ assert.ok((await f.status()).extraProvenAt);
+ assert.equal((await f.api({action:'extra-reverse',run:run.id,keys:[f.key('99000001-00')],post:true})).status,409,'Nunca estorna duas vezes');
+ // Mesma MB51 de antes do estorno: a linha aparece como estornada, sem nova busca.
+ await f.api({action:'extra-start',items:[f.item('99000001-00',whole)]});assert.deepEqual(await f.state(),{'99000001-00':'reversed'});
+ // A MIGO recebe o material como "não consumir de novo".
+ const plan=await migoOrders(f.db);if(plan.orders.some(order=>order.op===f.op)){await f.api({action:'start',depot:'MIGO',op:f.op});job=await f.poll();assert.deepEqual(job.migo[0].skip,['99000001-00']);}
+ else assert.fail('A OP do teste precisa estar na fila da MIGO');
+});
+test('consumo extra: e-mail não lido por inteiro, MB51 velha ou OP não relida nunca viram estorno',async t=>{
+ const f=await extraFixture(t);await f.poll();
+ await f.api({action:'extra-start',items:[f.item('99000001-00')]});let job=await f.poll();
+ await f.answer(job,inbox([],{partial:true}));
+ let {run}=await f.report();assert.equal(run.items[0].state,'waiting');assert.match(run.note,/não chegou até o fim.*Nada foi estornado/);
+ assert.equal((await f.api({action:'extra-reverse',run:run.id,keys:[f.key('99000001-00')],post:true})).status,409);
+ await f.api({action:'extra-start',items:[f.item('99000001-00')]});job=await f.poll();await f.answer(job,inbox([],{unread:900}));
+ assert.match((await f.report()).run.note,/não deixou ler 900 de 1200/);
+ await f.api({action:'extra-start',items:[f.item('99000001-00')]});job=await f.poll();await f.native('fail',{id:job.id,error:'Não consegui abrir o Outlook.'},f.token);
+ assert.match((await f.report()).run.note,/não foram lidos.*Outlook/);
+ const other=f.boms.flatMap(bom=>bom.slice(3).flat()).find(value=>/^\d{8,}$/.test(value)&&value!==f.op&&!f.boms.some(bom=>bom[3]===value));
+ if(other){const done=f.boms.find(bom=>bom.slice(3).flat().includes(other));await f.api({action:'extra-start',items:[f.item('99000001-00',{dataset:done[0],op:other})]});assert.equal((await f.report()).run.items[0].state,'blocked');}
+ f.at('2026-12-23T20:00:00-03:00');await f.poll();
+ const stale=await f.api({action:'extra-start',items:[f.item('99000001-00')]});assert.equal(stale.status,409);assert.match((await stale.json()).error,/mais de 3 horas/);
+});
+test('consumo extra automático: estorna sozinho só sem e-mail e na BOM, respeita o limite, a recusa e a falta de confirmação',async t=>{
+ const f=await extraFixture(t);await f.poll();
+ // Primeiro documento, pela lista, libera o automático.
+ await f.api({action:'extra-start',items:[f.item('99000001-00')]});await f.answer(await f.poll(),inbox());
+ let {run}=await f.report();await f.api({action:'extra-reverse',run:run.id,keys:[f.key('99000001-00')],post:true});await f.answer(await f.poll(),[{n:1,status:'posted',document:'4900000900',message:''}]);
+ assert.equal((await f.api({action:'extra-settings',enabled:true,outside:false})).status,200);
+ const auto=async items=>{await f.poll();await f.round();const {request}=await f.request(),taken=await (await f.claim(request.id)).json();assert.ok(taken.extra.some(bom=>bom.dataset===f.dataset));
+  assert.equal((await f.api({action:'extra-start',id:request.id,tab:emailTab(2),items})).status,409,'Só a aba que pegou a rodada');
+  assert.equal((await f.api({action:'extra-start',id:request.id,tab:emailTab(1),items})).status,202);await f.done(request.id);};
+ f.at('2026-12-23T09:05:00-03:00');
+ await auto([f.item('99000001-00'),f.item('99000002-00'),f.item('99000003-00'),f.item('99000004-00',{inBom:false,required:0,extra:143,documents:[{document:'4900000778',year:'2026',item:'1',quantity:143,depot:'7000'}]})]);
+ await f.answer(await f.poll(),inbox([aboutPart('99000003-00')]));
+ assert.deepEqual(await f.state(),{'99000001-00':'again','99000002-00':'queued','99000003-00':'mail','99000004-00':'clear'},'O que voltou, tem e-mail ou está fora da BOM espera você');
+ let job=await f.poll();assert.deepEqual([job.depot,job.post,job.estorno.map(line=>line.material)],['ESTORNO',true,['99000002-00']]);
+ await f.answer(job,[{n:1,status:'error',document:'',message:'OP encerrada.'}]);
+ // O SAP recusou: não insiste a cada hora.
+ f.at('2026-12-23T10:00:00-03:00');await auto([f.item('99000002-00')]);assert.equal(await f.poll(),null);assert.equal((await f.report()).run.items[0].message,'OP encerrada.');
+ // Muitos de uma vez: cara de BOM errada, espera você.
+ const many=Array.from({length:41},(_,index)=>f.item('9901'+String(index).padStart(4,'0')+'-00'));
+ await auto(many);await f.answer(await f.poll(),inbox());assert.equal(await f.poll(),null);assert.match((await f.report()).run.note,/41 itens de uma vez/);
+ // Sem confirmação do SAP: trava tudo, inclusive a MIGO.
+ await auto([f.item('99000005-00')]);await f.answer(await f.poll(),inbox());job=await f.poll();
+ await f.native('fail',{id:job.id,error:'O SAP parou.',started:true},f.token);
+ assert.equal((await f.state())['99000005-00'],'uncertain');assert.match((await f.status()).migoHold.message,/SAP parou/);
+ await auto([f.item('99000006-00')]);await f.answer(await f.poll(),inbox());assert.equal(await f.poll(),null);assert.match((await f.report()).run.note,/sem confirmação/);
+});
+test('consumo extra: a BOM passou a pedir mais, então a MIGO volta a poder consumir o material',async t=>{
+ const f=await extraFixture(t);await f.poll();
+ await f.api({action:'extra-start',items:[f.item('99000001-00')]});await f.answer(await f.poll(),inbox());
+ const {run}=await f.report();await f.api({action:'extra-reverse',run:run.id,keys:[f.key('99000001-00')],post:true});await f.answer(await f.poll(),[{n:1,status:'posted',document:'4900000900',message:''}]);
+ await f.api({action:'extra-start',items:[],short:[f.key('99000001-00')]});assert.equal((await f.report()).reversed.length,1,'A MB51 ainda é a de antes do estorno');
+ f.at('2026-12-23T09:30:00-03:00');await f.poll();await f.round();await f.poll();
+ await f.api({action:'extra-start',items:[],short:[f.key('99000001-00')]});assert.deepEqual((await f.report()).reversed,[]);
+});
+test('consumo extra no conector: Outlook só para leitura, e o estorno exige 262 na linha e um único ponto de registro',()=>{
+ const js=CONNECTOR_FILES['connector.js'],vbs=CONNECTOR_FILES['worker.vbs'];
+ const scan=vbs.slice(vbs.indexOf('Sub ScanInbox'),vbs.indexOf("' Gráficos no corpo"));
+ assert.doesNotMatch(scan,/\.(Send|Delete|Move|Save|Copy|Reply|Forward|Display|SaveAsFile|UnRead)\b/i,'Nada altera a caixa de entrada');
+ assert.equal((vbs.match(/button\.press/g)||[]).length,(vbs.replace(/\r/g,'').match(/button\.press/g)||[]).length);
+ const reverse=vbs.slice(vbs.indexOf('MIGO · ESTORNO DE CONSUMO EXTRA'));
+ assert.doesNotMatch(reverse,/registrar", "lançar|\.press\b/,'Quem grava é o MigoPost');
+ assert.match(reverse,/If shown <> "262" Then MigoStop/);
+ assert.match(vbs.slice(vbs.indexOf('Function MigoPost'),vbs.indexOf('Sub Journal')),/estorno-post[\s\S]*MigoTicked\(\) <> 1[\s\S]*ReverseMovement/);
+ assert.ok(js.includes('email||inbox?"":autoLogin()'),'Ler e-mail não passa pelo login do SAP');
 });

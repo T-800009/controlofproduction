@@ -10,6 +10,19 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-216 — CHECK BOMS: consumo extra com e-mail e estorno na MIGO
+
+- Novo painel **Consumo extra** no CHECK BOMS, só para o ADM com senha. **Analisar** compara a BOM do site com a MB51 que o robô leu no SAP e lista o que foi consumido a mais por OP. O SCRAP do 1500 fica fora da conta.
+- O robô procura cada material na **caixa de entrada do Outlook** (90 dias): assunto, texto e nome dos anexos. Só lê; não marca, move nem apaga nada. Para o site vão assunto, remetente, data e o trecho que cita o material. O conteúdo de planilhas e PDFs anexados **não** é lido.
+- Com e-mail, a linha fica para a pessoa decidir. Sem e-mail, pode ser estornada: **documento inteiro** (MIGO A03) quando o excesso é um lançamento inteiro, ou **262 na ordem** só com a quantidade que passou. Volta para o depósito de origem.
+- **Estornar sozinho** é liberado depois do primeiro documento confirmado. Ele não lança: material fora da BOM (há uma opção para incluir), mais de 40 itens de uma vez, item que já foi estornado e voltou, leitura do Outlook incompleta, MB51 com mais de 3 horas e OP que não entrou na última MB51.
+- O robô só grava se a linha marcada mostrar **262**. Sem confirmação do SAP, trava os próximos registros, como na MIGO.
+- Material estornado não é consumido de novo pela MIGO automática. Se a BOM passar a pedir mais, ele é liberado.
+- **O conector do Windows mudou**: baixe o novo em Atualizar saldos.
+- Tabelas novas: `extra_runs` (últimas 20 análises) e `extra_reversals`.
+
+---
+
 # MB51-215 — Custo unitário sempre com duas casas
 
 - Na Baixa em CC e no Scrap Form, o custo unitário vai sempre com **duas casas**: planilha Excel, Relatório de Avarias, Scrap Form incluído, MM60 e valor digitado (arredonda ao sair do campo). O servidor aplica a mesma regra ao salvar.
