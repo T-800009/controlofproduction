@@ -10,6 +10,18 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-217 — MIGO até a última linha, ordenando pelo Status e bem mais rápida
+
+- **Corrigido: OP com mais de 400 linhas.** O robô parava na linha 400 e deixava o resto sem Recebedor e sem OK. Agora ele vai até a última linha que existe e para quando a lista acaba. Linha que a MIGO não deixa marcar é pulada e aparece no site com o motivo.
+- **Vermelhos separados pela ordenação.** Depois do Verificar, o robô ordena a coluna Status (Ctrl+Shift+F4; se os verdes ficarem em cima, Ctrl+F4), tira o OK só do bloco vermelho no topo e verifica de novo. Se o SAP não ordenar, ele lê a lista inteira, como antes.
+- **Menos passadas e leitura por página.** Uma passada para preencher, o bloco vermelho e uma conferência final. No SAP GUI 7.70 PL3 ou mais novo, a página é lida de uma vez (`GetObjectTree`); a primeira leitura é comparada com a normal e, se não bater, ele volta ao modo antigo sozinho.
+- **Conferência final obrigatória.** Só registra se, da primeira à última linha, tudo que está marcado tiver a OP no Recebedor e o depósito da rodada, e nada tiver mudado depois. Linha que perdeu o Recebedor ou o OK é preenchida de novo.
+- No site, OP com 400 linhas ou mais agora também recebe OK e fica verde quando tudo foi consumido. Lista cortada por conector antigo não fecha a OP.
+- Rodada com mais de 5.000 linhas é entregue em partes; o resto segue sozinho.
+- **O conector do Windows mudou**: baixe o novo em Atualizar saldos.
+
+---
+
 # MB51-216 — CHECK BOMS: consumo extra com e-mail e estorno na MIGO
 
 - Novo painel **Consumo extra** no CHECK BOMS, só para o ADM com senha. **Analisar** compara a BOM do site com a MB51 que o robô leu no SAP e lista o que foi consumido a mais por OP. O SCRAP do 1500 fica fora da conta.

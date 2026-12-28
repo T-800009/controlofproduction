@@ -552,6 +552,7 @@ export const text: Record<string, string> = {
 };
 
 export const templates: Record<string, string> = {
+  "O robô não chegou ao fim da lista desta OP (parou na linha {}). Baixe o conector Windows atual.": "The robot did not reach the end of this order's list (it stopped at line {}). Download the current Windows connector.",
   "Com e-mail, ele não mexe e mostra aqui. Mais de {} itens de uma vez também esperam você.": "With an e-mail, it does not touch the item and shows it here. More than {} items at once also wait for you.",
   "Estornar no SAP (262) {}? O material volta para o depósito de origem.{}{}": "Reverse in SAP (262) {}? The material goes back to the source warehouse.{}{}",
   "Selecionar {} da OP {}": "Select {} of order {}",

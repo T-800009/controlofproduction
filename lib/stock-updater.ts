@@ -30,7 +30,7 @@ export type Co11nResult={id:string;op:string;bom:string;createdAt:string;post:bo
 export function migoDepot(name:string):string|null{const text=String(name||'').toUpperCase();if(/BC12/.test(text))return '7000';if(/BC10/.test(text))return '7001';return null;}
 /** Resultado por OP. Só "posted" foi lançado no SAP, com o documento; "uncertain" = o SAP não confirmou. */
 export type MigoLine={line:number;material:string;description:string;proposed:number|null;consumed?:number|null;unit:string;depot:string;state:'ok'|'partial'|'deficit'|'error'|'held'|'unknown';message:string};
-export type MigoResult={op:string;depot:string;bom:string;status:'posted'|'checked'|'error'|'empty'|'uncertain';document?:string;message:string;lines:MigoLine[]};
+export type MigoResult={op:string;depot:string;bom:string;status:'posted'|'checked'|'error'|'empty'|'uncertain';document?:string;message:string;lines:MigoLine[];/** A lista não chegou ao fim (conector antigo parava na linha 400). */cut?:boolean};
 /** Falta por OP que o BOM × OP mostra logo depois da MIGO. */
 export type MigoOpenItem={material:string;description:string;unit:string;missing:number|null;depot:string;reason:string;inBom:boolean};
 export type MigoOpenOrder={at:string;document?:string;items:MigoOpenItem[]};

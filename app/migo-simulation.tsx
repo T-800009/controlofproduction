@@ -91,6 +91,7 @@ export default function MigoSimulation({status,busy,change,connected}:{status:Up
       {round.results.map(result=><details key={result.op} className={'migo-sim-op is-'+result.status}>
         <summary><b>OP {result.op}</b> · {result.bom} · depósito {result.depot} · {RESULT_LABEL[result.status]}{result.document?` · documento ${result.document}`:''}</summary>
         {result.message&&<p className="migo-sim-message">{result.message}</p>}
+        {result.cut&&result.lines.length>0&&<p className="migo-sim-message">{`O robô não chegou ao fim da lista desta OP (parou na linha ${result.lines.length}). Baixe o conector Windows atual.`}</p>}
         {result.lines.length>0&&<table><thead><tr><th>#</th><th>Material</th><th className="num">Pedido</th><th className="num">{result.status==='posted'?'Consumido':'Daria para consumir'}</th><th>Situação</th></tr></thead>
           <tbody>{result.lines.map(line=><tr key={line.line} className={'is-'+line.state}><td>{line.line}</td><td><b>{line.material||'—'}</b> <small>{line.description}</small></td><td className="num">{line.proposed??'—'} {line.unit}</td><td className="num">{['ok','partial','deficit'].includes(line.state)?line.consumed??'—':'—'}</td><td title={line.message||undefined}>{lineLabel(line.state,result.status==='posted')}</td></tr>)}</tbody></table>}
       </details>)}

@@ -384,6 +384,27 @@ test('MIGO registrando: falta e OK vão para o BOM × OP antes da MB51, segue a 
  assert.ok((await (await f.api(undefined)).json()).migoHold,'queda no meio do registro também trava');
 });
 
+test('MIGO com mais de 400 linhas: tudo entra no BOM × OP; lista cortada do conector antigo não fecha a OP',async t=>{
+ const f=await fixture(t),features=['migo-sim','migo-post'],ops=['19000009001','19000009002'],code=n=>String(20000000+n)+'-00';
+ const rows=Array.from({length:812},(_,i)=>({id:String(i+1),material:code(i+1),description:'Peça sintética',unit:'PCS',classification:'C',required:1,consumption:Object.fromEntries(ops.map(op=>[op,0]))}));
+ await storage.save(f.db,{id:'consumo:bc12-longa',name:'BC12S01 teste',revision:'9000',source:'Teste',ops,version:'new',rows});
+ for(const op of ops)await storage.updateOpStatus(f.db,'consumo:bc12-longa',op,'waiting');
+ const {token}=await f.pair(2);await f.native('poll',{features},token);
+ const lines=n=>Array.from({length:n},(_,i)=>({line:i+1,material:code(i+1),description:'X',proposed:1,consumed:1,unit:'PCS',state:'ok',message:''}));
+ const run=async(op,result)=>{
+  await f.api({action:'cancel'});assert.equal((await f.api({action:'start',depot:'MIGO',post:true,op})).status,202);
+  const {job}=await (await f.native('poll',{features},token)).json();
+  assert.equal((await f.native('complete',{id:job.id,rows:[{op,status:'posted',document:'4900000001',message:'',...result}]},token)).status,200);
+  return (await (await stockUpdaterRoute(f.req('/api/stock-updater?report=MIGO'),f.db,admin)).json()).simulation.results[0];
+ };
+ const full=await run(ops[0],{complete:true,lines:lines(812)});
+ assert.equal(full.lines.length,812);assert.equal(full.cut,undefined);
+ const old=await run(ops[1],{lines:lines(400)});
+ assert.equal(old.cut,true);
+ const {statuses}=await storage.listOpStatuses(f.db,'consumo:bc12-longa');
+ assert.equal(statuses[ops[0]].status,'complete');assert.equal(statuses[ops[1]].status,'waiting','400 linhas do conector antigo: ainda falta ler o resto');
+});
+
 test('pacote do conector: Registrar só existe em MigoPost, no modo de registro e depois do Verificar',()=>{
  const vbs=CONNECTOR_FILES['worker.vbs'],reversal=vbs.slice(vbs.indexOf('MIGO · ESTORNO DE CONSUMO EXTRA')),migo=vbs.slice(vbs.indexOf('MIGO · CONSUMO'),vbs.indexOf('MIGO · ESTORNO DE CONSUMO EXTRA'));
  assert.ok(reversal&&!reversal.includes('Array("registrar"'),'o estorno também grava só pelo MigoPost');
@@ -393,16 +414,23 @@ test('pacote do conector: Registrar só existe em MigoPost, no modo de registro 
  assert.ok(post.includes('Array("registrar"')&&post.includes('If migoMode <> "migo-post"'));
  const flow=migo.slice(migo.indexOf('Function ConsumeMigo'),migo.indexOf('Function SafeConsumeMigo'));
  assert.ok(flow.lastIndexOf('MigoVerify(session')<flow.indexOf('MigoPost(session'));
- assert.ok(flow.indexOf('MigoSameDepot session, op')<flow.indexOf('MigoPost(session'),'Recebedor conferido antes de registrar');
+ assert.ok(flow.indexOf('If MigoAudit(session, op, depot) = 0 Then steady = True')>flow.indexOf('verified = MigoFilter(session, op, text)')&&flow.indexOf('MigoAudit(session')<flow.indexOf('MigoPost(session'),'Recebedor conferido antes de registrar');
+ assert.ok(post.indexOf('If Not migoChecked Then MigoStop')>0&&post.indexOf('If Not migoChecked Then MigoStop')<post.indexOf('button.press'),'mexeu numa linha depois da conferência: não registra');
+ for(const name of ['Sub MigoTick(','Sub MigoFill('])assert.ok(migo.slice(migo.indexOf(name)).split('End Sub')[0].includes('migoChecked = False'),name);
  assert.equal((migo.match(/Transaction session, "MIGO"/g)||[]).length,1,'a MIGO abre num lugar só');
  // Verde consome, vermelho só desmarca: o robô nunca digita quantidade.
  assert.ok(!/MigoCol\(table, "qty"\)\)\)\.Text = /.test(migo),'não altera a quantidade proposta pela MIGO');
  assert.ok(migo.includes('light = "red" Or light = "yellow"'));
- // Recebedor = OP em todas as linhas: relido depois do Enter, antes de qualquer Verificar.
- const load=migo.slice(migo.indexOf('Sub MigoLoad('),migo.indexOf('Function MigoDepotName('));
- assert.ok(load.indexOf('MigoEnter session')>0&&load.indexOf('MigoEnsure session, op, depot')>load.indexOf('MigoEnter session'));
+ // A lista vai até a última linha: nada de parar num número fixo.
+ const load=migo.slice(migo.indexOf('Sub MigoLoad('),migo.indexOf('Sub MigoAgain('));
+ assert.ok(load.includes('Loop Until ended')&&!/\b400\b/.test(load)&&/MIGO_ROWS = 5000/.test(vbs)&&/Dim migoL\(5000, /.test(vbs));
+ assert.ok(load.lastIndexOf('MigoEnter session')>load.indexOf('MigoFillPage session'));
+ // Status decrescente (Ctrl+Shift+F4) e crescente (Ctrl+F4), como no menu da lista.
+ assert.ok(migo.includes('order = Array(28, 40) Else order = Array(40, 28)'));
+ assert.ok(!/sendVKey (8|11|23)\b/.test(migo),'nenhum atalho de Registrar');
  assert.ok(migo.includes('MigoPut(table, row, "receiver", op)'));
- assert.equal((migo.match(/"receiver", /g)||[]).length,1,'o Recebedor só recebe a OP, num lugar só');
+ assert.deepEqual([...migo.matchAll(/MigoPut\(table, \w+, "receiver", (\w+)\)/g)].map(found=>found[1]),['op']);
+ assert.deepEqual([...migo.matchAll(/migoAt\("receiver"\)\)\)\.Text = (\w+)/g)].map(found=>found[1]),['op'],'o Recebedor só recebe a OP');
  assert.ok(flow.includes('verified = MigoFilter(session, op, text)'));
 });
 

@@ -294,14 +294,16 @@ const num=(value:unknown)=>{
   if(/^\d{1,3}(\.\d{3})+,\d+$/.test(text))return Number(text.replace(/\./g,'').replace(',','.'));
   return null;
 };
-/** Confere o que o Windows mandou: só OPs pedidas, textos curtos, nunca mais de 400 linhas por OP. */
+/** Teto de linhas por OP: só protege o banco; a lista da MIGO vai até a última linha. O conector antigo parava em 400. */
+const MIGO_LINES=5000,OLD_MIGO_LINES=400;
+/** Confere o que o Windows mandou: só OPs pedidas e textos curtos. */
 export function migoResults(raw:unknown,orders:MigoOrder[],post=false):MigoResult[]{
   if(!Array.isArray(raw))throw new UpdateError('O Windows não enviou o resultado da simulação da MIGO.');
   const asked=new Map(orders.map(order=>[order.op,order]));
   return raw.slice(0,orders.length).map((entry:any)=>{
     const order=asked.get(String(entry?.op||''));
     if(!order)throw new UpdateError('A simulação da MIGO trouxe uma OP que não foi pedida.');
-    const lines=(Array.isArray(entry.lines)?entry.lines:[]).slice(0,400).map((line:any,index:number):MigoLine=>({
+    const lines=(Array.isArray(entry.lines)?entry.lines:[]).slice(0,MIGO_LINES).map((line:any,index:number):MigoLine=>({
       line:Number.isInteger(line?.line)?line.line:index+1,material:cleanText(line?.material||'',40),description:cleanText(line?.description||'',120),
       proposed:num(line?.proposed),consumed:num(line?.consumed),unit:cleanText(line?.unit||'',8),depot:cleanText(line?.depot||order.depot,8),
       state:['ok','partial','deficit','error','held'].includes(line?.state)?line.state:'unknown',message:cleanText(line?.message||'',300),
@@ -310,7 +312,9 @@ export function migoResults(raw:unknown,orders:MigoOrder[],post=false):MigoResul
     let status:MigoResult['status']=['checked','empty','uncertain'].includes(entry?.status)?entry.status:'error';
     // Só conta como registrado com o documento do SAP e num pedido de registro.
     if(entry?.status==='posted')status=post&&document?'posted':'uncertain';
-    return {op:order.op,depot:order.depot,bom:order.bom,status,...(document?{document}:{}),message:cleanText(entry?.message||'',500),lines};
+    // O conector novo diz se chegou ao fim; no antigo, 400 linhas é lista cortada.
+    const cut=entry?.complete===undefined?lines.length>=OLD_MIGO_LINES:entry.complete!==true;
+    return {op:order.op,depot:order.depot,bom:order.bom,status,...(cut?{cut}:{}),...(document?{document}:{}),message:cleanText(entry?.message||'',500),lines};
   });
 }
 /**
@@ -349,7 +353,7 @@ export async function syncBomWithMigo(db:PortalDatabase,results:MigoResult[],ord
       saved[result.op]={...(result.document?{document:result.document}:{}),items:[...items.values()]};
       missing+=items.size;
       // Linha sem código de material ou lista cortada: não dá para afirmar o que está completo.
-      const complete=result.lines.length<400&&result.lines.every(line=>line.material);
+      const complete=!result.cut&&result.lines.every(line=>line.material);
       for(const row of rows){
         if(!String(row.unit??'').trim())continue;
         const key=manualCheckKey({...row,op:result.op});
@@ -361,7 +365,7 @@ export async function syncBomWithMigo(db:PortalDatabase,results:MigoResult[],ord
     const {statuses}=await listOpStatuses(db,dataset);
     const yellow=Object.keys(saved).filter(op=>saved[op].items.length&&statuses[op]?.status!=='waiting');
     const green=list.filter(result=>saved[result.op]&&!saved[result.op].items.length&&statuses[result.op]?.status!=='complete'&&
-      result.lines.length<400&&result.lines.every(line=>line.material)&&(result.status==='empty'||result.lines.length)).map(result=>result.op);
+      !result.cut&&result.lines.every(line=>line.material)&&(result.status==='empty'||result.lines.length)).map(result=>result.op);
     if(yellow.length)await updateOpStatuses(db,dataset,yellow,'waiting');
     if(green.length)await updateOpStatuses(db,dataset,green,'complete');
     waiting+=yellow.length;finished+=green.length;
