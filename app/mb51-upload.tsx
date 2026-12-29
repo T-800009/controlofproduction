@@ -6,7 +6,8 @@ import {joinUploads,packMovements,wholeOrders} from '@/lib/mb51-file';
 import {orderKey} from '@/lib/mb51-evidence';
 import {OP_STATUS_LABELS,type OpStatus} from '@/lib/op-status';
 import {orderChanges,photograph,sortChanges,type OrderChange,type OrderPhoto} from '@/lib/order-changes';
-import {checkOrders} from './auto-round';
+import type {FileMail} from '@/lib/stock-updater';
+import {checkOrders,ROUND_EVENT} from './auto-round';
 
 type Bom={dataset:string;name:string;ops:string[]};
 type Result={file:string;at:string;rows:number;orders:number;outside:number;partial:string[];failed:string[];changes:OrderChange[]};
@@ -86,13 +87,32 @@ function Outcome({result}:{result:Result}){
   </div>;
 }
 
+const MAIL:Record<Exclude<FileMail,'hour'>,string>={
+  started:'Montando os e-mails do dia agora. O Outlook do computador com o robô envia. Deixe esta aba aberta até aparecer o aviso.',
+  offline:'Falta abrir o robô (Atualizar Saldos) no Windows para usar o Outlook. Não precisa do SAP. Assim que ele conectar, o e-mail sai sozinho, ainda hoje.',
+  old:'O robô aberto é antigo e não envia o e-mail. Baixe o atual nesta página; quando ele conectar, o e-mail sai sozinho, ainda hoje.',
+  busy:'O robô está terminando outra tarefa. O e-mail sai sozinho em seguida.',
+  sent:'Os e-mails de hoje já saíram. O site manda um por BOM em cada dia.',
+  off:'O e-mail automático está desligado. Ligue em E-mail do BOM × OP, logo abaixo.',
+};
+function Mail({mail}:{mail:{mail:FileMail;hour:number}|{error:string}}){
+  if('error' in mail)return <p className="notice danger" role="alert">{`O e-mail do dia não foi pedido: ${mail.error}`}</p>;
+  return <p className="notice mb51-mail" role="status"><b>E-mail do dia</b> <span>{mail.mail==='hour'?`Sai sozinho a partir das ${String(mail.hour).padStart(2,'0')}:00, com o robô aberto.`:MAIL[mail.mail]}</span></p>;
+}
 /** Botão "Enviar MB51 nova": o site confere os itens de cada OP e decide se a situação muda. */
 export function useMb51Upload(){
-  const input=useRef<HTMLInputElement>(null),[step,setStep]=useState(''),[error,setError]=useState(''),[result,setResult]=useState<Result|null>(null);
+  const input=useRef<HTMLInputElement>(null),[step,setStep]=useState(''),[error,setError]=useState(''),[result,setResult]=useState<Result|null>(null),[mail,setMail]=useState<{mail:FileMail;hour:number}|{error:string}|null>(null);
+  /** O mesmo e-mail que saía no fim da rodada do robô: mesmas pessoas, um por BOM em cada dia. */
+  async function mailOfDay(){
+    try{
+      const next=await requestJson('/api/stock-updater',{action:'email-after-file'}) as {mail:FileMail;hour:number};
+      setMail(next);if(next.mail==='started')window.dispatchEvent(new Event(ROUND_EVENT));
+    }catch(e){setMail({error:(e as Error).message});}
+  }
   async function send(file?:File){
     if(!file||step)return;
-    setError('');setResult(null);setStep('Lendo o arquivo…');
-    try{setResult(await analyse(file,setStep));}
+    setError('');setResult(null);setMail(null);setStep('Lendo o arquivo…');
+    try{setResult(await analyse(file,setStep));await mailOfDay();}
     catch(e){setError((e as Error).message);}
     finally{setStep('');if(input.current)input.current.value='';}
   }
@@ -100,6 +120,6 @@ export function useMb51Upload(){
     working:!!step,
     button:<><input ref={input} type="file" hidden accept=".xlsx,.xls,.xlsm,.csv,.txt" aria-label="Arquivo da MB51" onChange={event=>void send(event.target.files?.[0])}/>
       <button type="button" className="primary" disabled={!!step} onClick={()=>input.current?.click()}><Upload size={16} aria-hidden="true"/>{step?'Analisando…':'Enviar MB51 nova'}</button></>,
-    outcome:<>{step&&<p role="status">{step}</p>}{error&&<p className="notice danger" role="alert">{error}</p>}{result&&<Outcome result={result}/>}</>,
+    outcome:<>{step&&<p role="status">{step}</p>}{error&&<p className="notice danger" role="alert">{error}</p>}{mail&&<Mail mail={mail}/>}{result&&<Outcome result={result}/>}</>,
   };
 }

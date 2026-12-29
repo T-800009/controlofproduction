@@ -10,6 +10,17 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-227 — E-mail do dia depois da MB51 enviada
+
+O e-mail do BOM × OP só saía no fim da rodada do robô. Sem o script do SAP não há rodada, então ele parou.
+
+- **Depois de Enviar MB51 nova**, quando a conferência das OPs termina, o portal monta os e-mails do dia com as mesmas pessoas e as mesmas BOMs em produção. O Outlook do computador com o robô envia. O robô não toca no SAP para isso.
+- **Um por BOM em cada dia**, como antes. Enviar outra MB51 no mesmo dia não repete.
+- **Robô fechado, ocupado ou antes da hora escolhida:** o pedido fica guardado e sai sozinho quando der, só no mesmo dia. O de ontem não vale hoje.
+- Ação `email-after-file` em `worker/stock-updater.ts`.
+
+---
+
 # MB51-226 — Enviar a MB51 nova e ver o que mudou em cada OP
 
 **Atualizar saldos → Situação das OPs → Enviar MB51 nova** recebe a MB51 exportada do SAP (.xlsx, .xls, .csv ou .txt, até 50 MB). O site confere os itens de cada OP com a BOM, decide se a situação muda e mostra o resultado. Não depende do robô nem do conector.

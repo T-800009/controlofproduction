@@ -156,3 +156,4 @@ body.migo-guide-mini{margin:0;min-width:0;background:var(--w-surface);overflow:a
 .mb51-kept{list-style:none;margin:8px 0 0;padding:0;font-size:14px}.mb51-kept li{padding:4px 0;font-variant-numeric:tabular-nums}
 @media(max-width:620px){.mb51-orders{max-height:none}.mb51-orders>li{grid-template-columns:minmax(0,1fr)}.mb51-items thead{display:none}.mb51-items :is(table,tbody,tr){display:block}.mb51-items tr{padding:7px 0;border-bottom:1px solid var(--w-border)}
 .sap-updater .mb51-items :is(td,td.num){display:block;border:0;padding:1px 0!important;text-align:left;white-space:normal;height:auto}.mb51-items td[data-label]::before{content:attr(data-label) ": ";color:var(--w-text-3)}}
+.mb51-mail b{white-space:nowrap}

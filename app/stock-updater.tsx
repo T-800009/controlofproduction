@@ -27,7 +27,7 @@ function OrderStatusRound({status,busy,change}:{status:UpdaterStatus|null;busy:b
     <h2>Situação das OPs</h2>
     <p>O portal confere cada OP com a MB51: <b>verde</b> se todos os materiais da BOM estão consumidos ou com OK manual, <b>amarela</b> se falta algum. Só fica Não iniciada a OP sem nenhum consumo e sem chassi na linha.</p>
     <p>Roda no fim de cada rodada, ao abrir o BOM × OP e nos botões abaixo. Uma OP verde só volta para amarela se a BOM estiver marcada em produção e uma MB51 mais nova trouxer essa OP inteira.</p>
-    <p>Exportou a MB51 no SAP? Envie o arquivo: o site compara os itens de cada OP com a BOM, decide se a situação muda e mostra o que encontrou. Não depende do robô.</p>
+    <p>Exportou a MB51 no SAP? Envie o arquivo: o site compara os itens de cada OP com a BOM, decide se a situação muda e mostra o que encontrou. Não precisa do robô no SAP. No fim, o e-mail do dia sai sozinho, se estiver ligado e ainda não tiver saído hoje.</p>
     <div className="sap-updater-buttons">{upload.button}<button type="button" disabled={busy||upload.working} onClick={()=>void check()}>Conferir todas as OPs agora</button></div>
     {upload.outcome}
     <p role="status">{!last?'Nenhuma rodada ainda. Precisa de uma aba do portal aberta com a senha de ADM.':`Última rodada em ${formatDate(last.at)}: ${last.waiting+last.complete?`${last.waiting} em Aguardando Warehouse e ${last.complete} em Concluída.`:'nenhuma OP mudou.'}`}</p>

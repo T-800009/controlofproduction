@@ -47,6 +47,8 @@ export function brazilClock(now=new Date()):{day:string;hour:number}{
   return {day:`${parts.year}-${parts.month}-${parts.day}`,hour:Number(parts.hour)};
 }
 export const EMAIL_HOUR=7;
+/** O que acontece com o e-mail do dia depois de uma MB51 enviada em arquivo. */
+export type FileMail='off'|'sent'|'offline'|'old'|'hour'|'busy'|'started';
 /** O que a última rodada mudou na situação das OPs. */
 export type StatusRound={at:string;waiting:number;complete:number;failed:string[]};
 export const STOCK_SCHEDULE_HOURS=[1,2,4,5] as const;
@@ -54,7 +56,7 @@ export type StockScheduleHours=typeof STOCK_SCHEDULE_HOURS[number];
 export type StockSchedule={hours:StockScheduleHours;nextAt:string;lastQueuedAt?:string};
 /** OPs que o robô coloca na MB51: as do BOM × OP que ainda não estão Concluídas. */
 export type Mb51Orders={orders:string[];boms:{name:string;orders:string[]}[];complete:number;recheck?:string[]};
-export type UpdaterStatus={connected:boolean;migoReopened?:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoScope?:MigoScope;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;drops?:SapDrop[];co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean};/** Consumo extra do CHECK BOMS. */extra?:ExtraSettings;extraReady?:boolean;extraProvenAt?:string};
+export type UpdaterStatus={connected:boolean;migoReopened?:boolean;agentExpiresAt:string|null;lastSeen:string|null;job:StockJob|null;protocol?:number;remaining?:SapReport[];activity?:StockJob[];reports?:Partial<Record<SapReport,StockJob>>;schedule?:StockSchedule;migo?:MigoSchedule;migoScope?:MigoScope;migoReady?:boolean;migoProvenAt?:string;migoHold?:MigoHold;drops?:SapDrop[];co11nReady?:boolean;line?:Pick<LineSettings,'enabled'|'at'|'error'>;emailReady?:boolean;statusRound?:StatusRound;email?:Pick<EmailSettings,'enabled'|'to'|'cc'|'last'>&{hour:number;/** A rodada acabou e o portal ainda vai montar os e-mails do dia. */waiting?:boolean;/** Todas as BOMs que tinham o que enviar já saíram hoje. */sentToday?:boolean;/** A MB51 enviada em arquivo já foi conferida e o e-mail espera o robô ou a hora. */held?:boolean};/** Consumo extra do CHECK BOMS. */extra?:ExtraSettings;extraReady?:boolean;extraProvenAt?:string};
 export function updaterDepot(value:unknown):value is UpdaterDepot{return UPDATER_DEPOTS.includes(value as UpdaterDepot);}
 export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){return !!job&&['queued','running','saving'].includes(job.status)&&now-Date.parse(job.createdAt)<(job.depot==='MIGO'||job.depot==='ESTORNO'?65:25)*60_000;}
 

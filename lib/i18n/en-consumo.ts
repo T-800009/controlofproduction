@@ -654,7 +654,7 @@ export const templates: Record<string, string> = {
   "{} não iniciadas": "{} not started",
   "{} OPs, nenhuma iniciada ainda.": "{} orders, none started yet.",
   "Enviar agora os {} que faltam": "Send the {} missing ones now",
-  "Hoje ainda falta: {}. Sai no fim da próxima rodada completa.": "Still missing today: {}. It goes out at the end of the next full round.",
+  "Hoje ainda falta: {}. Sai no fim da próxima rodada completa ou ao enviar a MB51 nova.": "Still missing today: {}. Goes out at the end of the next complete round or when you upload the new MB51.",
   "· MB51 consultada em {}": "· MB51 read on {}",
   "O {} cobre primeiro. Do 2000 entra só o que falta.": "{} covers first. Only the shortage comes from 2000.",
   "{} vezes": "{} times",

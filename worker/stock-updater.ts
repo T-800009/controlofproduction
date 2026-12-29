@@ -20,7 +20,7 @@ import {externalRecipients,MAX_RECIPIENTS,parseRecipients} from '../lib/email-re
 import {stockModule} from '../lib/stock-modules.ts';
 import {
   activeStockJob,sapMb51Rows,stockUpdaterRows,updaterDepot,UPDATER_DEPOTS,
-  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type EmailBomStatus,type LineSettings,type Mb51Orders,type RoundRequest,type SapDrop,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
+  brazilClock,EMAIL_HOUR,STOCK_SCHEDULE_HOURS,migoDepot,MIGO_SCOPES,type FileMail,type MigoScope,type MigoLine,type MigoHold,type MigoOpenItem,type MigoOpenOrder,type MigoOrder,type MigoResult,type MigoSchedule,type EmailSettings,type EmailBomStatus,type LineSettings,type Mb51Orders,type RoundRequest,type SapDrop,type SapReport,type StatusRound,type StockJob,type StockSchedule,type StockScheduleHours,type UpdaterStatus,
 } from '../lib/stock-updater.ts';
 import {EXTRA_AUTO_LIMIT,EXTRA_MAIL_DAYS,extraKey,type ExtraRun,type ExtraRunItem,type ExtraSettings} from '../lib/extra-consumption.ts';
 import {extraItems,inboxProblem,inboxReading,listReversals,readExtraRun,releaseReversals,reversalLines,reversalOutcome,saveExtraRun,saveReversals,startItems} from './extra';
@@ -51,6 +51,8 @@ type State={
   /** Últimas quedas da conexão com o SAP, a mais nova primeiro. */
   drops?:SapDrop[];
   email?:EmailSettings;
+  /** MB51 enviada em arquivo já conferida: o e-mail do dia sai assim que der, sem rodada no SAP. */
+  emailWait?:string;
   /** Fim da rodada, esperando um portal aberto como ADM. */
   round?:RoundRequest;
   statusRound?:StatusRound;
@@ -122,7 +124,7 @@ function publicState(state:State):UpdaterStatus{
     activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoScope:state.migoScope??(state.line?.enabled?'line':'yellow'),...(state.migoReopened?{migoReopened:true}:{}),migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),drops:state.drops?.filter(drop=>Date.now()-Date.parse(drop.at)<DROP_DAY),
     co11nReady:!!state.agent?.co11n,line:state.line?{enabled:state.line.enabled,at:state.line.at,error:state.line.error}:undefined,
     extra:state.extra,extraReady:!!state.agent?.extra,extraProvenAt:state.extraProvenAt,
-    statusRound:state.statusRound,emailReady:!!state.agent?.email,email:state.email?{enabled:state.email.enabled,to:state.email.to,cc:state.email.cc,last:state.email.last,hour:state.email.hour??EMAIL_HOUR,waiting:!!roundRequest(state)?.mail,sentToday:sentToday(state)}:undefined,
+    statusRound:state.statusRound,emailReady:!!state.agent?.email,email:state.email?{enabled:state.email.enabled,to:state.email.to,cc:state.email.cc,last:state.email.last,hour:state.email.hour??EMAIL_HOUR,waiting:!!roundRequest(state)?.mail,sentToday:sentToday(state),...(emailHeld(state)?{held:true}:{})}:undefined,
   };
 }
 /**
@@ -157,6 +159,14 @@ function finishJob(state:State,job:StockJob,status:'complete'|'failed',message:s
 /** Um e-mail por BOM por dia, a partir da hora escolhida. */
 const emailHour=(state:State)=>!!state.email?.enabled&&!!state.email.to.length&&!!state.agent?.email&&brazilClock().hour>=(state.email.hour??EMAIL_HOUR);
 const sentToday=(state:State)=>Object.values(state.email?.days||{}).includes(brazilClock().day);
+const emailHeld=(state:State)=>!!state.emailWait&&brazilClock(new Date(state.emailWait)).day===brazilClock().day;
+/** O pedido vale só no dia e espera a hora escolhida, o robô livre e a rodada anterior. */
+const heldReady=(state:State)=>emailHeld(state)&&emailHour(state)&&!activeStockJob(state.job)&&!roundRequest(state);
+function startHeld(state:State){
+  delete state.emailWait;
+  state.round={id:crypto.randomUUID(),at:nowText(),mail:true,only:true,done:[]};
+  state.email={...state.email!,run:{sent:[],failed:[]}};
+}
 /** Fim de rodada esperando um portal aberto; depois de três horas os dados já são de outra rodada. */
 const ROUND_WAIT_MS=3*3600_000,ROUND_CLAIM_MS=4*60_000,ROUND_OPEN_MS=60_000;
 function roundRequest(state:State){
@@ -246,6 +256,7 @@ async function agentRoute(req:Request,db:PortalDatabase,coois?:CooisReader):Prom
         ({state}=await current(db));
         agent=agentOf(state,digest);
       }
+      if(heldReady(state)){await mutate(db,next=>{if(heldReady(next))startHeld(next);});({state}=await current(db));agent=agentOf(state,digest);}
       if(state.job?.status!=='queued'||!activeStockJob(state.job)){
         // Ninguém montou os e-mails do dia em um minuto: o Windows abre o portal no navegador, uma vez por rodada.
         // Só pela situação das OPs não abre: ela fica esperando a próxima aba.
@@ -704,9 +715,24 @@ async function emailNow(db:PortalDatabase){
     if(!publicState(state).connected)throw new UpdateError('Conecte o Windows antes de enviar.',409);
     if(activeStockJob(state.job))throw new UpdateError('O robô está trabalhando agora. Espere terminar e tente de novo.',409);
     if(roundRequest(state))throw new UpdateError('Os e-mails já estão sendo montados.',409);
-    state.round={id:crypto.randomUUID(),at:nowText(),mail:true,only:true,done:[]};
-    state.email={...state.email,run:{sent:[],failed:[]}};
+    startHeld(state);
     return publicState(state);
+  });
+}
+/** A MB51 enviada em arquivo já foi conferida: manda o e-mail do dia agora ou diz o que ele espera. Cada BOM continua com um por dia. */
+async function emailAfterFile(db:PortalDatabase):Promise<{mail:FileMail;hour:number}>{
+  const missing=(await emailLists(db)).production.some(bom=>bom.on&&!bom.sent&&bom.ops);
+  return mutate(db,state=>{
+    const answer=(mail:FileMail)=>({mail,hour:state.email?.hour??EMAIL_HOUR});
+    if(!state.email?.enabled||!state.email.to.length)return answer('off');
+    if(!missing)return answer('sent');
+    state.emailWait=nowText();
+    if(!publicState(state).connected)return answer('offline');
+    if(!state.agent?.email)return answer('old');
+    if(!emailHour(state))return answer('hour');
+    if(!heldReady(state))return answer('busy');
+    startHeld(state);
+    return answer('started');
   });
 }
 /** O portal reserva a rodada: duas abas abertas não fazem o mesmo trabalho. */
@@ -1232,6 +1258,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       return response(await mutate(db,state=>{if(data.on)state.migoReopened=true;else delete state.migoReopened;return publicState(state);}));
     }
     if(data.action==='status-now')return response(await statusNow(db),202);
+    if(data.action==='email-after-file')return response(await emailAfterFile(db));
     if(data.action==='email-now')return response(await emailNow(db),202);
     if(data.action==='extra-start')return response(await startExtra(db,data),202);
     if(data.action==='extra-reverse')return response(await reverseExtra(db,data),202);

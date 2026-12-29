@@ -876,6 +876,31 @@ test('MB51 enviada em arquivo: guarda separada da do robô, entra no BOM × OP e
  f.at('2026-12-23T10:05:00-03:00');await send({version:(await storage.read(f.db,'sap:mb51-arquivo')).version,at:'2027-05-01T00:00:00Z'});assert.equal((await state()).mb51File.at,new Date().toISOString(),'relógio adiantado não vale');
 });
 
+test('e-mail do dia depois da MB51 enviada: sai sem rodada no SAP, espera o robô ou a hora e nunca repete no mesmo dia',async t=>{
+ const f=await emailFixture(t),ask=async()=>(await f.api({action:'email-after-file'})).json(),held=async()=>(await f.status()).email?.held;
+ assert.equal((await f.api({action:'email-after-file'},{role:'viewer',via:'password'})).status,403);
+ assert.deepEqual(await ask(),{mail:'off',hour:7});assert.equal((await f.request()).request,null);
+ await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:'',hour:10});
+ // Antes da hora escolhida: fica guardado e o próprio robô começa quando ela chega.
+ assert.deepEqual(await ask(),{mail:'hour',hour:10});assert.equal(await held(),true);assert.equal(await f.poll(),null);assert.equal((await f.request()).request,null);
+ f.at('2026-12-23T10:00:30-03:00');await f.poll();let {request}=await f.request();assert.ok(request);assert.equal(await held(),undefined);
+ let taken=await (await f.claim(request.id)).json();assert.deepEqual([taken.mail,taken.extra,taken.to,taken.boms.map(bom=>[bom.name,bom.sent])],[true,[],['pcp@byd.com'],[['BC10S01 9100',false],['BC12S01 1447',false]]]);
+ await f.mail(request.id,'consumo:a-bc12');await f.done(request.id);assert.equal((await f.sendAll()).length,1);
+ // Só a BOM que faltou continua na fila do dia. Com o robô fechado, sai quando ele abrir, sem nenhum pedido ao SAP.
+ f.at('2026-12-23T10:30:00-03:00');assert.deepEqual(await ask(),{mail:'offline',hour:10});assert.equal((await f.request()).request,null);
+ assert.equal(await f.poll(),null);({request}=await f.request());assert.ok(request,'abriu o robô');taken=await (await f.claim(request.id)).json();assert.deepEqual(taken.boms.filter(bom=>!bom.sent).map(bom=>bom.name),['BC10S01 9100']);
+ assert.deepEqual(await ask(),{mail:'busy',hour:10},'a rodada de e-mails ainda está aberta');
+ await f.mail(request.id,'consumo:b-bc10');await f.done(request.id);assert.equal((await f.sendAll()).length,1);
+ f.at('2026-12-23T10:31:00-03:00');await f.poll();({request}=await f.request());if(request){taken=await (await f.claim(request.id)).json();assert.ok(taken.boms.every(bom=>bom.sent),'nada repetido');await f.done(request.id);}
+ assert.deepEqual(await ask(),{mail:'sent',hour:10});assert.equal(await f.poll(),null);
+ // Pedido de ontem não vale hoje: os dados já são velhos. Com tudo pronto, começa na hora.
+ // O robô fica ligado e bate ponto; a conexão dele vence sozinha se ele parar.
+ const awake=async until=>{for(let time=Date.now()+5*3600_000;time<Date.parse(until);time+=5*3600_000){f.at(new Date(time).toISOString());await f.raw();}f.at(until);await f.raw();};
+ await awake('2026-12-24T09:00:00-03:00');assert.equal((await ask()).mail,'hour');await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:'',hour:23});
+ await awake('2026-12-24T22:00:00-03:00');assert.equal(await held(),true);await awake('2026-12-25T11:00:00-03:00');await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:'',hour:10});await f.raw();assert.equal((await f.request()).request,null);assert.equal(await held(),undefined);
+ assert.equal((await ask()).mail,'started');assert.ok((await f.request()).request);
+});
+
 test('MIGO guiada: a mesma fila do robô, sem a espera de 24 horas, e a OP feita à mão sai até a MB51 seguinte',async t=>{
  const f=await emailFixture(t),id='consumo:a-bc12',open='19000009011';
  const guide=async()=>(await stockUpdaterRoute(f.req('/api/stock-updater?report=GUIDE'),f.db,admin)).json(),robot=async()=>(await (await stockUpdaterRoute(f.req('/api/stock-updater?report=MIGO'),f.db,admin)).json()).orders.map(order=>order.op);
