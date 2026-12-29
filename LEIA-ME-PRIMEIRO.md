@@ -10,6 +10,47 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-225 — MIGO guiada e conferência das OPs com a COOIS
+
+**Atualizar saldos → MIGO guiada** ajuda quem lança a MIGO à mão. O portal só copia texto e mostra a lista; não fala com o SAP e não registra nada.
+
+- **Mesma fila do robô** (`migoOrders`, com a escolha de Quais OPs consumir), sem a espera de 24 horas depois de um erro. OP verde e OP reaberta sem liberação continuam fora.
+- **Copiar OP, Copiar Recebedor e Copiar o depósito:** o Recebedor é o número da OP repetido em uma linha por peça em aberto. O depósito é 7000 para BC12 e 7001 para BC10.
+- **Peças que devem ficar vermelhas:** sem saldo, ou com saldo menor que o que falta consumir. Usa a mesma conta do BOM × OP e desconta o que as OPs feitas nesta tela já levaram. Quem decide é o Verificar do SAP.
+- **Feito, próxima OP:** guarda a marca e já copia a OP seguinte. A OP feita sai da fila até uma MB51 mais nova ler aquela OP, ou por sete dias no máximo. **Não foi feita** desfaz.
+- OP em que só falta peça sem saldo é pulada.
+- **Deixar por cima do SAP** abre a tela numa janela pequena que fica sobre as outras (Chrome e Edge).
+- Regra em `lib/migo-guide.ts`, tela em `app/migo-guide.tsx`, fila em `GET /api/stock-updater?report=GUIDE` (só ADM).
+
+**Atualizar saldos → Conferência das OPs** compara a aba COOIS da planilha com as OPs de cada BOM do site e mostra por que cada OP entra ou não na MIGO.
+
+- **COOIS × BOM × OP:** quantas OPs há dos dois lados e quais faltam, sobram, têm outra versão ou estão em duas BOMs. A OP que a COOIS repete conta uma vez. A comparação usa o número da versão no nome da BOM.
+- **Contar a partir de:** começa em dezembro de 2026, pela data de conclusão base. OP mais antiga fica fora da conta e não vira diferença.
+- **Colocar no site:** acrescenta à BOM as OPs abertas que só estão na COOIS, depois de confirmar.
+- **OPs abertas na COOIS sem BOM no site:** o robô não consome OP que não está em nenhuma BOM.
+- **Motivo de cada OP:** próxima rodada, espera a vez, não iniciada, amarela só do portal, reaberta, vazia ou com erro há menos de 24 horas, só peça sem saldo, concluída ou modelo sem consumo automático. Sai da mesma função que monta a fila (`migoOrders`), com o último resultado da MIGO.
+- **ENTE ou LOCK:** a conferência avisa quais OPs em aberto no site já estão encerradas no SAP.
+- **Lançar também nas OPs que estavam Concluídas:** desligado de fábrica. Ligado, vale para 10, 20, 30 e Todas.
+- Regra em `lib/order-audit.ts`.
+
+**Modo arquivos no conector Windows (precisa baixar o conector de novo):**
+
+- Marcando **Usar os arquivos que eu exporto**, o robô não abre, não clica e não fala com o SAP. Ele lê a MB51 e a MB52 que o usuário exportou em Downloads, na pasta do SAP GUI ou na Área de Trabalho.
+- Um arquivo da MB52 com 7000, 7001, 2000 e 1500 serve aos quatro depósitos. Planilha com mais de uma aba é ignorada.
+- Pergunta antes de enviar quando faltam OPs na MB51 ou quando o relatório encolheu mais de 40%. Sem a coluna UM básica, explica o layout a usar. O mesmo arquivo nunca é enviado duas vezes para o mesmo relatório.
+- O conector deixa de anunciar MIGO, CO11N e estorno. A rodada vira MB51 e depósitos, e no fim dela a situação das OPs e o e-mail do dia seguem como antes.
+
+**Login do SAP no conector Windows (precisa baixar o conector de novo):**
+
+- O login roda por fora da janela do robô. Antes a janela congelava enquanto o SAP não respondia, sem limite de tempo.
+- A janela e o site mostram a etapa: abrindo o SAP Logon, abrindo a conexão, preenchendo, esperando entrar.
+- Passados 4 minutos o robô desiste, avisa a etapa em que parou e volta a atender o site.
+- Tela de login já aberta da mesma conexão é reaproveitada, em vez de abrir mais uma. Se o login falhar, o robô fecha a que abriu e, por 10 minutos, só confere se alguém entrou à mão.
+- Servidor SAP com o script desligado (`sapgui/user_scripting = FALSE`) agora é dito com todas as letras. A janela abre, mas o robô não enxerga nenhuma sessão.
+- Login recusado pelo SAP ou senha vencida não é tentado de novo sozinho, para não bloquear o usuário. Volta ao salvar um login novo, no teste manual ou quando há uma sessão aberta à mão.
+
+---
+
 # MB51-224 — Amarela se falta, verde se não
 
 O portal confere cada OP do BOM × OP com a MB51 e pinta sozinho.

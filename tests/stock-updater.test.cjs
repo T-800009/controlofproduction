@@ -482,7 +482,7 @@ test('pacote do conector: Registrar só existe em MigoPost, no modo de registro 
 const mb51Head=['Data de lançamento','Documento material','Item doc.material','Centro','Depósito','Ordem','Material','Texto breve material','Quantidade em UM básica','UM básica','Tipo de movimento'];
 test('conector: o e-mail não passa pelo login do SAP e só aceita destinatários válidos',()=>{
  const js=CONNECTOR_FILES['connector.js'],vbs=CONNECTOR_FILES['worker.vbs'];
- assert.match(js,/loginError=email\|\|inbox\?"":autoLogin\(\)/);assert.match(js,/"email","email-files","co11n","inbox","estorno"\]/);assert.match(js,/result\.openPortal===true\)openPortal\(\)/);assert.match(js,/shell\.Run\(PORTAL\+"\/\?modulo=atualizar-saldos",1,false\)/);
+ assert.match(js,/if\(email\|\|inbox\)start\(""\);else autoLogin\(request\.id,start\);/);assert.match(js,/"email","email-files","co11n","inbox","estorno"\]/);assert.match(js,/result\.openPortal===true\)openPortal\(\)/);assert.match(js,/shell\.Run\(PORTAL\+"\/\?modulo=atualizar-saldos",1,false\)/);
  const check=vm.runInNewContext('('+js.slice(js.indexOf('function checkEmail'),js.indexOf(' function jobLabel'))+')');
  const mail=over=>({subject:'a',html:'<p>',to:['a@byd.com'],cc:[],...over});
  assert.equal(check(mail({})),'');assert.equal(check(mail({self:true,to:[]})),'');
@@ -513,7 +513,7 @@ test('conector: guarda a última MB51 e os depósitos em Downloads, sem tocar em
  const broken=desk({[exports+'MB51_3.xlsx']:'nova'},{full:true});assert.match(broken.save('MB51',exports+'MB51_3.xlsx'),/nao foi salva: Disco cheio/);assert.deepEqual(broken.down(),[]);
  assert.match(desk({[exports+'MB51_4.xlsx']:'x'},{folder:false}).save('MB51',exports+'MB51_4.xlsx'),/Nao achei a pasta Downloads/);
  for(const path of [undefined,'C:\\Outra\\MB51.xlsx',exports+'..\\segredo.xlsx',exports+'falta.xlsx'])assert.equal(desk({'C:\\Outra\\MB51.xlsx':'x',[exports+'..\\segredo.xlsx']:'x'}).save('MB51',path),'');
- assert.match(js,/job\.saved=saveCopy\(job\.depot,result\.exportFile\);/);
+ assert.match(js,/job\.saved=job\.file\?" Arquivo: "\+job\.file\.name\+"\.":saveCopy\(job\.depot,result\.exportFile\);/);
 });
 
 // Linha com quatro chassis: dois saíram, um entrou e um ainda não. OP explícita no controle (dados fictícios).
@@ -815,6 +815,54 @@ test('verde com falta: o robô relê a OP no SAP, volta para amarela só em BOM 
  await f.poll();await f.api({action:'start-all'});assert.ok((await f.poll()).orders.includes('19000009031'));
 });
 
+test('conferência das OPs: compara a COOIS com cada BOM e diz por que cada OP fica fora da MIGO; a reaberta só entra com a liberação do ADM',async t=>{
+ const f=await emailFixture(t),id='consumo:a-bc12',open='19000009011',{applyOpAuto}=require(temp+'/worker/op-auto.cjs'),{REOPENED}=await import('../lib/op-auto-status.ts'),{migoOrders:plan}=require(temp+'/worker/stock-updater.cjs');
+ const head=['Ordem','Texto breve material','Status do usuário','Status do sistema','Versão de produção'],line=(op,version,user='REL',system='LIB CONF')=>[op,'CHASSIS ELECTRIC BUS BC12S01',user,system,version];
+ let fail=false;const coois=async()=>fail?new Response(JSON.stringify({error:'Sem acesso à planilha.'}),{status:502}):new Response(JSON.stringify({valueRanges:[{values:[head,line(open,1447),line(open,1447),line('19000009019',1447),line('19000009018',1447,'LOCK','ENTE CONF')]}]}),{headers:{'X-Source-Format':'sheets-api'}});
+ const get=async()=>(await stockUpdaterRoute(f.req('/api/stock-updater?report=AUDIT'),f.db,admin,coois)).json(),why=async()=>Object.fromEntries((await get()).orders.map(order=>[order.op,order.reason]));
+ assert.equal((await stockUpdaterRoute(f.req('/api/stock-updater?report=AUDIT'),f.db,{role:'viewer',via:'password'},coois)).status,403);
+ let audit=await get(),bom=audit.boms.find(entry=>entry.dataset===id);assert.deepEqual([audit.coois,bom.coois,bom.missing,bom.missingClosed,bom.equal],[{error:'',lines:4,orders:3},3,['19000009019'],['19000009018'],false]);
+ // Cada modo explica a fila que ele mesmo monta.
+ await storage.updateOpStatus(f.db,id,open,'waiting');assert.equal((await why())[open],'next');
+ await storage.updateOpStatus(f.db,id,open,'not_started');assert.equal((await why())[open],'not-marked');
+ await f.api({action:'migo-scope',scope:'all'});assert.equal((await why())[open],'next');
+ await storage.updateOpStatus(f.db,id,open,'complete');assert.equal((await why())[open],'complete');
+ // Reaberta pela conferência: fica de fora até o ADM liberar, e a liberação vale só nos modos por quantidade.
+ f.at('2026-12-23T09:10:00-03:00');const at=new Date().toISOString();await applyOpAuto(f.db,id,[{op:open,status:'waiting',reason:REOPENED+', mas falta 1 material na MB51'}],{readAt:at,rule:async()=>({production:true,read:{at,orders:[open]}})});
+ assert.equal((await why())[open],'reopened');assert.equal((await f.api({action:'migo-reopened',on:'sim'})).status,400);
+ assert.equal((await f.api({action:'migo-reopened',on:true})).status,200);assert.equal((await f.status()).migoReopened,true);assert.equal((await why())[open],'next');
+ const queue=async()=>(await (await stockUpdaterRoute(f.req('/api/stock-updater?report=MIGO'),f.db,admin)).json()).orders.map(order=>order.op);assert.ok((await queue()).includes(open),'a fila é a mesma da conferência');
+ await f.api({action:'migo-scope',scope:'yellow'});assert.equal((await why())[open],'robot-only');assert.ok(!(await queue()).includes(open));
+ await f.api({action:'migo-reopened',on:false});assert.equal((await f.status()).migoReopened,undefined);
+ // Sem itens na MIGO há pouco: diz quando tenta de novo. Sem planilha, o motivo continua aparecendo.
+ const trace=new Map(),skip={[open]:new Date().toISOString()};await storage.updateOpStatus(f.db,id,open,'not_started');await plan(f.db,{scope:'all',skip,trace});assert.equal(trace.get(open).reason,'recent');assert.ok(Date.parse(trace.get(open).until)>Date.now());
+ // Último resultado de cada OP, só das rodadas que registraram.
+ const save=(name,when,post,status,message)=>f.db.prepare('INSERT INTO migo_simulations(id,created_at,payload) VALUES(?,?,?)').bind(name,when,JSON.stringify({id:name,createdAt:when,post,results:[{op:open,status,message,lines:[]}]})).run();
+ await save('r1','2026-12-23T10:00:00.000Z',true,'posted','ok');await save('r2','2026-12-23T11:00:00.000Z',true,'empty','Sem itens.');await save('r3','2026-12-23T11:30:00.000Z',false,'checked','Simulação');
+ assert.deepEqual((await get()).orders.find(order=>order.op===open).last,{at:'2026-12-23T11:00:00.000Z',status:'empty',message:'Sem itens.'});
+ fail=true;audit=await get();assert.deepEqual([audit.coois.error,audit.boms],['Sem acesso à planilha.',[]]);assert.ok(audit.orders.length>2);
+});
+
+test('MIGO guiada: a mesma fila do robô, sem a espera de 24 horas, e a OP feita à mão sai até a MB51 seguinte',async t=>{
+ const f=await emailFixture(t),id='consumo:a-bc12',open='19000009011';
+ const guide=async()=>(await stockUpdaterRoute(f.req('/api/stock-updater?report=GUIDE'),f.db,admin)).json(),robot=async()=>(await (await stockUpdaterRoute(f.req('/api/stock-updater?report=MIGO'),f.db,admin)).json()).orders.map(order=>order.op);
+ assert.equal((await stockUpdaterRoute(f.req('/api/stock-updater?report=GUIDE'),f.db,{role:'viewer',via:'password'})).status,403);
+ await storage.updateOpStatus(f.db,id,open,'waiting');await f.api({action:'migo-scope',scope:'all'});
+ const first=await guide();assert.deepEqual(first.orders.map(order=>order.op),await robot());
+ const mine=first.orders.find(order=>order.op===open);assert.deepEqual([mine.depot,mine.dataset,Object.keys(mine).sort()],['7000',id,['bom','dataset','depot','op']]);assert.deepEqual(first.done,[]);
+ for(const body of [{op:'1; DROP',on:true},{op:open},{on:true}])assert.equal((await f.api({action:'migo-done',...body})).status,400);
+ assert.equal((await f.api({action:'migo-done',op:open,on:true})).status,200);
+ assert.deepEqual((await guide()).done.map(item=>item.op),[open]);assert.ok((await guide()).orders.some(order=>order.op===open),'continua na fila: quem esconde é a tela');
+ assert.ok((await robot()).includes(open),'a marca não muda a fila do robô');
+ assert.equal((await f.api({action:'migo-done',op:open,on:false})).status,200);assert.deepEqual((await guide()).done,[]);
+ // A marca vence quando uma MB51 mais nova lê aquela OP, e só ela; ou depois de uma semana.
+ await f.api({action:'migo-done',op:open,on:true});
+ f.at('2026-12-23T10:00:00-03:00');await f.round(['MB51']);assert.deepEqual((await guide()).done.map(item=>item.op),[open],'MB51 com erro não conta');
+ f.at('2026-12-23T11:00:00-03:00');await f.round();assert.deepEqual((await guide()).done,[],'a leitura nova manda');
+ await f.api({action:'migo-done',op:'19000009099',on:true});f.at('2026-12-23T12:00:00-03:00');await f.round();assert.deepEqual((await guide()).done.map(item=>item.op),['19000009099'],'MB51 que não leu a OP não apaga a marca');
+ f.at('2026-12-31T12:00:01-03:00');assert.deepEqual((await guide()).done,[]);
+});
+
 test('conferir todas as OPs agora: roda sem o Windows, sem e-mail e sem consumo extra',async t=>{
  const f=await emailFixture(t);await f.api({action:'extra-settings',enabled:true});await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''});
  assert.equal((await f.api({action:'status-now'})).status,202);assert.equal((await f.api({action:'status-now'})).status,409);
@@ -997,5 +1045,117 @@ test('consumo extra no conector: Outlook só para leitura, e o estorno exige 262
  assert.doesNotMatch(reverse,/registrar", "lançar|\.press\b/,'Quem grava é o MigoPost');
  assert.match(reverse,/If shown <> "262" Then MigoStop/);
  assert.match(vbs.slice(vbs.indexOf('Function MigoPost'),vbs.indexOf('Sub Journal')),/estorno-post[\s\S]*MigoTicked\(\) <> 1[\s\S]*ReverseMovement/);
- assert.ok(js.includes('email||inbox?"":autoLogin()'),'Ler e-mail não passa pelo login do SAP');
+ assert.ok(js.includes('if(email||inbox)start("");else autoLogin('),'Ler e-mail não passa pelo login do SAP');
+});
+
+/** Janela do conector fora do Windows: arquivos, relógio, processos e site de mentira. */
+function openConnector(job,{mode,disk=[]}={}){
+ const js=CONNECTOR_FILES['connector.js'];
+  const files=new Map(),nodes={},timers=[],posts=[],runs=[];let clock=1e12,sent=false;
+  const node=id=>nodes[id]||={value:id==='host'?'32':'',innerText:'',className:'',disabled:false};
+  const path=value=>String(value).toLowerCase(),fs={FileExists:name=>/sap-(login|queda)\.(xml|vbs|ps1)$/.test(name)||files.has(path(name)),FolderExists:()=>true,GetFolder:folder=>({Files:disk.filter(file=>file.Path.startsWith(folder+'\\'))}),CreateFolder(){},DeleteFolder(){},GetParentFolderName:()=>'C:\\robo',
+   DeleteFile:name=>files.delete(path(name)),CreateTextFile:name=>({Write:text=>files.set(path(name),text),Close(){}}),OpenTextFile:name=>({ReadAll:()=>files.get(path(name)),Close(){}})};
+  const shell={ExpandEnvironmentStrings:text=>text.replace('%LOCALAPPDATA%','C:\\local').replace('%SystemRoot%','C:\\win').replace('%USERPROFILE%','C:\\user'),Environment:()=>Object.assign(()=>{},{Remove(){}}),Run:()=>0,
+   Exec:command=>{const run={command,Status:0,killed:false,Terminate(){this.killed=true;this.Status=1;},StdOut:{ReadAll:()=>'a'.repeat(64)}};runs.push(run);return run;}};
+  files.set('c:\\local\\wbyd-atualizar-saldos\\site-token.dat','x');if(mode)files.set('c:\\local\\wbyd-atualizar-saldos\\modo-arquivos.txt','1');
+  const save=(name,size=5000,ago=10)=>disk.push({Name:name,Path:'C:\\user\\Downloads\\'+name,Size:size,DateLastModified:clock-ago*1000}),core={exports:{}};new Function('module',CONNECTOR_FILES['core.js'])(core);
+  class Enumerator{constructor(list){this.list=list;this.at=0;}atEnd(){return this.at>=this.list.length;}moveNext(){this.at++;}item(){return this.list[this.at];}}
+  const clipboard=[];
+  class ActiveXObject{constructor(name){if(name==='Scripting.FileSystemObject')return fs;if(name==='WScript.Shell')return shell;this.Status=200;}SetTimeouts(){}Option(){}SetRequestHeader(){}
+   Open(method,url){this.url=url;}Send(text){const data=JSON.parse(text);posts.push([this.url.split('/').pop(),data]);this.ResponseText=JSON.stringify(/poll$/.test(this.url)&&!sent?(sent=true,{job:Array.isArray(job)?job.shift():job}):{ok:true});}}
+  class FakeDate extends Date{constructor(...args){super(...(args.length?args:[clock]));}static now(){return clock;}}
+  // http.Option(6)=false e env(chave)=valor só existem no JScript do Windows.
+  const source=js.replace('http.Option(6)=false;','').replace(/env\(key\)=vars\[key\];/,';');
+  const window={resizeTo(){},focus(){},T800Core:core.exports,clipboardData:{setData:(type,text)=>clipboard.push(text)}};new Function('window','document','location','ActiveXObject','setInterval','clearInterval','setTimeout','Date','Enumerator',source)(window,{getElementById:node},{pathname:'/C:/robo/Atualizar-Saldos.hta'},ActiveXObject,
+   (fn,every)=>{const timer={fn,every,next:clock+every,on:true};timers.push(timer);return timer;},timer=>{if(timer)timer.on=false;},fn=>fn(),FakeDate,Enumerator);
+  const tick=seconds=>{for(let i=0;i<seconds;i++){clock+=1000;for(const timer of timers)if(timer.on&&clock>=timer.next){timer.next=clock+timer.every;timer.fn();}}};
+  const write=(name,text)=>files.set('c:\\local\\wbyd-atualizar-saldos\\sap-login.'+name,text);
+  return {tick,write,posts,save,clipboard,nodes,files,request:run=>{const text=files.get(path(run.command.match(/"([^"]+\.req)"/)[1])),out=Object.fromEntries(text.split('\r\n').map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]));return out;},finish:(run,result)=>{const text=files.get(path(run.command.match(/"([^"]+\.req)"/)[1]));files.set(path(text.match(/^output=(.+)$/m)[1].trim()),JSON.stringify(result));run.Status=1;},runs,next:()=>{sent=false;},window,status:()=>node('status').innerText,logins:()=>runs.filter(run=>/sap-login\.vbs/.test(run.command)),workers:()=>runs.filter(run=>/worker\.vbs/.test(run.command)),failed:()=>posts.filter(([action])=>action==='fail').map(([,data])=>data.error)};
+ }
+
+test('conector: o login do SAP roda por fora, mostra a etapa, desiste quando trava e não repete o que o SAP recusou',async()=>{
+ const login=CONNECTOR_FILES['sap-login.vbs'],job={id:'11111111-2222-3333-4444-555555555555',depot:'MB51',plant:'BR02',orders:['19000009011']};
+ const open=()=>openConnector(job);
+ // Caminho normal: mostra a etapa, avisa o site, não pega outro pedido e só então consulta.
+ const good=open();assert.equal(good.logins().length,1);assert.equal(good.workers().length,0);
+ good.write('status','Abrindo o SAP Logon');good.tick(25);assert.equal(good.status(),'Abrindo o SAP Logon...');
+ assert.deepEqual(good.posts.filter(([action])=>action==='progress').map(([,data])=>data.message),['SAP: Abrindo o SAP Logon...']);assert.equal(good.posts.filter(([action])=>action==='poll').length,1,'um pedido por vez');
+ good.write('result','0|Login no SAP feito.');good.logins()[0].Status=1;good.tick(1);assert.equal(good.workers().length,1);assert.deepEqual(good.failed(),[]);
+ // SAP parado esperando um clique: a janela segue viva e o robô desiste em 4 minutos.
+ const stuck=open();stuck.write('status','Abrindo a conexão TESTE');stuck.tick(239);assert.equal(stuck.failed().length,0);stuck.tick(3);
+ assert.equal(stuck.logins()[0].killed,true);assert.match(stuck.failed()[0],/nao terminou de entrar em 4 minutos \(etapa: Abrindo a conexão TESTE\)/);assert.equal(stuck.workers().length,0);stuck.tick(30);assert.ok(stuck.posts.filter(([action])=>action==='poll').length>1,'volta a atender o site');
+ // Recusa do SAP e script que morreu sem resposta: o motivo chega ao site.
+ const refused=open();refused.write('result','1|O SAP recusou o login: senha');refused.logins()[0].Status=1;refused.tick(1);assert.deepEqual(refused.failed(),['O SAP recusou o login: senha']);
+ const dead=open();dead.write('status','Esperando o SAP entrar');dead.tick(2);dead.logins()[0].Status=1;dead.tick(1);assert.match(dead.failed()[0],/parou sem dizer o motivo \(etapa: Esperando o SAP entrar\)/);
+ // Falhou: por 10 minutos o próximo pedido só confere se alguém entrou à mão, sem abrir outra tela.
+ const again=open();again.write('result','1|O SAP abriu outra janela');again.logins()[0].Status=1;again.next();again.tick(11);
+ assert.equal(again.logins().length,2);assert.match(again.logins()[1].command,/ \/conferir$/);again.write('result','1|Nenhuma sessão do SAP logada.');again.logins()[1].Status=1;again.next();again.tick(11);
+ assert.deepEqual(again.failed(),['O SAP abriu outra janela','O SAP abriu outra janela']);again.write('result','0|Sessão SAP já aberta.');again.logins()[2].Status=1;again.tick(1);assert.equal(again.workers().length,1,'entrou à mão: volta a trabalhar');
+ const later=open();later.write('result','1|Falhou');later.logins()[0].Status=1;later.tick(601);later.next();later.tick(11);assert.doesNotMatch(later.logins()[1].command,/conferir/);
+ const closed=open();closed.window.onbeforeunload();assert.equal(closed.logins()[0].killed,true);assert.match(closed.failed()[0],/fechada durante o login/);
+ assert.match(login,/If WasRefused\(\) Then Finish 1/);assert.match(login,/If Not ownConn Is Nothing Then ownConn\.CloseConnection/);assert.match(login,/CBool\(conn\.DisabledByServer\)/);assert.match(login,/If ServerBlocks\(conn\) Then Finish 1, blockedText/);assert.match(login,/Refused "O SAP recusou o login: " & bar/);assert.match(CONNECTOR_FILES['Configurar-Automatico.ps1'],/sap-login\.vbs'\) \/testar/);
+ assert.ok(login.indexOf('LoggedSession(engine) Then Finish 0')<login.indexOf('If WasRefused()'),'sessão aberta à mão vale antes da trava');
+});
+
+test('conector no modo arquivos: lê a exportação do usuário sem tocar no SAP, pergunta quando parece incompleta e nunca reenvia o mesmo arquivo',async()=>{
+ const id=n=>`11111111-2222-3333-4444-55555555555${n}`,ops=['19000009011','19000009012'],mb51=[['Ordem','Material','Quantidade','Tipo de movimento','Centro','UM básica','Depósito'],['19000009011','AAA-00',-2,'261','BR02','PCS','7000'],['19000009099','AAA-00',-1,'261','BR02','PCS','7000'],['19000009012','BBB-00',1,'262','BR02','PCS','7001'],['19000009011','CCC-00',5,'101','BR02','PCS','7000']];
+ const stock=[['Material','Centro','Depósito','UM básica','Utilização livre'],['AAA-00','BR02',7000,'PCS',4],['BBB-00','BR02','7001','PCS',9],['AAA-00','BR01','7000','PCS',3]];
+ const kinds=(...files)=>({ok:true,files}),kind=(name,unit=true,depots=[])=>({kind:name,unit,depots,error:''}),table=(source,rows)=>({ok:true,source,format:'sap-workbook',exportFile:'x',rows});
+ const robot=(jobs,disk=[])=>openConnector(jobs,{mode:true,disk}),sent=robo=>robo.posts.filter(([action])=>action==='complete').map(([,data])=>data.rows);
+
+ // MB51: espera o arquivo, ignora planilha que não é exportação, filtra só o que o site pediu e envia.
+ const one=robot({id:id(1),depot:'MB51',plant:'BR02',orders:ops});
+ assert.deepEqual(one.posts.find(([action])=>action==='poll')[1].features,['email','email-files','inbox'],'sem MIGO, CO11N, estorno e login');
+ assert.equal(one.runs.filter(run=>/sap-login|sap-queda/.test(run.command)).length,0);assert.match(one.status(),/Exporte a MB51 das OPs .*sem filtro de data, layout/);
+ one.window.Connector.copyOps();assert.deepEqual(one.clipboard,[ops.join('\r\n')]);
+ one.save('WBYD_MB51.xlsx');one.save('~$EXPORT.xlsx');one.save('velho.xlsx',5000,4*3600);one.save('foto.png');one.tick(4);assert.equal(one.workers().length,0,'cópias do robô, temporários e arquivos velhos não contam');
+ one.tick(6);one.save('BOM_1588.xlsx',9000,6);one.save('EXPORT_1.xlsx',5000,4);one.tick(2);const scan=one.workers()[0];assert.equal(one.request(scan).action,'file-kind');
+ assert.deepEqual(one.files.get('c:\\local\\wbyd-atualizar-saldos\\arquivos.req.orders').split('\r\n').map(path=>path.split('\\').pop()),['EXPORT_1.xlsx','BOM_1588.xlsx']);
+ one.finish(scan,kinds(kind('MB51'),kind('')));one.tick(2);const read=one.workers()[1];assert.deepEqual([one.request(read).action,one.request(read).source,one.request(read).file.split('\\').pop()],['file-read','MB51','EXPORT_1.xlsx']);
+ one.finish(read,table('MB51',mb51));one.tick(1);assert.equal(sent(one).length,1);assert.deepEqual(sent(one)[0].slice(1).map(row=>[row[1],row[3]]),[['19000009011',-2],['19000009012',1]]);assert.deepEqual(one.failed(),[]);
+
+ // Um arquivo só da MB52 serve a cada depósito; o que já foi enviado não vai de novo.
+ const two=robot([{id:id(2),depot:'7000',plant:'BR02'},{id:id(3),depot:'7001',plant:'BR02'},{id:id(4),depot:'7000',plant:'BR02'}]);
+ two.save('EXPORT_2.xlsx',5000,4);two.tick(2);two.finish(two.workers()[0],kinds(kind('MB52',true,['7000','7001'])));two.tick(2);two.finish(two.workers()[1],table('7000',stock));two.tick(1);
+ assert.deepEqual(sent(two)[0].slice(1).map(row=>[row[0],row[3],row[5]]),[['AAA-00','7000',4]],'só BR02 e só o depósito pedido');
+ two.next();two.tick(12);two.finish(two.workers()[2],table('7001',stock));two.tick(1);assert.equal(sent(two)[1][1][0],'BBB-00');assert.equal(two.workers().length,3,'não abre o Excel de novo para reconhecer o mesmo arquivo');
+ two.next();two.tick(12);assert.equal(two.workers().length,3);assert.match(two.status(),/EXPORT_2\.xlsx ja foi enviado as \d\d:\d\d\. Exporte de novo/);
+ two.window.Connector.skipFile();assert.match(two.failed()[0],/Voce pulou o arquivo da MB52 do deposito 7000/);
+
+ // Layout sem a unidade: explica o que mudar e continua esperando.
+ const three=robot({id:id(5),depot:'MB51',plant:'BR02',orders:ops});three.nodes.variant51.value='//CYC';three.save('EXPORT_3.xlsx',5000,4);three.tick(2);three.finish(three.workers()[0],kinds(kind('MB51',false)));three.tick(2);
+ assert.match(three.status(),/EXPORT_3\.xlsx veio sem a coluna UM basica\. No SAP, preencha o campo Layout com \/\/CYC/);assert.equal(three.workers().length,1);assert.deepEqual(three.failed(),[]);
+ three.tick(18*60);assert.match(three.failed()[0],/Nao recebi o arquivo da MB51\. .*UM basica/);
+
+ // Falta OP e a lista não foi copiada: pergunta. Recusar espera outro arquivo; aceitar envia.
+ const half=[mb51[0],mb51[1]],ask=()=>{const robo=robot({id:id(6),depot:'MB51',plant:'BR02',orders:ops});robo.save('EXPORT_4.xlsx',5000,4);robo.tick(2);robo.finish(robo.workers()[0],kinds(kind('MB51')));robo.tick(2);robo.finish(robo.workers()[1],table('MB51',half));robo.tick(1);return robo;};
+ const no=ask();assert.equal(sent(no).length,0);assert.match(no.nodes.question.innerText,/tem consumo de 1 das 2 OPs .*Nao aparecem: 19000009012/s);no.window.Connector.answer(false);assert.match(no.status(),/Arquivo recusado por voce/);assert.deepEqual(no.failed(),[]);
+ const yes=ask();yes.window.Connector.answer(true);assert.equal(sent(yes)[0].length,2);
+ const nobody=ask();nobody.tick(15*60+5);assert.match(nobody.failed()[0],/ninguem respondeu/);
+ // Copiou a lista e exportou depois: as que faltam não têm consumo, não pergunta.
+ const copied=robot({id:id(7),depot:'MB51',plant:'BR02',orders:ops});copied.window.Connector.copyOps();copied.tick(60);copied.save('EXPORT_5.xlsx',5000,4);copied.tick(2);copied.finish(copied.workers()[0],kinds(kind('MB51')));copied.tick(2);copied.finish(copied.workers()[1],table('MB51',half));copied.tick(1);assert.equal(sent(copied).length,1);
+
+ // Depósito que encolheu muito: provavelmente ficou um filtro no SAP.
+ const small=robot({id:id(8),depot:'7000',plant:'BR02'});small.files.set('c:\\local\\wbyd-atualizar-saldos\\linhas-7000.txt','900');small.save('EXPORT_6.xlsx',5000,4);small.tick(2);small.finish(small.workers()[0],kinds(kind('MB52',true,['7000'])));small.tick(2);small.finish(small.workers()[1],table('7000',stock));small.tick(1);
+ assert.equal(sent(small).length,0);assert.match(small.nodes.question.innerText,/tem 1 linhas de deposito 7000\. Da ultima vez eram 900/);small.window.Connector.answer(true);assert.equal(sent(small).length,1);
+
+ // Pedido que precisaria do SAP é recusado; fechar a janela avisa o site; o modo não troca no meio.
+ const migo=robot({id:id(9),depot:'MIGO',plant:'BR02',post:true,migo:[{op:ops[0],depot:'7000'}]});assert.match(migo.failed()[0],/modo arquivos e nao usa o SAP/);assert.equal(migo.runs.filter(run=>/worker|sap-login/.test(run.command)).length,0);
+ const shut=robot({id:id(1),depot:'7000',plant:'BR02'});shut.nodes.files.checked=false;shut.window.Connector.setFiles();assert.equal(shut.nodes.files.checked,true);shut.window.onbeforeunload();assert.match(shut.failed()[0],/fechada enquanto esperava/);
+ const core=CONNECTOR_FILES['worker.vbs'],part=core.slice(core.indexOf('MODO ARQUIVOS'),core.indexOf('E-MAIL DE FALTAS'));assert.doesNotMatch(part,/ConnectSAP|session|SaveAs|findById/);assert.match(part,/Workbooks\.Open\(copyPath, 0, True\)/);
+});
+
+test('modo arquivos no site: sem MIGO, a rodada de MB51 e depósitos ainda confere as OPs e manda o e-mail do dia',async t=>{
+ const f=await emailFixture(t),only=['email','email-files','inbox'];
+ await f.api({action:'email',enabled:true,to:'pcp@byd.com',cc:''});
+ // A MIGO automática estava ligada no site: com o robô só de arquivos ela não entra na fila nem trava a rodada.
+ await f.db.prepare("UPDATE stock_updater_state SET payload=json_set(payload,'$.migo',json(?)) WHERE id=1").bind(JSON.stringify({enabled:true,post:true,nextAt:'2026-12-23T08:00:00.000Z'})).run();
+ assert.deepEqual(await f.raw(only),{job:null});assert.equal((await f.status()).migoReady,false);
+ assert.equal((await f.api({action:'start-all'})).status,202);const seen=[];
+ for(let job=await f.poll(only);job;job=await f.poll(only)){seen.push(job.depot);await f.native('complete',{id:job.id,rows:job.depot==='MB51'?[mb51Head,['2026-12-22','4900000001',1,'BR02','7000',f.boms[0][3],'10000001-00','Peça',-4,'PCS','261']]:matrix(job.depot)},f.token);}
+ assert.deepEqual(seen,['MB51','7000','7001','2000','1500']);
+ const {request}=await f.request(),taken=await (await f.claim(request.id)).json();assert.equal(taken.mail,true);assert.deepEqual(taken.boms.map(bom=>bom.name),['BC10S01 9100','BC12S01 1447']);
+ assert.equal((await f.mail(request.id,'consumo:a-bc12')).status,202);assert.equal((await f.done(request.id,{waiting:1,complete:1})).status,200);
+ const job=await f.poll(only);assert.equal(job.depot,'EMAIL');assert.equal(job.email.subject,'Acompanhamento das OPs · 1447');
+ assert.equal((await f.native('complete',{id:job.id,rows:[{note:''}]},f.token)).status,200);assert.match((await f.status()).email.last.message,/1 e-mail enviado/);
 });

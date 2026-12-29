@@ -183,6 +183,10 @@ Sub RunJob
         ImportExcel
     ElseIf action = "saved-report" Then
         ReadSavedReport
+    ElseIf action = "file-kind" Then
+        FileKinds
+    ElseIf action = "file-read" Then
+        ReadUserFile
     Else
         errorCode = "UNKNOWN_ACTION"
         Err.Raise vbObjectError + 112, "T800", "Ação local não reconhecida."
@@ -1775,6 +1779,138 @@ Sub ImportExcel
     If fs.FileExists(outputPath) Then fs.DeleteFile outputPath, True
     fs.MoveFile outputPath & ".partial", outputPath
 End Sub
+
+' ============================================================================
+' MODO ARQUIVOS: lê o Excel que o usuário exportou do SAP. Só lê, numa cópia.
+' Não abre, não clica e não fala com o SAP. Só aceita pasta de trabalho com uma
+' aba, como a exportação do SAP: as planilhas de BOM e de controle têm várias.
+' ============================================================================
+Sub OpenReader
+    On Error Resume Next
+    Set excel = CreateObject("Excel.Application")
+    If Err.Number <> 0 Then
+        Err.Clear
+        On Error GoTo 0
+        errorCode = "EXCEL_NOT_FOUND"
+        Err.Raise vbObjectError + 156, "T800", "O Microsoft Excel deste computador não pôde ser iniciado para ler o arquivo."
+    End If
+    On Error GoTo 0
+    excel.Visible = False : excel.DisplayAlerts = False
+    excel.EnableEvents = False : excel.AskToUpdateLinks = False
+    excel.AutomationSecurity = 3
+End Sub
+Sub OpenCopy(path)
+    Dim copyPath
+    copyPath = SnapshotReportFile(path, "arquivo")
+    CheckWorkbookSignature copyPath
+    Set book = excel.Workbooks.Open(copyPath, 0, True)
+End Sub
+Sub CloseCopy
+    On Error Resume Next
+    If Not (book Is Nothing) Then book.Close False
+    Set book = Nothing
+    If readCopyPath <> "" Then
+        If fs.FileExists(readCopyPath) Then fs.DeleteFile readCopyPath, True
+    End If
+    readCopyPath = ""
+End Sub
+' Que relatório é este? Devolve "MB51|1|", "MB52|1|7000,7001" ou "". O 1 diz que tem UM básica.
+Function TableKind(values, rows, cols)
+    Dim r, c, s, head, last, mat, plant, depot, unit, free, ord, qty, move, list, value
+    TableKind = "" : last = rows
+    If last > 60 Then last = 60
+    For r = 1 To last
+        mat = 0 : plant = 0 : depot = 0 : unit = 0 : free = 0 : ord = 0 : qty = 0 : move = 0
+        For c = 1 To cols
+            If VarType(values(r,c)) = vbString Then
+                s = Normal(values(r,c))
+                Select Case s
+                    Case "material", "matnr", "codigomaterial", "codigosap" : mat = c
+                    Case "centro", "cen", "plant", "werks" : plant = c
+                    Case "deposito", "dep", "storagelocation", "lgort" : depot = c
+                    Case "umbasica", "umbas", "umb", "unidadebasica", "unidmedidabasica", "unidadedemedidabasica", "baseunitofmeasure", "baseunit", "meins" : unit = c
+                    Case "utilizacaolivre", "livreutilizacao", "unrestricted", "unrestricteduse", "unrestrictedusestock", "labst" : free = c
+                    Case "ordem", "ordemdeproducao", "op", "order", "productionorder", "aufnr" : ord = c
+                    Case "quantidade", "quantity", "menge", "qtd", "qtdumb", "qtdumbasica", "quantidadeumb", "quantidadeemumbasica", "quantidadeumbasica" : qty = c
+                    Case "tipodemovimento", "tipodemov", "tipomovimento", "tipomov", "movementtype", "bwart", "tmv", "tm" : move = c
+                End Select
+            End If
+        Next
+        If mat > 0 And plant > 0 And depot > 0 And ord > 0 And qty > 0 And move > 0 Then
+            TableKind = "MB51|" & Abs(unit > 0) & "|"
+            Exit Function
+        End If
+        If mat > 0 And plant > 0 And depot > 0 And free > 0 Then
+            list = ","
+            For head = r + 1 To rows
+                If VarType(values(head,depot)) <> vbError Then
+                    value = Trim(CStr(values(head,depot)))
+                    If IsStockSource(value) Then
+                        If InStr(list, "," & value & ",") = 0 Then list = list & value & ","
+                    End If
+                End If
+            Next
+            If Len(list) > 1 Then list = Mid(list, 2, Len(list) - 2) Else list = ""
+            TableKind = "MB52|" & Abs(unit > 0) & "|" & list
+            Exit Function
+        End If
+    Next
+End Function
+Function BookKind()
+    Dim sheet, rows, cols, values
+    BookKind = ""
+    If book.Worksheets.Count <> 1 Then Exit Function
+    Set sheet = book.Worksheets(1)
+    rows = sheet.UsedRange.Rows.Count : cols = sheet.UsedRange.Columns.Count
+    If rows < 2 Or cols < 5 Or rows * CDbl(cols) > 2000000 Then Exit Function
+    values = sheet.UsedRange.Value2
+    If IsArray(values) Then BookKind = TableKind(values, rows, cols)
+End Function
+Function OneKind(path)
+    Dim kind, parts, why
+    On Error Resume Next
+    kind = "" : why = ""
+    OpenCopy path
+    If Err.Number = 0 Then kind = BookKind()
+    If Err.Number <> 0 Then why = Err.Description : kind = ""
+    Err.Clear
+    CloseCopy
+    If kind = "" Then kind = "|0|"
+    parts = Split(kind, "|")
+    OneKind = "{""kind"":" & Q(parts(0)) & ",""unit"":" & LCase(CStr(CBool(parts(1) = "1"))) & ",""depots"":["
+    If parts(2) <> "" Then OneKind = OneKind & """" & Replace(parts(2), ",", """,""") & """"
+    OneKind = OneKind & "],""error"":" & Q(why) & "}"
+End Function
+Sub FileKinds
+    Dim f, list, i, out
+    workerStage = "Ver que relatório é cada arquivo"
+    errorCode = "SAP_EXPORT_FILE"
+    Set f = fs.OpenTextFile(Param("ordersFile", ""), 1, False, -1)
+    list = Split(f.ReadAll, vbCrLf)
+    f.Close
+    OpenReader
+    out = ""
+    For i = 0 To UBound(list)
+        CheckCancel
+        If out <> "" Then out = out & ","
+        out = out & OneKind(list(i))
+    Next
+    SaveText outputPath, "{""ok"":true,""files"":[" & out & "]}"
+End Sub
+Sub ReadUserFile
+    Dim source, path
+    source = Param("source", "") : path = Param("file", "")
+    workerStage = "Ler o arquivo exportado"
+    errorCode = "SAP_EXPORT_FILE"
+    If source <> "MB51" And Not IsStockSource(source) Then Err.Raise vbObjectError + 170, "T800", "Relatório não autorizado."
+    OpenReader
+    OpenCopy path
+    If Left(BookKind(), 4) <> Left(IIfText(source = "MB51", "MB51", "MB52"), 4) Then Err.Raise vbObjectError + 157, "T800", "O arquivo mudou depois que eu o reconheci. Exporte de novo."
+    WriteWorkbookResult book, book.Worksheets(1), source, path
+End Sub
+Function IIfText(condition, yes, no)
+    If condition Then IIfText = yes Else IIfText = no
+End Function
 
 ' ============================================================================
 ' E-MAIL DE FALTAS: sai pelo Outlook clássico deste usuário, com a conta dele.

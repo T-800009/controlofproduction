@@ -3,6 +3,8 @@ import {Activity,ArrowUpRight,Boxes,CheckCircle2,Copy,Download,FileSpreadsheet,L
 import {requestJson} from '@/lib/api';
 import MigoSimulation from './migo-simulation';
 import BomEmail from './bom-email';
+import OrderAudit from './order-audit';
+import MigoGuide from './migo-guide';
 import {ROUND_EVENT} from './auto-round';
 import Co11nPanel from './co11n-panel';
 import {clearAutomaticCache} from '@/lib/automatic-worker-client';
@@ -176,8 +178,10 @@ export default function StockUpdater({depot,onNavigate}:Props){
         {status?.schedule?.lastQueuedAt&&` Último lote agendado em ${formatDate(status.schedule.lastQueuedAt)}.`}
       </p>
     </section>
+    <MigoGuide status={status}/>
     <MigoSimulation status={status} busy={busy} change={change} connected={connected}/>
     <Co11nPanel status={status} busy={busy} change={change} connected={connected}/>
+    <OrderAudit status={status} busy={busy} change={change}/>
     <OrderStatusRound status={status} busy={busy} change={change}/>
     <BomEmail status={status} busy={busy} change={change} connected={connected}/>
     {status?.job&&<section className={'sap-updater-panel sap-updater-progress '+status.job.status} role="status">

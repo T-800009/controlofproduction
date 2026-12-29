@@ -3,7 +3,7 @@ import {schemaGate} from './schema-gate.ts';
 import {sameOrigin,type Access} from './auth';
 import {allowRequest} from './rate-limit';
 import {ensureSchema,list,listOpStatuses,read,save,saveSapMb51,updateManualChecks,updateOpStatuses,SAP_MB51_ID} from './storage';
-import {readLineOrders,refreshLineOrders,type CooisReader} from './line-orders';
+import {cooisRows,readLineOrders,refreshLineOrders,type CooisReader} from './line-orders';
 import {co11nResult,latestCo11n,listCo11n,saveCo11n} from './co11n';
 import type {LineSnapshot} from '../lib/line-orders.ts';
 import {orderKey} from '../lib/mb51-evidence.ts';
@@ -13,6 +13,7 @@ import {manualCheckKey} from '../lib/warehouse';
 import {listMigoOpen,saveMigoOpen} from './migo-open';
 import {withAuto,type ReopenRule} from './op-auto';
 import {REOPENED} from '../lib/op-auto-status.ts';
+import {compareBoms,cooisOrders,type AuditBom,type AuditOrder,type CooisOrderInfo,type OrderLast,type OrderReason,type OrderTrace} from '../lib/order-audit.ts';
 import {bomRoster,dropParcel,inProduction,readParcel,showsEmail,storeParcel,type EmailParcel} from './email-parcels';
 import {externalRecipients,MAX_RECIPIENTS,parseRecipients} from '../lib/email-recipients.ts';
 import {stockModule} from '../lib/stock-modules.ts';
@@ -41,6 +42,10 @@ type State={
   migoProvenAt?:string;
   /** 10, 20, 30 ou todas. Sem isso, vale o BOM × VIN (line.enabled) ou só as amarelas. */
   migoScope?:Exclude<MigoScope,'yellow'|'line'>;
+  /** Em 10, 20, 30 e Todas, lança também nas OPs que estavam Concluídas e voltaram para amarela. */
+  migoReopened?:boolean;
+  /** MIGO guiada: OP que o usuário disse que lançou à mão, até a próxima MB51 que a leia. */
+  migoDone?:Record<string,string>;
   migoHold?:MigoHold;
   /** Últimas quedas da conexão com o SAP, a mais nova primeiro. */
   drops?:SapDrop[];
@@ -111,7 +116,7 @@ function publicState(state:State):UpdaterStatus{
     connected,agentExpiresAt:agent?new Date(agent.expires).toISOString():null,
     lastSeen:agent?new Date(agent.seen).toISOString():null,protocol:agent?.protocol||1,job,
     remaining:activeStockJob(job)?state.queue?.filter(next=>next.depot!=='EMAIL'||next.email?.mail).map(next=>next.depot):[],
-    activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoScope:state.migoScope??(state.line?.enabled?'line':'yellow'),migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),drops:state.drops?.filter(drop=>Date.now()-Date.parse(drop.at)<DROP_DAY),
+    activity:state.activity?.map(summary)||(job?.status==='complete'?[job]:[]),reports:state.reports,schedule:state.schedule,migo:state.migo,migoScope:state.migoScope??(state.line?.enabled?'line':'yellow'),...(state.migoReopened?{migoReopened:true}:{}),migoReady:!!state.agent?.migo,migoProvenAt:state.migoProvenAt,migoHold:holdOf(state),drops:state.drops?.filter(drop=>Date.now()-Date.parse(drop.at)<DROP_DAY),
     co11nReady:!!state.agent?.co11n,line:state.line?{enabled:state.line.enabled,at:state.line.at,error:state.line.error}:undefined,
     extra:state.extra,extraReady:!!state.agent?.extra,extraProvenAt:state.extraProvenAt,
     statusRound:state.statusRound,emailReady:!!state.agent?.email,email:state.email?{enabled:state.email.enabled,to:state.email.to,cc:state.email.cc,last:state.email.last,hour:state.email.hour??EMAIL_HOUR,waiting:!!roundRequest(state)?.mail,sentToday:sentToday(state)}:undefined,
@@ -625,6 +630,37 @@ async function statusNow(db:PortalDatabase){
     return publicState(state);
   });
 }
+/** Último resultado de cada OP nas rodadas que registraram no SAP. O banco resume; as linhas da MIGO não viajam. */
+async function lastResults(db:PortalDatabase):Promise<Map<string,OrderLast>>{
+  await migoSchema.read(db);
+  const since=new Date(Date.now()-30*24*3600_000).toISOString();
+  const rows=await db.prepare(`SELECT MAX(m.created_at) at,json_extract(r.value,'$.op') op,json_extract(r.value,'$.status') status,json_extract(r.value,'$.message') message,json_extract(r.value,'$.document') document
+    FROM migo_simulations m,json_each(m.payload,'$.results') r WHERE m.payload LIKE '%"post":true%' AND m.created_at>=? GROUP BY json_extract(r.value,'$.op')`).bind(since).all<OrderLast&{op:string}>().catch(()=>({results:[] as (OrderLast&{op:string})[]}));
+  return new Map(rows.results.map(({op,at,status,message,document})=>[String(op),{at,status,message:cleanText(message||'',200),...(document?{document}:{})}]));
+}
+/** Feitas à mão que nenhuma MB51 releu depois; com a leitura nova, quem decide é o consumo real. Uma semana é o teto. */
+function waitingRead(state:State):Record<string,string>{
+  const read=state.mb51Read,known=new Set(read?.orders||[]);
+  return Object.fromEntries(Object.entries(state.migoDone||{}).filter(([op,at])=>Date.now()-Date.parse(at)<7*DROP_DAY&&!(read&&read.at>at&&known.has(op))));
+}
+/** Fila da MIGO guiada: a mesma do robô, sem a espera de 24 horas, que é só para ele não repetir erro. */
+async function guideQueue(db:PortalDatabase){
+  const {state}=await current(db),plan=await migoOrders(db,{line:state.line?.enabled?await readLineOrders(db):null,scope:state.migoScope,reopened:state.migoReopened}),done=waitingRead(state);
+  return {orders:plan.orders.map(({op,depot,bom,dataset})=>({op,depot,bom,dataset})),done:Object.entries(done).map(([op,at])=>({op,at})).sort((a,b)=>b.at.localeCompare(a.at))};
+}
+/** Conferência das OPs: a COOIS contra as BOMs do site, e por que cada OP entra ou não na próxima MIGO. */
+async function auditOps(db:PortalDatabase,coois?:CooisReader,since=''){
+  const {state}=await current(db),{line,migoScope:scope}=state,trace=new Map<string,OrderTrace>();
+  await migoOrders(db,{line:line?.enabled?await readLineOrders(db):null,skip:line?.skip,scope,reopened:state.migoReopened,trace});
+  const boms=((await list(db)) as any[]).filter(bom=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')).map((bom):AuditBom=>({dataset:bom.id,name:cleanText(bom.name||'',80),revision:cleanText(bom.revision||'',80),ops:(bom.ops||[]).map(String)}));
+  let sap=new Map<string,CooisOrderInfo>(),error='',lines=0;
+  try{if(!coois)throw Error('A leitura da COOIS não está disponível.');const rows=await cooisRows(await coois());sap=cooisOrders(rows);for(const order of sap.values())lines+=order.copies;if(!sap.size)error='A aba COOIS está sem ordens.';}
+  catch(e){error=cleanText((e as Error).message,200);}
+  const last=await lastResults(db),open=new Map<string,number>();
+  for(const bom of boms)for(const [op,entry] of Object.entries(await listMigoOpen(db,bom.dataset).catch(()=>({} as Awaited<ReturnType<typeof listMigoOpen>>))))open.set(op,entry.items.length);
+  const orders=[...trace.values()].map((entry):AuditOrder=>({...entry,...(sap.get(entry.op)?.closed?{closed:sap.get(entry.op)!.status}:{}),...(last.has(entry.op)?{last:last.get(entry.op)}:{}),...(open.get(entry.op)?{missing:open.get(entry.op)}:{})})).sort((a,b)=>a.op.localeCompare(b.op));
+  return {at:nowText(),coois:{error,lines,orders:sap.size},...(error?{boms:[],loose:[]}:compareBoms(boms,sap,since)),orders};
+}
 /** Marca ou desmarca uma BOM como em produção: vale para o e-mail e para o robô poder tirar o verde de uma OP. */
 async function setProduction(db:PortalDatabase,data:Record<string,unknown>){
   if(typeof data.on!=='boolean')throw new UpdateError('Escolha se a BOM está em produção.');
@@ -902,7 +938,7 @@ const DROP_DAY=24*3600_000,MAX_DROPS=5,MB51_MAX_ORDERS=2500,RETRY_MS=24*3600_000
  * Com 10, 20, 30 ou todas: primeiro as amarelas e as que estão na linha, depois as outras abertas
  * pelo número da OP, alternando BC12 e BC10. Só conta a OP que tem algo para consumir.
  */
-export async function migoOrders(db:PortalDatabase,{line,skip={},scope,only}:{line?:LineSnapshot|null;skip?:Record<string,string>;scope?:State['migoScope'];only?:string}={}):Promise<MigoPlan>{
+export async function migoOrders(db:PortalDatabase,{line,skip={},scope,only,reopened,trace}:{line?:LineSnapshot|null;skip?:Record<string,string>;scope?:State['migoScope'];only?:string;/** O ADM liberou lançar nas que estavam Concluídas. */reopened?:boolean;/** Recebe o motivo de cada OP. */trace?:Map<string,OrderTrace>}={}):Promise<MigoPlan>{
   const boms=(await list(db)).filter((bom:any)=>bom.version!=='seed'&&String(bom.id).startsWith('consumo:')&&Array.isArray(bom.ops)&&bom.ops.length);
   const orders:MigoOrder[]=[],seen=new Set<string>(),held:MigoOrder[]=[],recent=(op:string)=>Date.now()-Date.parse(skip[op]||'')<RETRY_MS;
   let skipped=0,open=0;
@@ -913,28 +949,36 @@ export async function migoOrders(db:PortalDatabase,{line,skip={},scope,only}:{li
     for(const op of bom.ops as string[]){
       if(!/^\d{8,16}$/.test(op)||seen.has(op))continue;
       const status=statuses[op]?.status,fromLine=onLine.get(op);
-      if(status==='complete')continue;
-      if(!depot){if(status==='waiting'){seen.add(op);skipped++;}continue;}
+      const why=(reason:OrderReason,until?:string)=>trace?.set(op,{op,dataset:bom.id,bom:name,reason,...(until?{until}:{})});
+      if(status==='complete'){if(!trace?.has(op))why('complete');continue;}
+      if(!depot){if(!trace?.has(op))why('no-depot');if(status==='waiting'){seen.add(op);skipped++;}continue;}
       seen.add(op);open++;
       const order:MigoOrder={op,depot,bom:name,dataset:bom.id};
       // Estava verde e a conferência achou falta: só vai para o SAP com a marca da equipe ou a pedido.
-      if(statuses[op]?.auto?.startsWith(REOPENED)&&op!==only){held.push({...order,reopened:true});continue;}
+      if(!reopened&&statuses[op]?.auto?.startsWith(REOPENED)&&op!==only){why('reopened');held.push({...order,reopened:true});continue;}
+      why('next');
       // Amarela marcada pela equipe sempre entra. Pela linha entra a que tem chassi na linha.
       // A que o robô pintou sozinho não basta para lançar no SAP: precisa da linha, da escolha de quantidade ou de um pedido.
       if(status==='waiting'&&(!statuses[op].auto||op===only))orders.push(order);
       else if(fromLine&&!recent(op))orders.push({...order,line:true,...(fromLine.forecast?{forecast:true}:{})});
       else if(scope&&!recent(op))orders.push({...order,extra:true});
-      else if(status==='waiting'&&!scope)held.push(order);
+      else{
+        if((fromLine||scope)&&recent(op))why('recent',new Date(Date.parse(skip[op])+RETRY_MS).toISOString());else why(status==='waiting'?'robot-only':'not-marked');
+        if(status==='waiting'&&!scope)held.push(order);
+      }
     }
   }
   const byOp=(a:MigoOrder,b:MigoOrder)=>a.op.localeCompare(b.op);
   held.sort(byOp);orders.sort(byOp);
   if(only)return {orders:orders.filter(order=>order.op===only),skipped,held,open,idle:0};
-  if(!scope)return {orders:orders.slice(0,MIGO_JOB_ORDERS),skipped,held,open,idle:0};
+  const later=(list:MigoOrder[],reason:OrderReason)=>{for(const {op} of list){const entry=trace?.get(op);if(entry)entry.reason=reason;}};
+  if(!scope){later(orders.slice(MIGO_JOB_ORDERS),'queue');return {orders:orders.slice(0,MIGO_JOB_ORDERS),skipped,held,open,idle:0};}
   const idle=await idleOrders(db,orders),ready=orders.filter(order=>!idle.has(order.op)).sort((a,b)=>Number(!!a.extra)-Number(!!b.extra)||byOp(a,b));
   const lanes=[...new Set(ready.map(order=>order.depot))].sort().map(depot=>ready.filter(order=>order.depot===depot)),next:MigoOrder[]=[];
   for(let i=0;next.length<ready.length;i++)for(const lane of lanes)if(lane[i])next.push(lane[i]);
-  return {orders:next.slice(0,scope==='all'?MIGO_MAX_ORDERS:scope),skipped,held,open,idle:idle.size};
+  const limit=scope==='all'?MIGO_MAX_ORDERS:scope;
+  later(orders.filter(order=>idle.has(order.op)),'idle');later(next.slice(limit),'queue');
+  return {orders:next.slice(0,limit),skipped,held,open,idle:idle.size};
 }
 /** OPs que a MIGO já abriu e em que, pelo saldo lido depois disso, nenhuma peça em falta tem quantidade para sair. */
 async function idleOrders(db:PortalDatabase,orders:MigoOrder[]):Promise<Set<string>>{
@@ -983,10 +1027,10 @@ const slices=<T,>(values:T[],size:number)=>Array.from({length:Math.ceil(values.l
 const emailJob=(email:NonNullable<StockJob['email']>):StockJob=>({id:crypto.randomUUID(),depot:'EMAIL',status:'queued',createdAt:nowText(),updatedAt:nowText(),message:`Aguardando o Windows enviar o e-mail${email.name?' da '+email.name:''} pelo Outlook…`,version:'seed',email});
 async function startReports(db:PortalDatabase,reports:SapReport[],scheduledAgent?:string,kind:'stock'|'migo'='stock',options:{post?:boolean;op?:string;coois?:CooisReader}={}){
   await ensureSchema(db);
-  const {line,migoScope:scope}=reports.includes('MIGO')?(await current(db)).state:{} as State;
+  const {line,migoScope:scope,migoReopened}=reports.includes('MIGO')?(await current(db)).state:{} as State;
   // Uma OP avulsa usa a leitura guardada; a rodada completa relê a linha.
   const snapshot=line?.enabled?options.op?await readLineOrders(db):await freshLine(db,options.coois):null;
-  const migo=reports.includes('MIGO')?await migoOrders(db,{line:snapshot,scope,only:options.op,skip:options.op?undefined:line?.skip}):null,post=options.post===true;
+  const migo=reports.includes('MIGO')?await migoOrders(db,{line:snapshot,scope,reopened:migoReopened,only:options.op,skip:options.op?undefined:line?.skip}):null,post=options.post===true;
   // O que o robô estornou por consumo extra não volta a ser consumido.
   if(migo?.orders.length){
     const reversed=new Map<string,string[]>();
@@ -1052,10 +1096,12 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       });
       const report=url.searchParams.get('report');
       if(report==='MIGO'){
-        const {line,migoScope:scope}=(await current(db)).state,plan=await migoOrders(db,{line:line?.enabled?await readLineOrders(db):null,skip:line?.skip,scope});
+        const {line,migoScope:scope,migoReopened:reopened}=(await current(db)).state,plan=await migoOrders(db,{line:line?.enabled?await readLineOrders(db):null,skip:line?.skip,scope,reopened});
         const shown=({op,depot,bom,line,forecast,extra,reopened}:MigoOrder)=>({op,depot,bom,line,forecast,extra,reopened});
         return response({simulation:await latestMigoSimulation(db),held:plan.held.map(shown),orders:plan.orders.map(shown),open:plan.open,idle:plan.idle});
       }
+      if(report==='GUIDE')return response(await guideQueue(db));
+      if(report==='AUDIT'){const month=url.searchParams.get('from')||'';return response(await auditOps(db,coois,/^\d{4}-(0[1-9]|1[0-2])$/.test(month)?month+'-01':''));}
       if(report==='LINE'){
         // Prévia: o último chassi de cada BOM e as OPs que entrariam na fila da MIGO.
         const snapshot=url.searchParams.get('fresh')==='1'?await freshLine(db,coois):await readLineOrders(db),{line}=(await current(db)).state;
@@ -1151,6 +1197,20 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       return response(await mutate(db,state=>{state.email={...state.email,enabled,to,cc,...(data.hour!==undefined?{hour:Number(data.hour)}:{})};return publicState(state);}));
     }
     if(data.action==='email-bom')return response(await setProduction(db,data));
+    if(data.action==='migo-done'){
+      const op=String(data.op??'');
+      if(!/^\d{8,16}$/.test(op)||typeof data.on!=='boolean')throw new UpdateError('Informe a OP que foi lançada.');
+      await mutate(db,state=>{
+        const done=waitingRead(state);
+        if(data.on)done[op]=nowText();else delete done[op];
+        state.migoDone=Object.fromEntries(Object.entries(done).sort(([,a],[,b])=>b.localeCompare(a)).slice(0,MIGO_MAX_ORDERS));
+      });
+      return response({ok:true});
+    }
+    if(data.action==='migo-reopened'){
+      if(typeof data.on!=='boolean')throw new UpdateError('Escolha se o robô lança nas OPs reabertas.');
+      return response(await mutate(db,state=>{if(data.on)state.migoReopened=true;else delete state.migoReopened;return publicState(state);}));
+    }
     if(data.action==='status-now')return response(await statusNow(db),202);
     if(data.action==='email-now')return response(await emailNow(db),202);
     if(data.action==='extra-start')return response(await startExtra(db,data),202);

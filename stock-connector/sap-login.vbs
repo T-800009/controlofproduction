@@ -4,24 +4,88 @@
 ' Configurar-Automatico.cmd. A senha fica criptografada pelo Windows (DPAPI)
 ' só para este usuário neste computador; ela nunca é gravada neste pacote.
 ' Saída: 0 = sessão pronta · 2 = login automático não configurado · 1 = erro.
+' O conector acompanha a etapa em sap-login.status e o resultado em sap-login.result.
+' Login que o SAP recusou não é tentado de novo sozinho, para não bloquear o usuário:
+' espera um login salvo novo ou o teste manual (sap-login.vbs /testar).
+' Nunca deixa telas de login acumuladas: usa a que estiver aberta e, se falhar, fecha a que abriu.
+' /conferir: só olha se já existe uma sessão logada, sem abrir nada.
 Option Explicit
-Dim sh, fs, dataDir, cfg, logPath
+Dim sh, fs, dataDir, cfg, logPath, refusedPath, stage, manual, onlyLook, ownConn, waiting
 Set sh = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
 dataDir = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\WBYD-Atualizar-Saldos"
 If Not fs.FolderExists(dataDir) Then fs.CreateFolder dataDir
 cfg = dataDir & "\sap-login.xml"
 logPath = dataDir & "\sap-login.log"
+refusedPath = dataDir & "\sap-login.recusado"
+manual = False: onlyLook = False
+Set ownConn = Nothing
+If WScript.Arguments.Count > 0 Then
+    manual = (LCase(WScript.Arguments(0)) = "/testar")
+    onlyLook = (LCase(WScript.Arguments(0)) = "/conferir")
+End If
+
+Sub SaveText(path, text)
+    Dim f
+    On Error Resume Next
+    Set f = fs.CreateTextFile(path, True, True)
+    f.Write text
+    f.Close
+End Sub
+
+Sub ShowStage(text)
+    stage = text
+    SaveText dataDir & "\sap-login.status", text
+End Sub
 
 Sub Finish(code, message)
     Dim f
     On Error Resume Next
     Set f = fs.OpenTextFile(logPath, 8, True, -1)
-    f.WriteLine Now & " | " & code & " | " & message
+    If Not onlyLook Then f.WriteLine Now & " | " & code & " | " & message
     f.Close
+    SaveText dataDir & "\sap-login.result", code & "|" & message
+    If code = 0 Then
+        If fs.FileExists(refusedPath) Then fs.DeleteFile refusedPath, True
+    End If
+    ' Falhou: fecha só a janela que este robô abriu, para não juntar telas de login.
+    If code = 1 Then
+        If Not ownConn Is Nothing Then ownConn.CloseConnection
+    End If
     WScript.StdOut.WriteLine message
     WScript.Quit code
 End Sub
+
+' Erro inesperado: para dizendo em que etapa foi, em vez de sumir sem aviso.
+Sub CheckError(number, why)
+    If number = 0 Then Exit Sub
+    Finish 1, "O login no SAP parou na etapa """ & stage & """. " & why
+End Sub
+
+' Marca de quando o login foi salvo: muda quando o usuário salva um login novo.
+Function ConfigMark()
+    ConfigMark = ""
+    On Error Resume Next
+    ConfigMark = CStr(fs.GetFile(cfg).DateLastModified)
+End Function
+
+Sub Refused(message)
+    SaveText refusedPath, ConfigMark()
+    Finish 1, message
+End Sub
+
+Function WasRefused()
+    Dim f, mark
+    WasRefused = False
+    If manual Then Exit Function
+    If Not fs.FileExists(refusedPath) Then Exit Function
+    On Error Resume Next
+    mark = ""
+    Set f = fs.OpenTextFile(refusedPath, 1, False, -1)
+    mark = f.ReadAll
+    f.Close
+    If Len(mark) > 0 Then WasRefused = (mark = ConfigMark())
+End Function
 
 Function GetSap()
     Set GetSap = Nothing
@@ -59,12 +123,18 @@ Function LoggedSession(engine)
 End Function
 
 Sub WaitReady(sess)
-    Dim i
+    Dim i, busy, broken
+    On Error Resume Next
     For i = 1 To 300
-        If Not sess.Busy Then Exit Sub
+        Err.Clear
+        busy = True
+        busy = sess.Busy
+        broken = (Err.Number <> 0)
+        If broken Then Finish 1, "A tela do SAP fechou durante o login. Etapa: " & stage & "."
+        If Not busy Then Exit Sub
         WScript.Sleep 200
     Next
-    Finish 1, "O SAP ficou ocupado por mais de 60 segundos durante o login."
+    Finish 1, "O SAP ficou ocupado por mais de 60 segundos. Etapa: " & stage & "."
 End Sub
 
 Function Exists(sess, id)
@@ -76,6 +146,104 @@ Function Exists(sess, id)
     If Err.Number = 0 Then
         If Not item Is Nothing Then Exists = True
     End If
+    Err.Clear
+End Function
+
+Function UserOf(sess)
+    UserOf = ""
+    On Error Resume Next
+    UserOf = CStr(sess.Info.User)
+End Function
+
+Function TextOf(sess, id)
+    TextOf = ""
+    On Error Resume Next
+    TextOf = Trim(CStr(sess.findById(id).Text))
+End Function
+
+' Primeira sessão da conexão; Nothing enquanto ela não aparece.
+Function FirstSession(conn)
+    Dim found
+    Set FirstSession = Nothing
+    On Error Resume Next
+    If conn.Children.Count > 0 Then
+        Set found = conn.Children.ElementAt(CLng(0))
+        If Err.Number = 0 Then Set FirstSession = found
+    End If
+End Function
+
+' O servidor SAP pode proibir script (sapgui/user_scripting = FALSE). Aí a janela abre,
+' mas nenhuma sessão aparece para o robô, nem a que o usuário abriu à mão.
+Function ServerBlocks(conn)
+    ServerBlocks = False
+    On Error Resume Next
+    ServerBlocks = CBool(conn.DisabledByServer)
+    If Err.Number <> 0 Then ServerBlocks = False
+End Function
+
+Function OpenBlocked(engine, entry)
+    Dim c, conn, name
+    OpenBlocked = False
+    If engine Is Nothing Then Exit Function
+    On Error Resume Next
+    For c = 0 To engine.Children.Count - 1
+        name = ""
+        Set conn = engine.Children.ElementAt(CLng(c))
+        name = CStr(conn.Description)
+        If StrComp(name, entry, 1) = 0 Then
+            If ServerBlocks(conn) Then OpenBlocked = True: Exit Function
+        End If
+    Next
+End Function
+
+' Tela de login desta conexão que já está aberta: usa ela em vez de abrir mais uma.
+' waiting conta as que existem e ainda não aceitam nada (ocupadas ou com uma janela na frente).
+Function OpenLogin(engine, entry)
+    Dim c, conn, sess, busy, name, broken
+    Set OpenLogin = Nothing
+    waiting = 0
+    On Error Resume Next
+    For c = 0 To engine.Children.Count - 1
+        Err.Clear
+        name = ""
+        Set conn = engine.Children.ElementAt(CLng(c))
+        name = CStr(conn.Description)
+        If StrComp(name, entry, 1) = 0 Then
+            Set sess = FirstSession(conn)
+            If Not sess Is Nothing Then
+                Err.Clear
+                busy = True
+                busy = sess.Busy
+                broken = (Err.Number <> 0)
+                Err.Clear
+                If Not broken And Len(UserOf(sess)) = 0 Then
+                    waiting = waiting + 1
+                    If Not busy Then
+                        If Exists(sess, "wnd[0]/usr/txtRSYST-BNAME") Then
+                            If Not Exists(sess, "wnd[1]") Then Set OpenLogin = sess: Exit Function
+                        End If
+                    End If
+                End If
+            End If
+        End If
+    Next
+    Err.Clear
+End Function
+
+' Preenche o login. Devolve o texto do erro, ou vazio.
+Function FillLogin(sess, client, user, lang)
+    FillLogin = ""
+    On Error Resume Next
+    If Len(client) > 0 Then
+        If Exists(sess, "wnd[0]/usr/txtRSYST-MANDT") Then sess.findById("wnd[0]/usr/txtRSYST-MANDT").Text = client
+    End If
+    sess.findById("wnd[0]/usr/txtRSYST-BNAME").Text = user
+    sess.findById("wnd[0]/usr/pwdRSYST-BCODE").Text = password
+    password = ""
+    If Len(lang) > 0 Then
+        If Exists(sess, "wnd[0]/usr/txtRSYST-LANGU") Then sess.findById("wnd[0]/usr/txtRSYST-LANGU").Text = lang
+    End If
+    If Err.Number <> 0 Then FillLogin = "Não consegui preencher a tela. " & Err.Description
     Err.Clear
 End Function
 
@@ -110,16 +278,21 @@ End Function
 ' ---- início ----
 If Not fs.FileExists(cfg) Then Finish 2, "Login automático do SAP não configurado (rode Configurar-Automatico.cmd)."
 Dim engine
+ShowStage "Procurando uma sessão do SAP aberta"
 Set engine = GetSap()
 If LoggedSession(engine) Then Finish 0, "Sessão SAP já aberta."
+If onlyLook Then Finish 1, "Nenhuma sessão do SAP logada."
+If WasRefused() Then Finish 1, "O SAP recusou o login salvo na última vez. Não tentei de novo para não bloquear o seu usuário. Entre no SAP à mão, ou salve o login de novo em Configurar-Automatico.cmd (opção 1)."
 
-Dim conf, entry, client, user, lang, password, logon, i, why, bar
+Dim conf, entry, client, user, lang, password, logon, i, why, failed, bar
+ShowStage "Lendo o login salvo"
 conf = ReadConfig()
 entry = conf(0): client = conf(1): user = conf(2): lang = conf(3): logon = conf(4): password = conf(5)
 
 If engine Is Nothing Then
     logon = FindSapLogon(logon)
     If logon = "" Then Finish 1, "Não encontrei o saplogon.exe. Informe o caminho em Configurar-Automatico.cmd."
+    ShowStage "Abrindo o SAP Logon"
     sh.Run """" & logon & """", 7, False
     For i = 1 To 90
         WScript.Sleep 1000
@@ -130,43 +303,85 @@ If engine Is Nothing Then
     If LoggedSession(engine) Then Finish 0, "Sessão SAP já aberta."
 End If
 
-Dim conn, sess
-On Error Resume Next
-Set conn = engine.OpenConnection(entry, True)
-If Err.Number <> 0 Then
-    why = Err.Description: Err.Clear
-    Finish 1, "Não consegui abrir a conexão """ & entry & """ do SAP Logon. Confira o nome exato da conexão. " & why
+Dim conn, sess, blockedText
+blockedText = "O servidor do SAP está com o script desligado (parâmetro sapgui/user_scripting = FALSE). O robô não consegue usar nenhuma tela do SAP, nem a que você abrir à mão. Peça para a TI do SAP ligar de novo."
+If OpenBlocked(engine, entry) Then Finish 1, blockedText
+Set sess = OpenLogin(engine, entry)
+For i = 1 To 20
+    If Not sess Is Nothing Or waiting = 0 Then Exit For
+    WScript.Sleep 500
+    Set sess = OpenLogin(engine, entry)
+Next
+If sess Is Nothing And waiting > 0 Then Finish 1, "Já existe uma tela de login do SAP aberta e ela não responde. Feche as telas de login e tente de novo."
+If sess Is Nothing Then
+    ShowStage "Abrindo a conexão " & entry
+    Set conn = Nothing
+    On Error Resume Next
+    Set conn = engine.OpenConnection(entry, True)
+    failed = Err.Number: why = Err.Description
+    Err.Clear
+    On Error GoTo 0
+    If failed <> 0 Then
+        ' O SAP às vezes devolve erro com a tela de login já aberta: usa essa tela.
+        Set sess = OpenLogin(engine, entry)
+        If sess Is Nothing Then Finish 1, "Não consegui abrir a conexão """ & entry & """ do SAP Logon. Confira o nome exato da conexão. " & why
+    Else
+        Set ownConn = conn
+        ' A janela às vezes aparece antes de a sessão ficar pronta.
+        For i = 1 To 60
+            Set sess = FirstSession(conn)
+            If Not sess Is Nothing Then Exit For
+            If ServerBlocks(conn) Then Finish 1, blockedText
+            WScript.Sleep 500
+        Next
+        If sess Is Nothing Then Finish 1, "O SAP abriu a conexão, mas a tela de login não ficou pronta em 30 segundos."
+    End If
 End If
-On Error GoTo 0
-Set sess = conn.Children.ElementAt(CLng(0))
 WaitReady sess
-If Not Exists(sess, "wnd[0]/usr/txtRSYST-BNAME") Then
-    password = ""
-    If Len(CStr(sess.Info.User)) > 0 Then Finish 0, "Sessão SAP aberta."
-    Finish 1, "A tela de login do SAP não apareceu."
-End If
-If Len(client) > 0 And Exists(sess, "wnd[0]/usr/txtRSYST-MANDT") Then sess.findById("wnd[0]/usr/txtRSYST-MANDT").Text = client
-sess.findById("wnd[0]/usr/txtRSYST-BNAME").Text = user
-sess.findById("wnd[0]/usr/pwdRSYST-BCODE").Text = password
+For i = 1 To 20
+    If Exists(sess, "wnd[0]/usr/txtRSYST-BNAME") Then Exit For
+    If Len(UserOf(sess)) > 0 Then password = "": Finish 0, "Sessão SAP aberta."
+    WScript.Sleep 500
+Next
+If Not Exists(sess, "wnd[0]/usr/txtRSYST-BNAME") Then password = "": Finish 1, "A tela de login do SAP não apareceu. Janela aberta: " & TextOf(sess, "wnd[0]") & ". " & TextOf(sess, "wnd[1]")
+
+ShowStage "Preenchendo o usuário e a senha"
+why = FillLogin(sess, client, user, lang)
 password = ""
-If Len(lang) > 0 And Exists(sess, "wnd[0]/usr/txtRSYST-LANGU") Then sess.findById("wnd[0]/usr/txtRSYST-LANGU").Text = lang
+If Len(why) > 0 Then Finish 1, why
+ShowStage "Esperando o SAP entrar"
+On Error Resume Next
 sess.findById("wnd[0]").sendVKey 0
+failed = Err.Number: why = Err.Description
+Err.Clear
+On Error GoTo 0
+CheckError failed, why
 WScript.Sleep 800
 WaitReady sess
 
 ' Senha vencida: o SAP pede uma nova. O robô não troca senha sozinho.
 If Exists(sess, "wnd[1]/usr/pwdRSYST-NCODE") Then
+    On Error Resume Next
     sess.findById("wnd[1]").Close
-    Finish 1, "O SAP pediu troca de senha. Troque a senha manualmente e rode Configurar-Automatico.cmd de novo."
+    Err.Clear
+    On Error GoTo 0
+    Refused "O SAP pediu troca de senha. Troque a senha manualmente e rode Configurar-Automatico.cmd de novo."
 End If
 ' Usuário já logado em outro lugar: continuar sem encerrar as outras sessões.
 If Exists(sess, "wnd[1]/usr/radMULTI_LOGON_OPT2") Then
+    ShowStage "Entrando sem derrubar a outra sessão deste usuário"
+    On Error Resume Next
     sess.findById("wnd[1]/usr/radMULTI_LOGON_OPT2").Select
     sess.findById("wnd[1]/tbar[0]/btn[0]").press
+    failed = Err.Number: why = Err.Description
+    Err.Clear
+    On Error GoTo 0
+    CheckError failed, why
     WScript.Sleep 800
     WaitReady sess
 End If
 ' Avisos de sistema (copyright, mensagens) após o login.
+ShowStage "Fechando os avisos do SAP"
 For i = 1 To 3
     If Exists(sess, "wnd[1]") Then
         On Error Resume Next
@@ -179,10 +394,9 @@ For i = 1 To 3
 Next
 
 If Exists(sess, "wnd[0]/usr/txtRSYST-BNAME") Then
-    bar = ""
-    On Error Resume Next
-    bar = sess.findById("wnd[0]/sbar").Text
-    On Error GoTo 0
-    Finish 1, "O SAP recusou o login. " & bar
+    bar = TextOf(sess, "wnd[0]/sbar")
+    If Len(bar) > 0 Then Refused "O SAP recusou o login: " & bar
+    Finish 1, "O SAP não saiu da tela de login e não disse o motivo."
 End If
+If Exists(sess, "wnd[1]") Then Finish 1, "O SAP abriu uma janela que espera você: " & TextOf(sess, "wnd[1]") & ". Feche essa janela e tente de novo."
 Finish 0, "Login no SAP feito."

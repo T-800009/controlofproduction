@@ -253,6 +253,38 @@
         }
         return mb51(out,allowedOrders,plant);
     }
+    // Arquivo que o usuario exportou: fica so com o que o site pediu. Nunca completa coluna que falta.
+    function fileRows(rows,source,orders,plant){
+        var head=-1,m={},r,c,s,keep,allowed={},out,move;
+        for(r=0;r<Math.min(60,rows.length)&&head<0;r++){
+            m={};
+            for(c=0;c<rows[r].length;c++){
+                s=normalize(rows[r][c]);
+                if(m.order===undefined&&inList(ALIASES.order,s))m.order=c;
+                if(m.plant===undefined&&inList(["centro","cen","plant","werks"],s))m.plant=c;
+                if(m.depot===undefined&&inList(["deposito","dep","storagelocation","lgort"],s))m.depot=c;
+                if(m.move===undefined&&inList(["tipodemovimento","tipodemov","tipomovimento","tipomov","movementtype","bwart","tmv","tm"],s))m.move=c;
+            }
+            if(m.plant!==undefined&&m.depot!==undefined&&(source!=="MB51"||m.order!==undefined&&m.move!==undefined))head=r;
+        }
+        if(head<0)throw new Error(source==="MB51"?"O arquivo da MB51 precisa trazer Ordem, Tipo de movimento, Centro e Depósito.":"O arquivo da MB52 precisa trazer Centro e Depósito.");
+        out=[rows[head]];for(r=0;orders&&r<orders.length;r++)allowed[orders[r]]=true;
+        for(r=head+1;r<rows.length;r++){
+            if(trim(rows[r][m.plant]).toUpperCase()!==plant)continue;
+            if(source==="MB51"){move=trim(rows[r][m.move]).replace(/\.0+$/,"");keep=(move==="261"||move==="262")&&!!allowed[order(rows[r][m.order])];}
+            else keep=trim(rows[r][m.depot]).replace(/\.0+$/,"")===source;
+            if(keep)out.push(rows[r]);
+        }
+        if(out.length<2)throw new Error(source==="MB51"?"O arquivo da MB51 não tem consumo de nenhuma OP do BOM x OP.":"O arquivo da MB52 não tem linhas do depósito "+source+" em "+plant+".");
+        return out;
+    }
+    function missingOrders(rows,orders){
+        var column=-1,seen={},out=[],i;
+        for(i=0;i<rows[0].length&&column<0;i++)if(isAlias(rows[0][i],"order"))column=i;
+        for(i=1;i<rows.length;i++)seen[order(rows[i][column])]=true;
+        for(i=0;i<orders.length;i++)if(!seen[orders[i]])out.push(orders[i]);
+        return out;
+    }
     function stocks(rows,depot,plant){
         rows=validateGrid(rows,depot);
         var m={},i,h=rows[0];
@@ -351,5 +383,5 @@
     }
     return {TABS:TABS,SHEET_ID:SHEET_ID,trim:trim,normalize:normalize,number:number,sapQuantity:sapQuantity,order:order,
         date:date,period:period,sapDate:sapDate,endpoint:endpoint,parseDelimited:parseDelimited,
-        detectDelimited:detectDelimited,prepare:prepare,validateGrid:validateGrid,mb51:mb51,mb51Export:mb51Export,stocks:stocks,stockExport:stockExport,sapText:sapText,stockCsv:stockCsv};
+        detectDelimited:detectDelimited,prepare:prepare,validateGrid:validateGrid,mb51:mb51,mb51Export:mb51Export,stocks:stocks,stockExport:stockExport,fileRows:fileRows,missingOrders:missingOrders,sapText:sapText,stockCsv:stockCsv};
 }));

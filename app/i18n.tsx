@@ -153,6 +153,12 @@ function applyEnglish() {
     observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRIBUTES });
   }
 }
+/** Uma segunda janela do portal, como a MIGO guiada por cima do SAP, segue o mesmo idioma. */
+export function translateAlso(root: Element) {
+  if (!observer) return;
+  walk(root, translateText, translateElement);
+  observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRIBUTES });
+}
 function applyPortuguese() {
   if (typeof document === "undefined") return;
   observer?.disconnect();

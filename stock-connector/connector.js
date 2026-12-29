@@ -1,6 +1,6 @@
 (function(){
  // Windows JScript COM dispatch supports indexed property setters.
- var PORTAL="https://controlofproduction.ribero731.workers.dev",fs,shell,appDir,dataDir,token="",timer=null,job=null,polling=false,pauseUntil=0;
+ var PORTAL="https://controlofproduction.ribero731.workers.dev",fs,shell,appDir,dataDir,token="",timer=null,job=null,polling=false,pauseUntil=0,login=null,LOGIN_LIMIT=240000,LOGIN_PAUSE=600000,loginFailed=null;
  var allowed={"7000":true,"7001":true,"2000":true,"1500":true,"MB51":true,"SAP":true,"MIGO":true,"EMAIL":true,"CO11N":true,"INBOX":true,"ESTORNO":true};
  function el(id){return document.getElementById(id);}
  function status(message){el("status").innerText=String(message);}
@@ -31,14 +31,44 @@
  }
  // Login automatico: abre o SAP e entra com o login salvo em Configurar-Automatico.cmd.
  // Sem login salvo, segue como antes (usa a sessao que estiver aberta).
- function autoLogin(){
-  if(!fs.FileExists(dataDir+"\\sap-login.xml")||!fs.FileExists(appDir+"\\sap-login.vbs"))return "";
+ // Roda por fora: a janela do robo continua respondendo e mostra em que etapa o SAP esta.
+ function loginFile(name){try{var path=dataDir+"\\sap-login."+name;return fs.FileExists(path)?read(path).replace(/^\s+|\s+$/g,""):"";}catch(ignore){return "";}}
+ function autoLogin(id,next){
+  if(!fs.FileExists(dataDir+"\\sap-login.xml")||!fs.FileExists(appDir+"\\sap-login.vbs")){next("");return;}
+  remove(dataDir+"\\sap-login.result");remove(dataDir+"\\sap-login.status");
   status("Conferindo a sessao SAP (abre e faz login se precisar)...");
-  var code=shell.Run(quote(cscriptHost())+" //nologo "+quote(appDir+"\\sap-login.vbs"),0,true);
-  if(code===0||code===2)return "";
-  var message="O login automatico do SAP falhou.";
-  try{var lines=read(dataDir+"\\sap-login.log").split(/\r?\n/),i;for(i=lines.length-1;i>=0;i--)if(lines[i]){message=lines[i].split(" | ").slice(2).join(" | ")||message;break;}}catch(ignore){}
-  return message;
+  // Falhou ha pouco: por 10 minutos so confere se voce ja entrou no SAP, sem abrir outra tela de login.
+  var process,now=new Date().getTime(),look=!!loginFailed&&now-loginFailed.at<LOGIN_PAUSE;
+  try{process=shell.Exec(quote(cscriptHost())+" //nologo "+quote(appDir+"\\sap-login.vbs")+(look?" /conferir":""));}catch(e){next("O Windows nao iniciou o login do SAP. "+e.message);return;}
+  login={id:id,process:process,started:now,sent:now,changed:now,watched:now,stage:"",look:look,next:next};
+  login.timer=setInterval(watchLogin,1000);
+ }
+ function endLogin(message,kill,silent){
+  var current=login;if(!current)return;
+  clearInterval(current.timer);login=null;
+  if(kill)try{current.process.Terminate();}catch(ignore){}
+  if(message&&current.look)message=loginFailed.message;
+  else if(!silent)loginFailed=message?{at:new Date().getTime(),message:message}:null;
+  if(!silent)current.next(message);
+ }
+ function watchLogin(){
+  if(!login)return;
+  var now=new Date().getTime(),stage=loginFile("status"),where,answer;
+  if(stage&&stage!==login.stage){login.stage=stage;login.changed=now;status(stage+"...");}
+  where=login.stage?" (etapa: "+login.stage+")":"";
+  if(login.process.Status!==0||now-login.started>LOGIN_LIMIT){
+   answer=/^(\d)\|([\s\S]*)$/.exec(loginFile("result"));
+   if(login.process.Status===0&&!answer){endLogin("O SAP nao terminou de entrar em 4 minutos"+where+". Veja se ha uma janela do SAP esperando um clique, feche as telas de login abertas e entre a mao.",true);return;}
+   if(answer)endLogin(answer[1]==="0"||answer[1]==="2"?"":answer[2]||"O login automatico do SAP falhou.",login.process.Status===0);
+   else endLogin("O login do SAP parou sem dizer o motivo"+where+". Entre no SAP a mao e deixe aberto.");
+   return;
+  }
+  if(now-login.changed>35000&&now-login.watched>35000){login.watched=now;closeDropNotice();}
+  if(now-login.sent>20000){
+   login.sent=now;
+   try{post("/api/stock-updater/agent/progress",{id:login.id,message:"SAP: "+(login.stage||"abrindo")+"..."},token);}
+   catch(e){if(e.httpStatus===401||e.httpStatus===409){endLogin("",true,true);status(e.message);if(e.httpStatus===401)disconnected(e.message);}}
+  }
  }
  function post(path,data,credential){
   if(path.indexOf("/api/stock-updater/agent/")!==0)throw new Error("Pedido nao permitido.");
@@ -56,7 +86,7 @@
  }
  function disconnected(message){token="";remove(tokenFile());if(timer)clearInterval(timer);timer=null;el("setup").className="";status(message);}
  // auto-login: este Windows tem o login do SAP salvo, entao a fila pode continuar depois de uma queda.
- function features(){var list=["migo-sim","migo-post","email","email-files","co11n","inbox","estorno"];if(fs.FileExists(dataDir+"\\sap-login.xml"))list.push("auto-login");return list;}
+ function features(){if(fileMode())return ["email","email-files","inbox"];var list=["migo-sim","migo-post","email","email-files","co11n","inbox","estorno"];if(fs.FileExists(dataDir+"\\sap-login.xml"))list.push("auto-login");return list;}
  // O aviso "connection to partner broken" segura o SAP e o robo ate alguem clicar em OK.
  // Quando a tela para de andar, sap-queda.ps1 procura esse aviso, e so ele, e fecha.
  function closeDropNotice(){
@@ -65,7 +95,7 @@
  }
  function dropped(list){for(var i=0;i<list.length;i++)if(list[i]&&list[i].lost===true)return true;return false;}
  function poll(){
-  if(!token||polling||job||new Date().getTime()<pauseUntil)return;polling=true;
+  if(!token||polling||job||login||files||ask||new Date().getTime()<pauseUntil)return;polling=true;
   try{var result=post("/api/stock-updater/agent/poll",{features:features()},token);if(result.job)run(result.job);else if(result.openPortal===true)openPortal();}
   catch(e){if(e.httpStatus===401)disconnected(e.message);else status("Nao foi possivel consultar os pedidos. Nova tentativa em instantes. "+e.message);}
   finally{polling=false;}
@@ -97,7 +127,13 @@
    if(Object.prototype.toString.call(request.orders)!=="[object Array]"||!request.orders.length||request.orders.length>2500){fail(request.id,"A lista de OPs do BOM x OP esta vazia ou invalida.");return;}
    for(var i=0;i<request.orders.length;i++)if(!/^\d{8,16}$/.test(request.orders[i])){fail(request.id,"A lista do BOM x OP contem uma OP invalida.");return;}
   }
-  var loginError=email||inbox?"":autoLogin();if(loginError){fail(request.id,loginError);return;}
+  if(fileMode()&&!email&&!inbox){
+   if(checkSAP||migo||co11n||estorno){fail(request.id,"O robo esta no modo arquivos e nao usa o SAP. Para consumir na MIGO por ele, desligue esse modo na janela do robo.");return;}
+   startFiles({id:request.id,depot:request.depot,orders:request.orders});return;
+  }
+  if(email||inbox)start("");else autoLogin(request.id,start);
+  function start(loginError){
+  if(loginError){fail(request.id,loginError);return;}
   var input=dataDir+"\\"+request.id+".req",output=input+".result",progress=input+".status",cancel=input+".cancel";
   var params={action:"mb52",depot:request.depot,plant:"BR02",variant:variant,output:output,status:progress,cancel:cancel,exportDir:dataDir+"\\exportacoes",diagnostic:dataDir+"\\diagnostico-sap.txt"},lines=[],key;
   if(checkSAP)params.action="check";
@@ -124,6 +160,7 @@
    job={id:request.id,depot:request.depot,input:input,output:output,progress:progress,cancel:cancel,process:process,started:Date.now(),lastSent:0,timedOut:false,orders:request.orders,migo:request.migo,post:request.post===true,ordersFile:params.ordersFile||params.bodyFile,extra:extra,extraDir:params.filesDir,decimal:el("decimal51").value};
    status(jobLabel()+"...");job.timer=setInterval(check,1000);
   }catch(e){remove(input);if(params.ordersFile)remove(params.ordersFile);if(params.bodyFile)remove(params.bodyFile);removeExtra(extra,params.filesDir);job=null;fail(request.id,"O Windows nao iniciou a consulta. "+e.message);}
+  }
  }
  var MATERIAL=/^[A-Z0-9][A-Z0-9 .\/_-]{2,39}$/;
  function checkInbox(data){
@@ -161,14 +198,14 @@
  function removeExtra(files,folder){for(var i=0;files&&i<files.length;i++)remove(files[i]);try{if(folder&&fs.FolderExists(folder))fs.DeleteFolder(folder,true);}catch(ignore){}}
  function complete(id,rows,attempt){
   if(!job||job.id!==id)return;
-  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail do BOM x OP enviado.":job.depot==="CO11N"?"CO11N concluida. Veja o resultado no site.":job.depot==="INBOX"||job.depot==="ESTORNO"?"Consumo extra: resultado enviado ao site.":job.depot+": "+result.rows+" linhas atualizadas no site."+(job.saved||""));cleanup();}
+  try{var result=post("/api/stock-updater/agent/complete",{id:id,rows:rows},token);if(!result.ok)throw new Error("O site nao confirmou a gravacao.");status(job.depot==="SAP"?"Sessao SAP disponivel.":job.depot==="EMAIL"?"E-mail do BOM x OP enviado.":job.depot==="CO11N"?"CO11N concluida. Veja o resultado no site.":job.depot==="INBOX"||job.depot==="ESTORNO"?"Consumo extra: resultado enviado ao site.":job.depot+": "+result.rows+" linhas atualizadas no site."+(job.saved||""));if(job.lines)saveCount(job.depot,job.lines);if(job.file)markUsed(job.depot,job.file.key);cleanup();}
   catch(e){if(attempt<2&&(!e.httpStatus||e.httpStatus>=500||e.httpStatus===409)){status("Conferindo a confirmacao do site...");setTimeout(function(){complete(id,rows,attempt+1);},5000);return;}fail(id,"Nao foi possivel concluir o envio. "+e.message,job&&job.post);cleanup();}
  }
  function check(){
   if(!job)return;
   try{
-   var limit=job.depot==="MIGO"||job.depot==="ESTORNO"?60:job.depot==="EMAIL"?5:job.depot==="CO11N"?10:20;
-   if(!job.timedOut&&Date.now()-job.started>limit*60000){job.timedOut=true;write(job.cancel,"cancel");fail(job.id,job.depot==="EMAIL"?"O Outlook nao respondeu em 5 minutos. Veja se ele abriu uma janela pedindo permissao.":"A consulta demorou mais de "+limit+" minutos. Confira a janela do SAP.",job.post);if(job.depot==="EMAIL")try{job.process.Terminate();}catch(ignore){}}
+   var limit=job.file?15:job.depot==="MIGO"||job.depot==="ESTORNO"?60:job.depot==="EMAIL"?5:job.depot==="CO11N"?10:20;
+   if(!job.timedOut&&Date.now()-job.started>limit*60000){job.timedOut=true;write(job.cancel,"cancel");fail(job.id,job.file?"O Excel nao respondeu ao ler "+job.file.name+".":job.depot==="EMAIL"?"O Outlook nao respondeu em 5 minutos. Veja se ele abriu uma janela pedindo permissao.":"A consulta demorou mais de "+limit+" minutos. Confira a janela do SAP.",job.post);if(job.depot==="EMAIL"||job.file)try{job.process.Terminate();}catch(ignore){}}
    if(job.process.Status!==0){
     clearInterval(job.timer);if(job.timedOut){cleanup();return;}
     if(!fs.FileExists(job.output))throw new Error("O Windows nao retornou o resultado da MB52. Confira se o Windows Script Host esta liberado.");
@@ -181,22 +218,170 @@
     if(job.depot==="MIGO"){if(result.format!=="migo"||Object.prototype.toString.call(result.ops)!=="[object Array]")throw new Error("O robo nao devolveu a simulacao da MIGO.");if(dropped(result.ops))pauseUntil=new Date().getTime()+30000;status("Enviando o resultado da MIGO de "+result.ops.length+" OPs ao site...");complete(job.id,result.ops,0);return;}
     if(result.source!==job.depot||(result.format!=="sap-workbook"&&result.format!=="sap-text"))throw new Error("O SAP retornou um relatorio diferente do solicitado.");
     var raw=result.format==="sap-text"?window.T800Core.sapText(result.text):result.rows;
-    var rows=job.depot==="MB51"?window.T800Core.mb51Export(raw,job.orders,"BR02",job.decimal):window.T800Core.stockExport(raw,job.depot,"BR02");
-    if(rows.length<2)throw new Error("O relatorio SAP nao trouxe linhas. A leitura anterior permanece disponivel.");
-    job.saved=saveCopy(job.depot,result.exportFile);
-    status("Validando e enviando "+(rows.length-1)+" linhas ao site...");complete(job.id,rows,0);return;
+    job.saved=job.file?" Arquivo: "+job.file.name+".":saveCopy(job.depot,result.exportFile);
+    sendReport(raw);return;
    }
    if(!job.timedOut&&Date.now()-job.lastSent>20000){
     var message=jobLabel()+"...",now=new Date().getTime();
     try{if(fs.FileExists(job.progress)){var info=JSON.parse(read(job.progress));message=info.message||message;status(message);}}catch(partialStatus){}
-    if(job.depot!=="EMAIL"&&job.depot!=="INBOX"&&message===job.lastMessage&&now-(job.watched||0)>35000){job.watched=now;closeDropNotice();}
+    if(!job.file&&job.depot!=="EMAIL"&&job.depot!=="INBOX"&&message===job.lastMessage&&now-(job.watched||0)>35000){job.watched=now;closeDropNotice();}
     job.lastMessage=message;
     try{post("/api/stock-updater/agent/progress",{id:job.id,message:message},token);}catch(e){
      if(e.httpStatus===401||e.httpStatus===409){job.timedOut=true;write(job.cancel,"cancel");status(e.message);if(e.httpStatus===401)disconnected(e.message);}
     }
     job.lastSent=Date.now();
    }
-  }catch(e){if(job){fail(job.id,e.message,job.post);write(job.cancel,"cancel");cleanup();}else status(e.message);}
+  }catch(e){if(job&&job.file&&!job.timedOut)retryFile(e.message);else if(job){fail(job.id,e.message,job.post);write(job.cancel,"cancel");cleanup();}else status(e.message);}
+ }
+ // ---- Modo arquivos: o usuario exporta a MB51 e a MB52 no SAP e o robo so le o Excel salvo.
+ // Neste modo ele nao abre, nao clica e nao fala com o SAP. ----
+ var FILE_AGE=3*3600000,kinds={},files=null,ask=null,skipped=0;
+ function fileMode(){return fs.FileExists(dataDir+"\\modo-arquivos.txt");}
+ function showMode(){var on=fileMode();el("files").checked=on;el("filebox").className=on?"":"hidden";}
+ function setFiles(){
+  var on=el("files").checked;
+  if(job||login||files||ask){el("files").checked=!on;status("Espere a consulta atual terminar para trocar o modo.");return;}
+  if(on)write(dataDir+"\\modo-arquivos.txt","1");else remove(dataDir+"\\modo-arquivos.txt");
+  showMode();status(on?"Modo arquivos ligado. No site, clique em Atualizar tudo e exporte os relatorios quando eu pedir.":"Modo arquivos desligado. O robo volta a usar a sessao do SAP que voce abrir.");
+ }
+ // Downloads, a pasta padrao do SAP GUI e a Area de Trabalho.
+ function fileFolders(){var home=shell.ExpandEnvironmentStrings("%USERPROFILE%"),all=[home+"\\Downloads",home+"\\Documents\\SAP\\SAP GUI",home+"\\Desktop"],out=[],i;for(i=0;i<all.length;i++)if(fs.FolderExists(all[i]))out.push(all[i]);return out;}
+ function listFiles(){
+  var out=[],list=fileFolders(),now=new Date().getTime(),i,e,f,name,when,size;
+  for(i=0;i<list.length;i++)try{
+   for(e=new Enumerator(fs.GetFolder(list[i]).Files);!e.atEnd();e.moveNext()){
+    f=e.item();name=String(f.Name);
+    // WBYD_ sao as copias do proprio robo; ~$ e o Excel aberto.
+    if(!/\.xlsx?$/i.test(name)||/^(~\$|wbyd_)/i.test(name))continue;
+    when=new Date(f.DateLastModified).getTime();size=Number(f.Size);
+    if(now-when>FILE_AGE||size<1024||size>41943040)continue;
+    out.push({path:String(f.Path),name:name,when:when,size:size,key:String(f.Path).toLowerCase()+"|"+size+"|"+when});
+   }
+  }catch(ignore){}
+  out.sort(function(a,b){return b.when-a.when;});return out.slice(0,12);
+ }
+ function lines(name){try{var path=dataDir+"\\"+name;return fs.FileExists(path)?read(path).split(/\r?\n/):[];}catch(ignore){return [];}}
+ // Cada arquivo vale uma vez por relatorio: reenviar o mesmo deixaria dado velho com hora nova.
+ function usedAt(source,key){var list=lines("arquivos-usados.txt"),i,p;for(i=0;i<list.length;i++){p=list[i].split("\t");if(p[0]===source&&p[1]===key)return p[2]||"antes";}return "";}
+ function clock(){var d=new Date();return ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);}
+ function markUsed(source,key){try{var list=lines("arquivos-usados.txt").slice(-60);list.push([source,key,clock()].join("\t"));write(dataDir+"\\arquivos-usados.txt",list.join("\r\n"));}catch(ignore){}}
+ // Quantas linhas o relatorio tinha da ultima vez: um filtro esquecido no SAP apagaria metade do deposito no site.
+ function lastCount(source){var list=lines("linhas-"+source+".txt");return Number(list[0])||0;}
+ function saveCount(source,count){try{write(dataDir+"\\linhas-"+source+".txt",String(count));}catch(ignore){}}
+ function layoutOf(source){return el(source==="MB51"?"variant51":"variant").value;}
+ function wanted(source){return source==="MB51"?"a MB51 das OPs (movimentos 261 e 262, sem filtro de data, layout "+layoutOf(source)+")":"a MB52 do centro BR02 com o deposito "+source+" (pode ser um arquivo so com 7000, 7001, 2000 e 1500, layout "+layoutOf(source)+")";}
+ function launch(name,params,text){
+  var input=dataDir+"\\"+name+".req",all={output:input+".result",status:input+".status",cancel:input+".cancel"},list=[],key;
+  for(key in params)if(Object.prototype.hasOwnProperty.call(params,key))all[key]=params[key];
+  if(text!==undefined){all.ordersFile=input+".orders";write(all.ordersFile,text);}
+  for(key in all)if(Object.prototype.hasOwnProperty.call(all,key))list.push(key+"="+String(all[key]).replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"));
+  remove(all.output);remove(all.cancel);write(input,list.join("\r\n"));
+  return {process:shell.Exec(quote(cscriptHost())+" //nologo "+quote(appDir+"\\worker.vbs")+" "+quote(input)),input:input,output:all.output,progress:all.status,cancel:all.cancel,ordersFile:all.ordersFile,started:new Date().getTime()};
+ }
+ function dropScan(scan,kill){if(!scan)return;if(kill)try{write(scan.cancel,"cancel");}catch(ignore){}remove(scan.input);remove(scan.output);remove(scan.progress);if(!kill)remove(scan.cancel);remove(scan.ordersFile);}
+ function startFiles(request,note,started){
+  var now=new Date().getTime();
+  files={id:request.id,source:request.depot,orders:request.orders,started:started||now,sent:0,limit:(request.depot==="MB51"?18:10)*60000,note:note||"",text:"",scan:null};
+  // Pulou ou deixou passar um arquivo agora ha pouco: os outros nao seguram a fila.
+  if(now-skipped<20*60000&&!started)files.limit=20000;
+  if(request.orders)write(dataDir+"\\ops-mb51.txt",request.orders.join("\r\n"));
+  el("skip").className="";files.timer=setInterval(watchFiles,2000);watchFiles();
+ }
+ function endFiles(){if(!files)return;clearInterval(files.timer);dropScan(files.scan,!!files.scan);files=null;el("skip").className="hidden";}
+ function readKinds(scan){
+  var i,item,result=null;
+  try{if(fs.FileExists(scan.output))result=JSON.parse(read(scan.output));}catch(ignore){}
+  for(i=0;i<scan.asked.length;i++){item=result&&result.ok&&result.files&&result.files[i];kinds[scan.asked[i].key]=item||{kind:"",depots:[],error:result&&result.error||"Nao consegui ler."};}
+ }
+ function fits(kind,source){
+  var i;if(!kind||!kind.kind)return false;if(source==="MB51")return kind.kind==="MB51";
+  if(kind.kind!=="MB52")return false;for(i=0;i<kind.depots.length;i++)if(kind.depots[i]===source)return true;return false;
+ }
+ function watchFiles(){
+  if(!files)return;
+  try{
+   var now=new Date().getTime(),list=listFiles(),fresh=[],pick=null,note="",text="",i,kind,when;
+   if(files.scan){
+    if(files.scan.process.Status!==0){readKinds(files.scan);dropScan(files.scan);files.scan=null;}
+    else if(now-files.scan.started>180000){for(i=0;i<files.scan.asked.length;i++)kinds[files.scan.asked[i].key]={kind:"",depots:[],error:"O Excel nao respondeu."};try{files.scan.process.Terminate();}catch(ignore){}dropScan(files.scan);files.scan=null;}
+   }
+   for(i=0;i<list.length;i++){
+    kind=kinds[list[i].key];
+    if(!kind){if(now-list[i].when>3000&&fresh.length<6)fresh.push(list[i]);continue;}
+    if(!fits(kind,files.source))continue;
+    when=usedAt(files.source,list[i].key);
+    if(when){if(!note)note="O arquivo "+list[i].name+" ja foi enviado as "+when+". Exporte de novo.";continue;}
+    if(kind.bad){if(!note)note=list[i].name+": "+kind.bad;continue;}
+    if(!kind.unit){if(!note)note="O arquivo "+list[i].name+" veio sem a coluna UM basica. No SAP, preencha o campo Layout com "+layoutOf(files.source)+" e exporte de novo.";continue;}
+    pick=list[i];break;
+   }
+   if(fresh.length&&!files.scan&&!pick){
+    var paths=[];for(i=0;i<fresh.length;i++)paths.push(fresh[i].path);
+    files.scan=launch("arquivos",{action:"file-kind"},paths.join("\r\n"));files.scan.asked=fresh;
+   }
+   if(pick){readFile(pick);return;}
+   if(now-files.started>files.limit&&!files.scan){var late=files.id,name=files.source;skipped=now;endFiles();fail(late,"Nao recebi o arquivo da "+(name==="MB51"?"MB51":"MB52 do deposito "+name)+". "+(note||"Exporte no SAP, salve em Downloads e atualize de novo."));return;}
+   text=files.scan?"Achei arquivo novo. Vendo se e o relatorio certo...":"Exporte "+wanted(files.source)+" e salve em Downloads. Estou esperando."+(note||files.note?"\n\n"+(note||files.note):"");
+   if(text!==files.text){files.text=text;status(text);}
+   if(now-files.sent>20000){
+    files.sent=now;
+    try{post("/api/stock-updater/agent/progress",{id:files.id,message:"Esperando o arquivo da "+(files.source==="MB51"?"MB51":"MB52 com o deposito "+files.source)+" na pasta Downloads..."+(note?" "+note:"")},token);}
+    catch(e){if(e.httpStatus===401||e.httpStatus===409){endFiles();status(e.message);if(e.httpStatus===401)disconnected(e.message);}}
+   }
+  }catch(e){var broken=files&&files.id;endFiles();if(broken)fail(broken,"Nao consegui procurar os arquivos. "+e.message);}
+ }
+ function readFile(pick){
+  var request={id:files.id,depot:files.source,orders:files.orders},started=files.started,run;endFiles();
+  run=launch(request.id,{action:"file-read",source:request.depot,file:pick.path});
+  job={id:request.id,depot:request.depot,input:run.input,output:run.output,progress:run.progress,cancel:run.cancel,process:run.process,started:run.started,lastSent:0,timedOut:false,orders:request.orders,post:false,extra:[],decimal:el("decimal51").value,file:pick,waitedFrom:started};
+  status("Lendo "+pick.name+"...");job.timer=setInterval(check,1000);
+ }
+ // Arquivo com problema nao derruba o pedido: explica e espera outro.
+ function retryFile(message){
+  var request={id:job.id,depot:job.depot,orders:job.orders},from=job.waitedFrom,key=job.file.key;
+  if(!kinds[key])kinds[key]={kind:"",depots:[]};kinds[key].bad=message;cleanup();startFiles(request,message,from);
+ }
+ // Copiou a lista inteira para a MB51 e exportou depois: OP que nao aparece e porque nao tem consumo.
+ function listWasCopied(){var p=lines("ops-copiadas.txt");return !!p[0]&&Number(p[0])<job.file.when&&p.slice(1).join(",")===job.orders.join(",");}
+ function copyOps(){
+  var orders=files&&files.orders||job&&job.depot==="MB51"&&job.orders||lines("ops-mb51.txt");
+  if(!orders.length||!orders[0]){status("Ainda nao tenho a lista. No site, clique em Atualizar tudo e eu mostro as OPs aqui.");return;}
+  window.clipboardData.setData("Text",orders.join("\r\n"));
+  write(dataDir+"\\ops-copiadas.txt",String(new Date().getTime())+"\r\n"+orders.join("\r\n"));
+  el("copied").innerText=orders.length+" OPs copiadas. Na MB51, abra a selecao multipla do campo Ordem e aperte Shift+F12.";
+ }
+ function question(text,yes,rows){
+  ask={text:text,yes:yes,rows:rows,started:new Date().getTime(),sent:0};
+  el("question").innerText=text;el("askbox").className="";status("Preciso da sua confirmacao, aqui em cima.");try{window.focus();}catch(ignore){}
+  ask.timer=setInterval(function(){
+   if(!ask||!job)return;var now=new Date().getTime();
+   if(now-ask.started>15*60000){closeAsk();skipped=now;fail(job.id,"O robo pediu uma confirmacao no Windows e ninguem respondeu.");cleanup();return;}
+   if(now-ask.sent>20000){ask.sent=now;try{post("/api/stock-updater/agent/progress",{id:job.id,message:"Esperando sua confirmacao na janela do robo..."},token);}catch(e){if(e.httpStatus===401||e.httpStatus===409){closeAsk();cleanup();status(e.message);if(e.httpStatus===401)disconnected(e.message);}}}
+  },2000);
+ }
+ function closeAsk(){if(!ask)return;clearInterval(ask.timer);ask=null;el("askbox").className="hidden";}
+ function answer(yes){
+  if(!ask||!job)return;var current=ask;closeAsk();
+  if(yes){job.agreed=job.agreed||{};job.agreed[current.yes]=true;try{sendReport(current.rows);}catch(e){if(job)retryFile(e.message);}}
+  else retryFile("Arquivo recusado por voce. Exporte de novo.");
+ }
+ function skipFile(){if(!files)return;var id=files.id,name=files.source;skipped=new Date().getTime();endFiles();fail(id,"Voce pulou o arquivo da "+(name==="MB51"?"MB51":"MB52 do deposito "+name)+". Os dados anteriores continuam no site.");}
+ /** Confere e envia. No modo arquivos, pergunta antes quando o arquivo parece incompleto. */
+ function sendReport(raw){
+  var gap,before,rows,agreed=job.agreed||{};
+  if(job.file){
+   raw=window.T800Core.fileRows(raw,job.depot,job.orders,"BR02");
+   if(job.depot==="MB51"&&!agreed.orders&&!listWasCopied()){
+    gap=window.T800Core.missingOrders(raw,job.orders);
+    if(gap.length){question("O arquivo "+job.file.name+" tem consumo de "+(job.orders.length-gap.length)+" das "+job.orders.length+" OPs do BOM x OP. Nao aparecem: "+gap.slice(0,12).join(", ")+(gap.length>12?" e mais "+(gap.length-12):"")+".\n\nSe voce colou a lista inteira na MB51, essas OPs nao tem consumo e pode usar. Se nao colou, copie as OPs e exporte de novo.","orders",raw);return;}
+   }
+  }
+  rows=job.depot==="MB51"?window.T800Core.mb51Export(raw,job.orders,"BR02",job.decimal):window.T800Core.stockExport(raw,job.depot,"BR02");
+  if(rows.length<2)throw new Error("O relatorio SAP nao trouxe linhas. A leitura anterior permanece disponivel.");
+  before=lastCount(job.depot);
+  if(job.file&&!agreed.count&&before>=50&&rows.length-1<before*0.6){question("O arquivo "+job.file.name+" tem "+(rows.length-1)+" linhas de "+(job.depot==="MB51"?"MB51":"deposito "+job.depot)+". Da ultima vez eram "+before+". Pode ter ficado um filtro no SAP. O arquivo esta completo?","count",raw);return;}
+  job.lines=rows.length-1;
+  status("Validando e enviando "+(rows.length-1)+" linhas ao site...");complete(job.id,rows,0);
  }
  // Ultima leitura de cada relatorio na pasta Downloads deste usuario, no Excel que o SAP gerou.
  // So troca os arquivos WBYD_ que o proprio robo cria. Falha aqui nunca para a consulta.
@@ -230,10 +415,10 @@
  // Conexao salva neste usuario do Windows: retoma sozinho, sem pedir codigo.
  function resume(){
   var saved=loadToken();if(!saved)return;
-  token=saved;el("setup").className="hidden";status("Conexao salva retomada. Aguardando os pedidos do site (o automatico roda pelo intervalo escolhido no site).");
+  token=saved;el("setup").className="hidden";status(fileMode()?"Conexao salva retomada, no modo arquivos. No site, clique em Atualizar tudo e exporte os relatorios quando eu pedir.":"Conexao salva retomada. Aguardando os pedidos do site (o automatico roda pelo intervalo escolhido no site).");
   if(timer)clearInterval(timer);timer=setInterval(poll,10000);poll();
  }
- try{if(fs&&dataDir)resume();}catch(e){status(e.message);}
- window.onbeforeunload=function(){if(job){try{write(job.cancel,"cancel");fail(job.id,"A janela do conector foi fechada durante a consulta.",job.post);}catch(ignore){}}token="";};
- window.Connector={connect:connect,openPortal:openPortal,openExports:openExports};
+ try{if(fs&&dataDir){showMode();resume();}}catch(e){status(e.message);}
+ window.onbeforeunload=function(){if(files){var waiting=files.id;endFiles();fail(waiting,"A janela do robo foi fechada enquanto esperava o arquivo.");}closeAsk();if(login){var opening=login.id;endLogin("",true,true);fail(opening,"A janela do conector foi fechada durante o login do SAP.");}if(job){try{write(job.cancel,"cancel");fail(job.id,"A janela do conector foi fechada durante a consulta.",job.post);}catch(ignore){}}token="";};
+ window.Connector={connect:connect,openPortal:openPortal,openExports:openExports,setFiles:setFiles,copyOps:copyOps,answer:answer,skipFile:skipFile};
 }());

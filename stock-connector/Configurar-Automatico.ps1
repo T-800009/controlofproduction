@@ -20,7 +20,7 @@ function Test-Login {
   Write-Host 'Testando: abrindo o SAP e entrando com o login salvo...' -ForegroundColor Cyan
   $cscript = Join-Path $env:SystemRoot 'SysWOW64\cscript.exe'
   if (-not (Test-Path $cscript)) { $cscript = Join-Path $env:SystemRoot 'System32\cscript.exe' }
-  & $cscript //nologo (Join-Path $app 'sap-login.vbs')
+  & $cscript //nologo (Join-Path $app 'sap-login.vbs') /testar
   if ($LASTEXITCODE -eq 0) { Write-Host 'OK: o SAP está logado.' -ForegroundColor Green }
   else { Write-Host "Falhou (código $LASTEXITCODE). Veja a mensagem acima." -ForegroundColor Red }
 }
