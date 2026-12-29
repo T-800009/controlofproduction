@@ -142,3 +142,17 @@ body.migo-guide-mini{margin:0;min-width:0;background:var(--w-surface);overflow:a
 .migo-guide-mini .migo-guide-card>footer{position:sticky;bottom:0;background:var(--w-surface)}
 .migo-guide-mini .migo-guide-red li{grid-template-columns:minmax(0,1fr)}.migo-guide-mini .migo-guide-red small{text-align:left}
 @media(max-width:620px){.migo-guide-op{font-size:26px}.migo-guide-red li{grid-template-columns:minmax(0,1fr)}.migo-guide-red small{text-align:left}}
+.sap-updater .mb51-result h3{margin:18px 0 4px;font-size:16px;font-weight:700}
+.mb51-orders{list-style:none;margin:8px 0 0;padding:0;max-height:620px;overflow:auto;border-top:1px solid var(--w-border)}
+.mb51-orders>li{display:grid;grid-template-columns:170px minmax(0,1fr);gap:4px 18px;padding:10px 2px;border-bottom:1px solid var(--w-border)}
+.mb51-orders p,.sap-updater .mb51-orders p{margin:0;font-size:14px}.mb51-orders .mb51-count{margin-top:3px;color:var(--w-text-2)}
+.mb51-order b{display:block;font-size:15px;font-variant-numeric:tabular-nums}.sap-updater .mb51-order small{display:block;margin:0;font-size:13px}
+.mb51-status{font-weight:650;white-space:nowrap}.mb51-status.complete{color:var(--w-success-text)}.mb51-status.waiting{color:var(--w-warning-text)}.mb51-status.not_started{color:var(--w-text-2)}
+.mb51-result summary{cursor:pointer;font-size:14px;font-weight:600}.mb51-result>details{margin-top:10px}
+.mb51-items{margin-top:6px}.mb51-items .audit-scroll{max-height:320px;overflow:auto;margin-top:6px}
+.mb51-items table{width:100%;border-collapse:collapse;font-size:13.5px}
+.sap-updater .mb51-items :is(th,td){text-align:left;vertical-align:top!important;padding:5px 10px 5px 0!important;border-bottom:1px solid var(--w-border);width:auto!important;min-width:0!important}
+.sap-updater .mb51-items .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mb51-kept{list-style:none;margin:8px 0 0;padding:0;font-size:14px}.mb51-kept li{padding:4px 0;font-variant-numeric:tabular-nums}
+@media(max-width:620px){.mb51-orders{max-height:none}.mb51-orders>li{grid-template-columns:minmax(0,1fr)}.mb51-items thead{display:none}.mb51-items :is(table,tbody,tr){display:block}.mb51-items tr{padding:7px 0;border-bottom:1px solid var(--w-border)}
+.sap-updater .mb51-items :is(td,td.num){display:block;border:0;padding:1px 0!important;text-align:left;white-space:normal;height:auto}.mb51-items td[data-label]::before{content:attr(data-label) ": ";color:var(--w-text-3)}}

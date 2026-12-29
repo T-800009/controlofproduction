@@ -189,11 +189,11 @@ export async function clearManualChecks(db:PortalDatabase,dataset:string){
   bump
  ]);
 }
-/** Última MB51 e último depósito da rodada (1500) gravados pelo robô: o BOM × OP aberto relê sozinho quando mudam. */
+/** Última MB51 (do robô ou enviada em arquivo) e último depósito da rodada (1500): o BOM × OP aberto relê sozinho quando mudam. */
 export async function sapReadTimes(db:PortalDatabase):Promise<{mb51At:string;stockAt:string}>{
- const rows=await db.prepare('SELECT id,updated_at FROM datasets WHERE id IN (?,?)').bind(SAP_MB51_ID,'1500').all<{id:string;updated_at:string}>();
+ const rows=await db.prepare('SELECT id,updated_at FROM datasets WHERE id IN (?,?,?)').bind(SAP_MB51_ID,MB51_FILE_ID,'1500').all<{id:string;updated_at:string}>();
  const at=(id:string)=>rows.results.find(row=>row.id===id)?.updated_at||'';
- return {mb51At:at(SAP_MB51_ID),stockAt:at('1500')};
+ return {mb51At:[at(SAP_MB51_ID),at(MB51_FILE_ID)].sort().at(-1)!,stockAt:at('1500')};
 }
 export async function opStatusRevision(db:PortalDatabase,dataset:string){
  const row=await db.prepare('SELECT revision FROM op_status_state WHERE dataset=?').bind(dataset).first<{revision:number}>();
@@ -301,6 +301,13 @@ export const SAP_MB51_ID='sap:mb51';
 export function saveSapMb51(db:PortalDatabase,rows:Dataset['rows'],orders:string[],jobId:string,version?:string){
  const metadata={id:SAP_MB51_ID,name:'MB51',revision:'',ops:orders,source:'SAP · MB51 · BR02',stockJobId:jobId};
  return persistSnapshot(db,{...metadata,rows,version},metadata);
+}
+
+/** MB51 enviada em arquivo pelo ADM, compactada, separada da do robô. */
+export const MB51_FILE_ID='sap:mb51-arquivo';
+export function saveMb51File(db:PortalDatabase,parts:string[],readAt:string,count:number,version:string){
+ const metadata={id:MB51_FILE_ID,name:'MB51',revision:'',source:'MB51 enviada em arquivo',readAt,count};
+ return persistSnapshot(db,{...metadata,rows:parts.map(data=>({data})),version},metadata);
 }
 
 /** Layout separado da BOM para conservar o consumo e as conferências. */

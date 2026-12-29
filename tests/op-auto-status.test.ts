@@ -64,5 +64,5 @@ test('OK manual conta como atendido, e verde sem leitura da MB51 vai para o rob�
  // OP que nunca foi lida: não dá para provar nem desmentir pela tela.
  const unread=report(dataset([])).allRows,green=status({[ops[0]]:'complete',[ops[4]]:'complete'});
  assert.deepEqual(unprovenOrders({rows:unread,ops,statuses:green}),[ops[4]]);assert.deepEqual(autoStatuses({rows:unread,ops:[ops[4]],statuses:green}),[]);
- assert.equal(sapReadAt({mb51Sources:[{label:'Google Sheets',readAt:'x'},{label:'Conector SAP',readAt:'2026-12-28T17:00:00Z'}]}),'2026-12-28T17:00:00Z');assert.equal(sapReadAt({}),'');
+ assert.deepEqual(sapReadAt({mb51Sources:[{label:'Google Sheets',readAt:'x'},{label:'Conector SAP',readAt:'2026-12-28T17:00:00Z'}]}),{readAt:'2026-12-28T17:00:00Z',fileAt:''});assert.deepEqual(sapReadAt({mb51Sources:[{label:'Arquivo enviado',readAt:'2026-12-29T12:00:00Z'}]}),{readAt:'',fileAt:'2026-12-29T12:00:00Z'});assert.deepEqual(sapReadAt({}),{readAt:'',fileAt:''});
 });

@@ -8,15 +8,27 @@ const ENDPOINT='/api/stock-updater',POLL_MS=30_000;
 type Taken={mail:boolean;posted:string[];to:string[];cc:string[];boms:{dataset:string;name:string;sent:boolean}[];/** Estorno automático ligado: BOMs para procurar consumo extra. */extra?:{dataset:string;name:string}[]};
 
 /** Grava a situação que os dados provam; o servidor recusa o que a equipe desfez. */
-export async function saveAutoStatuses(dataset:string,auto:AutoStatus[],proof:{check?:string[];readAt?:string}={}){
+export async function saveAutoStatuses(dataset:string,auto:AutoStatus[],proof:{check?:string[];readAt?:string;fileAt?:string}={}){
   return requestJson('/api/op-status?id='+encodeURIComponent(dataset),{id:dataset,auto,...proof}) as Promise<{statuses:OpStatuses;revision:number;applied:AutoStatus[]}>;
+}
+/** Confere uma BOM com os dados que o site tem agora e grava a situação que eles provam. */
+export async function checkOrders(dataset:string){
+  const [send,{lineBoms}]=await Promise.all([import('./grafico-send'),import('@/lib/line-orders')]),sources=await send.loadGraficoSources(dataset);
+  const line=sources.control&&sources.coois?lineBoms([sources.data],sources.control.rows,sources.coois)[0]:null;
+  // Sem saber o que tem OK manual, uma OP pareceria incompleta: nesta rodada a cor dela não muda.
+  const checks=await requestJson('/api/checks?id='+encodeURIComponent(dataset)).then((body:{checks?:Record<string,boolean>})=>body.checks||{},()=>null);
+  const input=checks&&{rows:sources.rows,ops:sources.ops,statuses:sources.statuses,checks},changes=input?autoStatuses({...input,line}):[],check=input?unprovenOrders(input):[];
+  if(!changes.length&&!check.length)return {sources,checks,applied:[] as AutoStatus[]};
+  const {statuses,applied}=await saveAutoStatuses(dataset,changes,{check,...sapReadAt(sources.data)});
+  sources.statuses=statuses;
+  return {sources,checks,applied};
 }
 /**
  * Fim da rodada do robô (MIGO, MB51 e depósitos): atualiza a situação das OPs de cada BOM
  * e, uma vez por dia, monta o e-mail já com a situação nova. As leituras são as da aba GRÁFICO, feitas do zero.
  */
 export async function finishRound(id:string,tab:string){
-  const [send,{lineBoms}]=await Promise.all([import('./grafico-send'),import('@/lib/line-orders')]);
+  const send=await import('./grafico-send');
   const claim=()=>requestJson(ENDPOINT,{action:'round-claim',id,tab}) as Promise<Taken>;
   const taken=await claim(),posted=new Set(taken.posted);
   const saved=send.savedPeople(),people=saved.to?saved:{to:taken.to.join('; '),cc:taken.cc.join('; ')},{sender}=send.readPeople();
@@ -26,16 +38,8 @@ export async function finishRound(id:string,tab:string){
     let step=unread;
     try{
       if(Date.now()-touched>90_000){await claim();touched=Date.now();}
-      const sources=await send.loadGraficoSources(bom.dataset);
-      const line=sources.control&&sources.coois?lineBoms([sources.data],sources.control.rows,sources.coois)[0]:null;
-      // Sem saber o que tem OK manual, uma OP pareceria incompleta: nesta rodada a cor dela não muda.
-      const checks=await requestJson('/api/checks?id='+encodeURIComponent(bom.dataset)).then((body:{checks?:Record<string,boolean>})=>body.checks||{},()=>null);
-      const input=checks&&{rows:sources.rows,ops:sources.ops,statuses:sources.statuses,checks},changes=input?autoStatuses({...input,line}):[],check=input?unprovenOrders(input):[];
-      if(changes.length||check.length){
-        const {statuses,applied}=await saveAutoStatuses(bom.dataset,changes,{check,readAt:sapReadAt(sources.data)});
-        sources.statuses=statuses;
-        for(const change of applied)if(change.status==='complete')complete++;else waiting++;
-      }
+      const {sources,applied}=await checkOrders(bom.dataset);
+      for(const change of applied)if(change.status==='complete')complete++;else waiting++;
       const marked=(status:string)=>sources.ops.some(op=>sources.statuses[op]?.status===status),wanted=taken.mail&&!bom.sent;
       // Concluída pela equipe e em aberto na MB51: pode ser só leitura antiga, então o robô relê na próxima rodada.
       if(marked('waiting')||sources.ops.some(op=>sources.statuses[op]?.status==='complete'&&posted.has(op)))recheck.push(...send.divergentOrders(sources));

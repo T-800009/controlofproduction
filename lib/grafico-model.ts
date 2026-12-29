@@ -27,7 +27,7 @@ export const WANT_ALL:GraficoWant={status:true,consumo:true,materials:true,excel
 
 const count=(value:number)=>value.toLocaleString('pt-BR');
 export const safeName=(text:string)=>text.replace(/[\\/:*?"<>|·]+/g,' ').replace(/\s+/g,' ').trim();
-const MB51_NAMES:Record<string,string>={'Arquivo MB51 importado':'MB51 · Arquivo importado','Conector SAP':'MB51 · Robô SAP','Google Sheets':'MB51 · Google Sheets'};
+const MB51_NAMES:Record<string,string>={'Arquivo MB51 importado':'MB51 · Arquivo importado','Conector SAP':'MB51 · Robô SAP','Arquivo enviado':'MB51 · Arquivo enviado','Google Sheets':'MB51 · Google Sheets'};
 /** Uma linha por MB51 lida, com a hora de cada uma e quanto ela acrescentou. */
 const mb51Rows=(data:Dataset)=>data.mb51Sources?.length
  ?data.mb51Sources.map(({label,rows,added,readAt},index)=>({name:MB51_NAMES[label]||label,source:`${count(rows)} movimentos\n${!index?'base principal':added?`${count(added)} que não estavam nas anteriores`:'todos já estavam nas anteriores'}`,updatedAt:readAt}))

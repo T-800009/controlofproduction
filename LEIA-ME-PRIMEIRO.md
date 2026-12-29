@@ -10,6 +10,19 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-226 — Enviar a MB51 nova e ver o que mudou em cada OP
+
+**Atualizar saldos → Situação das OPs → Enviar MB51 nova** recebe a MB51 exportada do SAP (.xlsx, .xls, .csv ou .txt, até 50 MB). O site confere os itens de cada OP com a BOM, decide se a situação muda e mostra o resultado. Não depende do robô nem do conector.
+
+- **Lê o arquivo no navegador** e fica só com 261 e 262 de BR02 das OPs cadastradas no BOM × OP. Precisa de Ordem, Material, Quantidade, Tipo de movimento, Centro, Doc.material e Item doc.material. UM básica não é obrigatória.
+- **Soma, não substitui:** entra na mesma união de leituras do BOM × OP (robô, Google Sheets e arquivo), sem contar o mesmo documento duas vezes. Fica guardada no site para todos, compactada, em `sap:mb51-arquivo`.
+- **Resultado:** OPs que mudaram de situação, OPs com consumo novo na mesma situação, itens com antes, agora e quanto falta, OPs iguais e OPs que não estão no arquivo.
+- **Verde volta para amarela** só com a BOM em produção e a OP inteira num arquivo mais novo que a marcação. Inteira quer dizer que o arquivo traz tudo o que o site já conhecia da OP. Exportação filtrada só soma. A hora é a do arquivo.
+- **Estorno de consumo extra** não usa o arquivo: ele continua valendo só com a MB51 lida pelo robô.
+- Regras em `lib/mb51-file.ts` e `lib/order-changes.ts`, tela em `app/mb51-upload.tsx`.
+
+---
+
 # MB51-225 — MIGO guiada e conferência das OPs com a COOIS
 
 **Atualizar saldos → MIGO guiada** ajuda quem lança a MIGO à mão. O portal só copia texto e mostra a lista; não fala com o SAP e não registra nada.

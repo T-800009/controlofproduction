@@ -1,7 +1,8 @@
 import {stockUpdaterRoute,stockUpdaterAgentRoute} from './stock-updater';
 import {authRoute,accessRoute,loginPage,resolveAccess,requestLang,requestTheme,sameOrigin,type PortalRole,type PasswordEnv} from './auth';
 import {automaticSource,automaticCoois,automaticAnaSource,automaticPostoSheet} from './automatic';
-import {ensureSchema,ensureReadSchema,list,listPlans,updatePlanUnits,read,save,savePostoLayout,removeDataset,updateDatasetMeta,DatasetRemovalError,listManualChecks,manualChecksRevision,manualChecksStatus,updateManualChecks,clearManualChecks,opStatusRevision,sapReadTimes,listOpStatuses,updateOpStatus,updateOpStatuses,SAP_MB51_ID} from './storage';
+import {ensureSchema,ensureReadSchema,list,listPlans,updatePlanUnits,read,save,savePostoLayout,removeDataset,updateDatasetMeta,DatasetRemovalError,listManualChecks,manualChecksRevision,manualChecksStatus,updateManualChecks,clearManualChecks,opStatusRevision,sapReadTimes,listOpStatuses,updateOpStatus,updateOpStatuses,MB51_FILE_ID,SAP_MB51_ID} from './storage';
+import {FILE_FORMAT} from '../lib/mb51-file';
 import {isOpStatus} from '../lib/op-status';
 import {applyOpAuto,withAuto} from './op-auto';
 import {askRecheck,reopenRule} from './stock-updater';
@@ -323,7 +324,7 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     try{
      const payload=await bodyLimited(req);
      if(payload.id===id&&payload.auto!==undefined){
-      const {recheck,...result}=await applyOpAuto(env.DB,id,payload.auto,{check:payload.check,readAt:payload.readAt,rule:()=>reopenRule(env.DB!,id)});
+      const {recheck,...result}=await applyOpAuto(env.DB,id,payload.auto,{check:payload.check,readAt:payload.readAt,fileAt:payload.fileAt,rule:()=>reopenRule(env.DB!,id)});
       if(recheck.length)await askRecheck(env.DB,recheck);
       return json({...result,recheck:recheck.length,canEdit:true});
      }
@@ -373,6 +374,11 @@ async function handle(req:Request,bindings:Env):Promise<Response>{
     if(stockModule(id)){const snapshot=await read(env.DB,id);if(snapshot?.stockOrigin==='sap-agent'){if(fresh(snapshot.updatedAt))return Response.json({dataset:snapshot},{headers:{'Cache-Control':'no-store','X-Source-Format':'portal-stock','X-Source-Read-At':snapshot.updatedAt||''}});stale={snapshot,kind:'stock'};}}
     // MB51 do conector SAP mesmo antiga: o BOM × OP soma todas as fontes, e um
     // lançamento nunca muda, então a leitura do robô sempre entra na união.
+    // A enviada pelo ADM vai como está guardada, compactada: quem abre é o navegador.
+    if(id.startsWith('consumo:')&&url.searchParams.get('source')==='arquivo'){
+     const file=await read(env.DB,MB51_FILE_ID) as (Awaited<ReturnType<typeof read>>&{readAt?:string})|null;
+     return Response.json({parts:(file?.rows||[]).map(row=>row.data),version:file?.version||'new'},{headers:{'Cache-Control':'no-store','X-Source-Format':FILE_FORMAT,'X-Source-Read-At':file?.readAt||''}});
+    }
     if(id.startsWith('consumo:')&&id!=='consumo:ana-migos'&&url.searchParams.get('source')==='sap'){
      const snapshot=await read(env.DB,SAP_MB51_ID);
      if(!snapshot)return json({error:'O conector SAP ainda não enviou a MB51.'},404);

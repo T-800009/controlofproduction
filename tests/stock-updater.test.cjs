@@ -843,6 +843,39 @@ test('conferência das OPs: compara a COOIS com cada BOM e diz por que cada OP f
  fail=true;audit=await get();assert.deepEqual([audit.coois.error,audit.boms],['Sem acesso à planilha.',[]]);assert.ok(audit.orders.length>2);
 });
 
+test('MB51 enviada em arquivo: guarda separada da do robô, entra no BOM × OP e só tira o verde da OP que veio inteira',async t=>{
+ const f=await emailFixture(t),id='consumo:a-bc12',op='19000009011',other='19000009021',{packMovements,unpackMovements}=await import('../lib/mb51-file.ts'),{REOPENED}=await import('../lib/op-auto-status.ts');
+ const {withAuto,applyOpAuto}=require(temp+'/worker/op-auto.cjs'),{askRecheck,reopenRule}=require(temp+'/worker/stock-updater.cjs');
+ const state=async()=>JSON.parse((await f.db.prepare('SELECT payload FROM stock_updater_state').first()).payload);
+ const move=(order,item,quantity)=>({Ordem:order,Material:'10000001-00',Quantidade:quantity,'Tipo de movimento':'261',Centro:'BR02','Data de lançamento':'2026-12-23','Doc.material':'4900000009','Item doc.material':item}),parts=await packMovements([move(op,1,-1),move(other,2,-4)]);
+ const send=data=>f.api({action:'mb51-file',at:new Date().toISOString(),parts,rows:2,orders:[op],version:'new',...data});
+ assert.equal((await f.api({action:'mb51-file',at:new Date().toISOString(),parts,rows:2,orders:[op],version:'new'},{role:'viewer',via:'password'})).status,403);
+ for(const bad of [{at:'ontem'},{at:'1999-01-01T00:00:00Z'},{parts:[]},{parts:['<script>']},{parts:['A'.repeat(80_001)]},{parts:Array(101).fill('QUJD')},{rows:0},{rows:1.5},{rows:9e9},{version:null}])assert.equal((await send(bad)).status,400,JSON.stringify(bad).slice(0,60));
+ // Verde que a tela não provou: com a OP inteira no arquivo, e mais novo que a marcação, ela volta.
+ await f.api({action:'email-bom',dataset:id,on:true});await storage.updateOpStatus(f.db,id,op,'complete');await askRecheck(f.db,[op,other]);
+ const reason=REOPENED+', mas falta 1 material na MB51',post=async(options)=>{const result=await applyOpAuto(f.db,id,[{op,status:'waiting',reason}],{...options,rule:()=>reopenRule(f.db,id)});return [result.applied.length,result.recheck];};
+ f.at('2026-12-23T10:00:00-03:00');const at=new Date().toISOString();
+ assert.equal((await send({orders:[]})).status,200);assert.deepEqual(await post({fileAt:at}),[0,[op]],'veio incompleta: só pede a leitura');
+ const file=await storage.read(f.db,'sap:mb51-arquivo');assert.equal((await send({})).status,400,'outra aba enviou antes: não grava por cima');
+ f.at('2026-12-23T10:01:00-03:00');const later=new Date().toISOString();assert.deepEqual(await (await send({version:file.version,orders:[op,'19000000000']})).json(),{ok:true,readAt:later,orders:1},'OP que não é do site fica de fora');
+ assert.deepEqual([(await state()).recheck,(await state()).mb51Read],[[other],undefined],'sai da fila de releitura, e a leitura do robô não muda');
+ assert.deepEqual(await post({fileAt:at}),[0,[]],'aba com o arquivo anterior não decide');assert.deepEqual(await post({readAt:later}),[0,[]]);
+ assert.deepEqual(await post({fileAt:later}),[1,[]]);assert.equal((await withAuto(f.db,id,await storage.listOpStatuses(f.db,id))).statuses[op].status,'waiting');
+ // Sem o robô e sem a planilha, o BOM × OP lê só o arquivo; a rota devolve a leitura compactada.
+ const env={DB:f.db,PORTAL_PASSWORD:'senha-de-teste-longa',SESSION_SECRET:'x'.repeat(40),ASSETS:{fetch:async()=>new Response('')}};
+ const login=await handler.fetch(new Request(origin+'/auth/login',{method:'POST',redirect:'manual',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({password:env.PORTAL_PASSWORD})}),env),Cookie=login.headers.get('set-cookie').split(';')[0];
+ const get=url=>handler.fetch(f.req(url,undefined,{Cookie}),env),answer=await get('/api/automatic?id=consumo:arquivo&source=arquivo');
+ assert.deepEqual([answer.headers.get('X-Source-Format'),answer.headers.get('X-Source-Read-At')],['portal-mb51-gz',later]);assert.deepEqual((await unpackMovements((await answer.json()).parts,[other])).map(row=>[row.Ordem,row.Quantidade]),[[other,-4]]);
+ assert.ok((await (await get('/api/op-status?id='+encodeURIComponent(id))).json()).mb51At>=later,'o BOM × OP aberto relê sozinho');
+ const real=globalThis.fetch;t.after(()=>{globalThis.fetch=real;});
+ globalThis.fetch=async url=>String(url).includes('source=arquivo')?get(String(url)):Response.json({error:'Fora do ar.'},{status:502});
+ const joined=await readAutomatic(await storage.read(f.db,id));assert.equal(joined.rows[0].consumption[op],1);assert.deepEqual(joined.mb51Sources.map(source=>[source.label,source.readAt]),[['Arquivo enviado',later]]);
+ globalThis.fetch=real;
+ // Arquivo mais velho entra depois: soma, mas a hora mostrada continua a do mais novo.
+ assert.equal((await send({version:(await storage.read(f.db,'sap:mb51-arquivo')).version,at:'2026-12-20T10:00:00Z'})).status,200);assert.equal((await storage.read(f.db,'sap:mb51-arquivo')).readAt,later);
+ f.at('2026-12-23T10:05:00-03:00');await send({version:(await storage.read(f.db,'sap:mb51-arquivo')).version,at:'2027-05-01T00:00:00Z'});assert.equal((await state()).mb51File.at,new Date().toISOString(),'relógio adiantado não vale');
+});
+
 test('MIGO guiada: a mesma fila do robô, sem a espera de 24 horas, e a OP feita à mão sai até a MB51 seguinte',async t=>{
  const f=await emailFixture(t),id='consumo:a-bc12',open='19000009011';
  const guide=async()=>(await stockUpdaterRoute(f.req('/api/stock-updater?report=GUIDE'),f.db,admin)).json(),robot=async()=>(await (await stockUpdaterRoute(f.req('/api/stock-updater?report=MIGO'),f.db,admin)).json()).orders.map(order=>order.op);

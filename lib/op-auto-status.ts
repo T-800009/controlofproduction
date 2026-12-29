@@ -52,5 +52,8 @@ export function autoStatuses({line,statuses,...input}:Input&{line?:LineBom|null}
 export function unprovenOrders({statuses,...input}:Input):string[]{
  return [...tallyOrders(input)].filter(([op,item])=>statuses[op]?.status==='complete'&&item.total>0&&!item.ok&&!item.manual&&!item.missing).map(([op])=>op);
 }
-/** Hora da MB51 do robô que está nesta tela. */
-export const sapReadAt=(data:{mb51Sources?:{label:string;readAt:string}[]})=>data.mb51Sources?.find(source=>source.label==='Conector SAP')?.readAt||'';
+/** Hora da MB51 do robô e da enviada em arquivo que estão nesta tela. */
+export function sapReadAt(data:{mb51Sources?:{label:string;readAt:string}[]}):{readAt:string;fileAt:string}{
+ const at=(label:string)=>data.mb51Sources?.find(source=>source.label===label)?.readAt||'';
+ return {readAt:at('Conector SAP'),fileAt:at('Arquivo enviado')};
+}

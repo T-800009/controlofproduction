@@ -1,5 +1,6 @@
 import {mergeMb51} from './mb51-merge.ts';
 import {loadLocalMb51} from './mb51-local-store.ts';
+import {FILE_FORMAT,FILE_LABEL,unpackMovements} from './mb51-file.ts';
 import {zeroOrders,kobTotals,reconcileKob} from './kob-consumption.ts';
 import {buildAnaMigos,type AnaMigoPair,type AnaMigos} from './ana-migos.ts';
 import {convert,validateRows,type Dataset,type Row} from './materials.ts';
@@ -127,6 +128,23 @@ async function consumptionSource(url:string){
  return {rows:decodeSource(response.text,response.format,'consumo'),orders:null,origin:'Google Sheets',readAt};
 }
 
+/** A MB51 que o ADM enviou pelo site; null quando não há. */
+export async function readMb51File(ops?:readonly string[]):Promise<{rows:Row[];readAt:string;version:string}|null>{
+ const response=await fetchSource('/api/automatic?id=consumo:arquivo&source=arquivo');
+ if(!response.ok)throw sourceError(response);
+ if(response.format!==FILE_FORMAT)return null;
+ const {parts,version}=JSON.parse(response.text) as {parts:string[];version:string};
+ return parts.length?{rows:await unpackMovements(parts,ops),readAt:response.readAt,version}:null;
+}
+/** Só a MB51 que o robô leu no SAP, para saber o que o site já conhece. Vazia apenas quando ele nunca enviou uma. */
+export async function readRobotMb51():Promise<Row[]>{
+ const response=await fetchSource('/api/automatic?id=consumo:arquivo&source=sap');
+ if(response.status===404)return [];
+ if(!response.ok||response.format!=='portal-mb51')throw sourceError(response);
+ const {rows}=JSON.parse(response.text);
+ if(!Array.isArray(rows))throw Error('A leitura da MB51 do SAP está incompleta.');
+ return rows;
+}
 /** Read the existing MB51 source, without recomputing the BOM or using KOB1. */
 export async function readPcpMigos(op:string):Promise<PcpMigos>{
  if(!validPcpOrder(op))throw Error('Informe o número completo da OP.');
@@ -226,6 +244,8 @@ export async function readBomMb51(base:Dataset):Promise<Dataset>{
   try{const google=await consumptionSource(url+'&source=google');add(google.rows,'Google Sheets',google.readAt);}
   catch(error){notes.push('Google Sheets: '+(error as Error).message);}
  }
+ try{const file=await readMb51File(base.ops||[]);if(file?.rows.length)add(file.rows,FILE_LABEL,file.readAt);}
+ catch(error){notes.push(FILE_LABEL+': '+(error as Error).message);}
  if(!parts.length)throw Error(notes[0]||'Não foi possível ler a MB51.');
  const merged=mergeMb51(parts);
  for(const part of merged.perSource)if(part.error)notes.push(part.label+': '+part.error);

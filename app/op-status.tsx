@@ -54,7 +54,7 @@ export function useOpStatuses(dataset:string|null){
   finally{if(gen===generation.current){writeInFlight.current=false;setSaving('');}}
  }
  /** A tela acabou de ler a MB51: aplica o que ela prova, sem esperar a próxima rodada do robô. */
- async function saveAuto(changes:AutoStatus[],proof:{check:string[];readAt:string}):Promise<AutoStatus[]>{
+ async function saveAuto(changes:AutoStatus[],proof:{check:string[];readAt:string;fileAt:string}):Promise<AutoStatus[]>{
   if(!dataset||!canEdit||writeInFlight.current||!changes.length&&!proof.check.length)return [];
   const gen=generation.current;writeInFlight.current=true;
   try{

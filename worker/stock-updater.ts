@@ -2,11 +2,12 @@ import type {PortalDatabase} from './database';
 import {schemaGate} from './schema-gate.ts';
 import {sameOrigin,type Access} from './auth';
 import {allowRequest} from './rate-limit';
-import {ensureSchema,list,listOpStatuses,read,save,saveSapMb51,updateManualChecks,updateOpStatuses,SAP_MB51_ID} from './storage';
+import {ensureSchema,list,listOpStatuses,read,save,saveMb51File,saveSapMb51,updateManualChecks,updateOpStatuses,SAP_MB51_ID} from './storage';
 import {cooisRows,readLineOrders,refreshLineOrders,type CooisReader} from './line-orders';
 import {co11nResult,latestCo11n,listCo11n,saveCo11n} from './co11n';
 import type {LineSnapshot} from '../lib/line-orders.ts';
 import {orderKey} from '../lib/mb51-evidence.ts';
+import {FILE_MAX_PARTS,FILE_MAX_ROWS,FILE_PART} from '../lib/mb51-file.ts';
 import {consolidateBomRows} from '../lib/report';
 import {opItemMaterialKey,rowAppliesToOp} from '../lib/op-items';
 import {manualCheckKey} from '../lib/warehouse';
@@ -59,6 +60,8 @@ type State={
   extra?:ExtraSettings;
   /** OPs que a última MB51 releu de verdade; as concluídas ficam com a leitura antiga. */
   mb51Read?:{at:string;orders:string[]};
+  /** O mesmo para a MB51 enviada em arquivo: só as OPs que ela trouxe inteiras. */
+  mb51File?:{at:string;orders:string[]};
   /** Primeiro estorno confirmado pelo SAP: libera o automático. */
   extraProvenAt?:string;
 };
@@ -614,7 +617,7 @@ async function emailLists(db:PortalDatabase){
 /** O que a situação automática precisa saber antes de tirar o verde de uma OP. */
 export async function reopenRule(db:PortalDatabase,dataset:string):Promise<ReopenRule>{
   const {state}=await current(db),bom=(await bomRoster(db,new Set(await postedLately(db,state.email)))).find(entry=>entry.dataset===dataset);
-  return {production:!!bom&&inProduction(bom,state.email?.production),read:state.mb51Read};
+  return {production:!!bom&&inProduction(bom,state.email?.production),read:state.mb51Read,file:state.mb51File};
 }
 /** OPs verdes que a próxima MB51 do robô relê, para a cor sair de uma leitura nova. */
 export async function askRecheck(db:PortalDatabase,ops:string[]){
@@ -638,10 +641,26 @@ async function lastResults(db:PortalDatabase):Promise<Map<string,OrderLast>>{
     FROM migo_simulations m,json_each(m.payload,'$.results') r WHERE m.payload LIKE '%"post":true%' AND m.created_at>=? GROUP BY json_extract(r.value,'$.op')`).bind(since).all<OrderLast&{op:string}>().catch(()=>({results:[] as (OrderLast&{op:string})[]}));
   return new Map(rows.results.map(({op,at,status,message,document})=>[String(op),{at,status,message:cleanText(message||'',200),...(document?{document}:{})}]));
 }
+/** MB51 enviada na tela: guarda compactada e anota de quais OPs ela é a leitura mais nova. A do robô não muda. */
+async function keepMb51File(db:PortalDatabase,data:Record<string,unknown>){
+  const {at,parts,rows,version}=data,time=typeof at==='string'?Date.parse(at):NaN;
+  if(!Number.isFinite(time)||time<Date.parse('2020-01-01'))throw new UpdateError('Não sei de quando é esta MB51. Exporte de novo do SAP.');
+  if(!Array.isArray(parts)||!parts.length||parts.length>FILE_MAX_PARTS||parts.some(part=>typeof part!=='string'||!part||part.length>FILE_PART||!/^[A-Za-z0-9+/]+={0,2}$/.test(part)))throw new UpdateError('A MB51 chegou incompleta. Envie de novo.');
+  if(!Number.isInteger(rows)||(rows as number)<1||(rows as number)>FILE_MAX_ROWS||typeof version!=='string')throw new UpdateError('A MB51 chegou incompleta. Envie de novo.');
+  await ensureSchema(db);
+  const known=new Set((await list(db)).flatMap((bom:any)=>bom.version!=='seed'&&Array.isArray(bom.ops)?bom.ops.map(orderKey):[]));
+  const orders=[...new Set((Array.isArray(data.orders)?data.orders:[]).map(String))].filter(op=>known.has(op));
+  // Relógio do computador adiantado não pode deixar a leitura no futuro.
+  const readAt=new Date(Math.min(time,Date.now())).toISOString(),last=(await current(db)).state.mb51File;
+  await saveMb51File(db,parts as string[],last&&last.at>readAt?last.at:readAt,rows as number,version);
+  const asked=new Set(orders);
+  await mutate(db,state=>{state.mb51File={at:readAt,orders};state.recheck=state.recheck?.filter(op=>!asked.has(op));});
+  return {ok:true,readAt,orders:orders.length};
+}
 /** Feitas à mão que nenhuma MB51 releu depois; com a leitura nova, quem decide é o consumo real. Uma semana é o teto. */
 function waitingRead(state:State):Record<string,string>{
-  const read=state.mb51Read,known=new Set(read?.orders||[]);
-  return Object.fromEntries(Object.entries(state.migoDone||{}).filter(([op,at])=>Date.now()-Date.parse(at)<7*DROP_DAY&&!(read&&read.at>at&&known.has(op))));
+  const reads=[state.mb51Read,state.mb51File].flatMap(read=>read?[{at:read.at,orders:new Set(read.orders)}]:[]);
+  return Object.fromEntries(Object.entries(state.migoDone||{}).filter(([op,at])=>Date.now()-Date.parse(at)<7*DROP_DAY&&!reads.some(read=>read.at>at&&read.orders.has(op))));
 }
 /** Fila da MIGO guiada: a mesma do robô, sem a espera de 24 horas, que é só para ele não repetir erro. */
 async function guideQueue(db:PortalDatabase){
@@ -1197,6 +1216,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
       return response(await mutate(db,state=>{state.email={...state.email,enabled,to,cc,...(data.hour!==undefined?{hour:Number(data.hour)}:{})};return publicState(state);}));
     }
     if(data.action==='email-bom')return response(await setProduction(db,data));
+    if(data.action==='mb51-file')return response(await keepMb51File(db,data));
     if(data.action==='migo-done'){
       const op=String(data.op??'');
       if(!/^\d{8,16}$/.test(op)||typeof data.on!=='boolean')throw new UpdateError('Informe a OP que foi lançada.');

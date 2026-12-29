@@ -5,6 +5,7 @@ import MigoSimulation from './migo-simulation';
 import BomEmail from './bom-email';
 import OrderAudit from './order-audit';
 import MigoGuide from './migo-guide';
+import {useMb51Upload} from './mb51-upload';
 import {ROUND_EVENT} from './auto-round';
 import Co11nPanel from './co11n-panel';
 import {clearAutomaticCache} from '@/lib/automatic-worker-client';
@@ -20,13 +21,15 @@ const formatNumber=(value:number)=>value.toLocaleString('pt-BR');
 const formatDate=(value:string)=>new Date(value).toLocaleString('pt-BR');
 /** O que o fim da rodada mudou na situação das OPs. */
 function OrderStatusRound({status,busy,change}:{status:UpdaterStatus|null;busy:boolean;change:(data:unknown)=>Promise<void>}){
-  const last=status?.statusRound;
+  const last=status?.statusRound,upload=useMb51Upload();
   async function check(){await change({action:'status-now'});window.dispatchEvent(new Event(ROUND_EVENT));}
   return <section className="sap-updater-panel" aria-label="Situação das OPs">
     <h2>Situação das OPs</h2>
     <p>O portal confere cada OP com a MB51: <b>verde</b> se todos os materiais da BOM estão consumidos ou com OK manual, <b>amarela</b> se falta algum. Só fica Não iniciada a OP sem nenhum consumo e sem chassi na linha.</p>
-    <p>Roda no fim de cada rodada, ao abrir o BOM × OP e no botão abaixo. Uma OP verde só volta para amarela se a BOM estiver marcada em produção e depois que o robô ler essa OP de novo no SAP.</p>
-    <div className="sap-updater-buttons"><button type="button" disabled={busy} onClick={()=>void check()}>Conferir todas as OPs agora</button></div>
+    <p>Roda no fim de cada rodada, ao abrir o BOM × OP e nos botões abaixo. Uma OP verde só volta para amarela se a BOM estiver marcada em produção e uma MB51 mais nova trouxer essa OP inteira.</p>
+    <p>Exportou a MB51 no SAP? Envie o arquivo: o site compara os itens de cada OP com a BOM, decide se a situação muda e mostra o que encontrou. Não depende do robô.</p>
+    <div className="sap-updater-buttons">{upload.button}<button type="button" disabled={busy||upload.working} onClick={()=>void check()}>Conferir todas as OPs agora</button></div>
+    {upload.outcome}
     <p role="status">{!last?'Nenhuma rodada ainda. Precisa de uma aba do portal aberta com a senha de ADM.':`Última rodada em ${formatDate(last.at)}: ${last.waiting+last.complete?`${last.waiting} em Aguardando Warehouse e ${last.complete} em Concluída.`:'nenhuma OP mudou.'}`}</p>
     {!!last?.failed.length&&<p className="notice danger" role="alert">BOM não lida nesta rodada: {last.failed.join('; ')}</p>}
   </section>;

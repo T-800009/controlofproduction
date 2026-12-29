@@ -294,7 +294,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   if(!isAdmin||!checksReady||checksSaving||!auditReady||busy||opStatus.loading||opStatus.saving||!opStatus.canEdit||!data.mb51Sources?.length||autoTried.current===key)return;
   autoTried.current=key;
   const input={rows:mb51Report.allRows,ops:data.ops||[],statuses:opStatus.states,checks:manualChecks};
-  void opStatus.saveAuto(autoStatuses(input),{check:unprovenOrders(input),readAt:sapReadAt(data)}).then(applied=>{
+  void opStatus.saveAuto(autoStatuses(input),{check:unprovenOrders(input),...sapReadAt(data)}).then(applied=>{
    const green=applied.filter(change=>change.status==='complete').length,yellow=applied.length-green;
    if(yellow)toast.info(yellow===1?'1 OP ficou amarela: falta material.':`${yellow} OPs ficaram amarelas: falta material.`);
    if(green)toast.success(green===1?'1 OP ficou verde: nada em falta.':`${green} OPs ficaram verdes: nada em falta.`);

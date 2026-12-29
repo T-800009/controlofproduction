@@ -288,8 +288,8 @@ test('BOM × OP automática não consulta ZPP009, KOB1 ou SCRAP, mesmo com proje
   };
   const projected=plan([zpp(one,'11242550-00',8),zpp(one,'12048739-00',18,'M')]);
   const data=await readAutomatic(projected);
-  // Conector SAP + aba MB51 do Google: as duas leituras são unidas.
-  assert.equal(calls.length,2);assert.ok(calls[1].includes('source=google'));
+  // Conector SAP + aba MB51 do Google + arquivo enviado pelo ADM: as leituras são unidas.
+  assert.equal(calls.length,3);assert.ok(calls[1].includes('source=google'));assert.ok(calls[2].includes('source=arquivo'));
   assert.equal(data.sapPlanning,undefined);
   assert.equal(data.scrap,undefined);
   assert.deepEqual(data.rows.map(r=>r.material),base.rows.map(r=>r.material));

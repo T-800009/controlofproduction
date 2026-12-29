@@ -23,9 +23,10 @@ export async function withAuto<T extends Listed>(db:PortalDatabase,dataset:strin
     return [op,mark&&mark.status===entry.status&&mark.at===entry.updatedAt?{...entry,auto:mark.reason}:entry];
   }))};
 }
-/** A BOM está em produção? E quais OPs a última MB51 do robô leu, e quando. */
-export type ReopenRule={production:boolean;read?:{at:string;orders:string[]}};
-type Options={/** Verdes sem prova na tela: só pede a leitura. */check?:unknown;/** Hora da MB51 do robô usada na conta. */readAt?:unknown;rule?:()=>Promise<ReopenRule>};
+/** A BOM está em produção? E quais OPs a última MB51 leu inteiras, e quando: a do robô e a enviada em arquivo. */
+type Mb51Read={at:string;orders:string[]};
+export type ReopenRule={production:boolean;read?:Mb51Read;file?:Mb51Read};
+type Options={/** Verdes sem prova na tela: só pede a leitura. */check?:unknown;/** Hora da MB51 do robô usada na conta. */readAt?:unknown;/** Hora da MB51 enviada em arquivo usada na conta. */fileAt?:unknown;rule?:()=>Promise<ReopenRule>};
 /**
  * Grava a situação que os dados provam. O que a equipe decidiu à mão contra o robô vale:
  * amarela que ele tinha posto verde, e verde que ele tinha reaberto. Verde só volta para
@@ -48,7 +49,8 @@ export async function applyOpAuto(db:PortalDatabase,dataset:string,changes:unkno
   const closedAgain=(op:string)=>{const mark=marks.get(op);return mark?.status==='waiting'&&mark.reason.startsWith(REOPENED);};
   const doubtful=(op:string)=>known.has(op)&&statusOf(op)==='complete'&&!closedAgain(op);
   const rule=wanted.some(change=>change.status==='waiting'&&doubtful(change.op))||check.some(doubtful)?await options.rule?.():undefined;
-  const readNow=new Set(rule?.read?.orders||[]),sameRead=!!rule?.read&&typeof options.readAt==='string'&&Date.parse(options.readAt)>=Date.parse(rule.read.at);
+  // `same`: a conta foi feita com essa leitura, e não com uma cópia mais velha que ficou aberta.
+  const reads=([[rule?.read,options.readAt],[rule?.file,options.fileAt]] as const).flatMap(([read,used])=>read?[{at:Date.parse(read.at),orders:new Set(read.orders),same:typeof used==='string'&&Date.parse(used)>=Date.parse(read.at)}]:[]);
   for(const change of wanted){
     const {op}=change,current=statusOf(op),mark=marks.get(op);
     if(!known.has(op)||seen.has(op)||change.status===current)continue;
@@ -59,8 +61,9 @@ export async function applyOpAuto(db:PortalDatabase,dataset:string,changes:unkno
       if(current==='waiting'&&mark?.status==='complete')continue;
     }else if(current==='complete'){
       if(!rule?.production||closedAgain(op))continue;
-      if(!readNow.has(op)||Date.parse(rule.read!.at)<=Date.parse(statuses[op].updatedAt)){recheck.push(op);continue;}
-      if(!sameRead)continue;
+      const proof=reads.filter(read=>read.orders.has(op)&&read.at>Date.parse(statuses[op].updatedAt));
+      if(!proof.length){recheck.push(op);continue;}
+      if(!proof.some(read=>read.same))continue;
     }else if(change.weak&&mark)continue;
     applied.push(change);
   }
