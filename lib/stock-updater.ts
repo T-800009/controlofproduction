@@ -17,7 +17,7 @@ export type EmailFile={name:string;data:string;cid?:string};
 export type EmailJob={test?:boolean;statusOnly?:boolean;dataset?:string;name?:string;mail?:string};
 /** Rodada terminada, esperando um portal aberto como ADM atualizar a situação das OPs e, com `mail`, montar os e-mails do dia. */
 export type RoundRequest={id:string;at:string;mail:boolean;/** Pedido pela tela: só os e-mails que faltam hoje, sem procurar consumo extra. */only?:boolean;tab?:string;claimedAt?:string;openedAt?:string;done:string[]};
-export type EmailSettings={enabled:boolean;to:string[];cc:string[];/** Sai depois da primeira rodada completa a partir desta hora. */hour?:number;/** Dia (Brasília) do último envio de cada BOM: um por dia. */days?:Record<string,string>;/** BOMs que o ADM marcou (true) ou desmarcou (false) como em produção. */production?:Record<string,boolean>;/** Começo do último envio do dia. */sentAt?:string;/** O que já saiu na rodada atual; empty = em produção, mas sem OP para mostrar. */run?:{sent:string[];failed:string[];empty?:string[]};last?:{at:string;status:'sent'|'skipped'|'failed';message:string}};
+export type EmailSettings={enabled:boolean;to:string[];cc:string[];/** Sai depois da primeira rodada completa a partir desta hora. */hour?:number;/** Dia (Brasília) do último envio de cada BOM: um por dia. */days?:Record<string,string>;/** BOMs que o ADM marcou (true) ou desmarcou (false) como em produção. */production?:Record<string,boolean>;/** Começo do último envio do dia. */sentAt?:string;/** O que já saiu na rodada atual; empty = em produção, mas sem OP para mostrar; finished = todas as OPs concluídas, não precisa de e-mail. */run?:{sent:string[];failed:string[];empty?:string[];finished?:string[]};last?:{at:string;status:'sent'|'skipped'|'failed';message:string}};
 /** OP da MIGO, o depósito de onde sai o consumo e a BOM do site a que ela pertence. */
 export type MigoOrder={op:string;depot:string;bom:string;dataset?:string;/** Materiais que o robô estornou por consumo extra: a MIGO não consome de novo. */skip?:string[];/** Veio do BOM × VIN, e não da marca amarela. */line?:boolean;forecast?:boolean;/** Entrou pela escolha de 10, 20, 30 ou todas: sem marca amarela e fora do BOM × VIN. */extra?:boolean;/** Estava Concluída e a conferência achou falta. */reopened?:boolean};
 /** Quais OPs de BC12 e BC10 a MIGO pega: só as amarelas, até o último chassi do BOM × VIN, as próximas 10/20/30 ou todas as abertas. */
@@ -41,6 +41,8 @@ export type MigoSchedule={enabled:boolean;nextAt:string;lastQueuedAt?:string;pos
 export type MigoHold={at:string;message:string};
 /** Uma BOM na lista "Em produção" do e-mail. */
 export type EmailBomStatus={dataset:string;name:string;on:boolean;ops:number;waiting:number;complete:number;sent:boolean};
+/** Com todas as OPs concluídas não há o que cobrar: a BOM fica sem o e-mail do dia. */
+export const allComplete=(bom:{ops:number;complete:number})=>bom.ops>0&&bom.complete===bom.ops;
 /** Dia e hora em Brasília, onde a rotina do dia começa e termina. */
 export function brazilClock(now=new Date()):{day:string;hour:number}{
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(now).map(part=>[part.type,part.value]));
@@ -48,7 +50,7 @@ export function brazilClock(now=new Date()):{day:string;hour:number}{
 }
 export const EMAIL_HOUR=7;
 /** O que acontece com o e-mail do dia depois de uma MB51 enviada em arquivo. */
-export type FileMail='off'|'sent'|'offline'|'old'|'hour'|'busy'|'started';
+export type FileMail='off'|'sent'|'finished'|'offline'|'old'|'hour'|'busy'|'started';
 /** O que a última rodada mudou na situação das OPs. */
 export type StatusRound={at:string;waiting:number;complete:number;failed:string[]};
 export const STOCK_SCHEDULE_HOURS=[1,2,4,5] as const;

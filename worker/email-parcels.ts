@@ -44,5 +44,6 @@ export const showsEmail=(bom:RosterBom)=>bom.waiting+bom.complete>0;
 /**
  * Em produção = recebe o e-mail do dia. Vale a escolha do ADM; sem escolha, a BOM que ainda tem OP
  * em aberto (ou registrada há pouco), menos o BC22, que saiu de linha em 28/12/2026.
+ * Com todas as OPs concluídas, nem a BOM em produção recebe.
  */
 export const inProduction=(bom:RosterBom,chosen?:Record<string,boolean>)=>chosen?.[bom.dataset]??(bom.live&&!/BC22/i.test(bom.name));

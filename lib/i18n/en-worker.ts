@@ -6,6 +6,7 @@ export const text: Record<string, string> = {
   "Esta BOM não está mais cadastrada. Atualize a página.": "This BOM is no longer registered. Refresh the page.",
   "Esta BOM não está marcada como em produção.": "This BOM is not marked as in production.",
   "Ligue o e-mail automático antes de enviar.": "Turn on the automatic email before sending.",
+  "Todas as OPs desta BOM estão concluídas: não precisa de e-mail.": "All orders of this BOM are completed: no email needed.",
   "Nenhum e-mail para enviar hoje.": "No email to send today.",
   "Nenhuma BOM está marcada como em produção.": "No BOM is marked as in production.",
   "Não falta nenhum e-mail hoje para as BOMs em produção.": "No emails are missing today for the BOMs in production.",

@@ -1,6 +1,6 @@
 // PT → EN · GRÁFICO, BOM × OP (pendências), WAREHOUSE, status das OPs, MB51 e SCRAP.
 export const text: Record<string, string> = {
-  "Marcada recebe o e-mail do dia, e o portal pode tirar o verde de uma OP em que falta material. A MIGO não muda.": "A checked BOM gets the daily email, and the portal may turn a green order back when material is missing. MIGO does not change.",
+  "Marcada recebe o e-mail do dia enquanto tiver OP em aberto. Com todas concluídas, não sai mais. O portal também pode tirar o verde de uma OP em que falta material. A MIGO não muda.": "A checked BOM gets the daily email while it has open orders. Once all are completed, it stops. The portal may also turn a green order back when material is missing. MIGO does not change.",
   "1 OP ficou verde: nada em falta.": "1 order turned green: nothing missing.",
   "1 OP ficou amarela: falta material.": "1 order turned yellow: material is missing.",
   "1 OP estava Concluída e voltou para amarela: falta material. O robô não lança nela sozinho. Para liberar, marque a OP como Aguardando Warehouse no BOM × OP.": "1 order was Completed and went back to yellow: material is missing. The robot does not post to it on its own. To release it, mark the order as Waiting for Warehouse in BOM × OP.",
@@ -22,6 +22,9 @@ export const text: Record<string, string> = {
   "Falta enviar hoje": "Not sent yet today",
   "Enviado hoje": "Sent today",
   "Sem OP para mostrar": "No orders to show",
+  "Tudo concluído, sem e-mail": "All completed, no email",
+  "Todas as OPs das BOMs em produção estão concluídas: não precisa de e-mail. Volta a sair se alguma OP voltar a ficar em aberto.": "All orders of the BOMs in production are completed: no email needed. It resumes if an order opens again.",
+  "Todas as OPs das BOMs em produção estão concluídas: não precisa de e-mail.": "All orders of the BOMs in production are completed: no email needed.",
   "Enviar agora o que falta": "Send the missing one now",
   "Os e-mails de hoje já saíram. Os próximos são amanhã.": "Today's emails have been sent. The next ones are tomorrow.",
   "Clique em uma OP para ver os materiais. As marcações aparecem para toda a equipe.": "Click an order to see its materials. Marks are visible to the whole team.",

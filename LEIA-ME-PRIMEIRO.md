@@ -10,6 +10,15 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-232 — BOM com tudo concluído não manda e-mail
+
+- **E-mail automático do BOM × OP:** quando todas as OPs da BOM estão Concluídas, ela não recebe mais o e-mail do dia, mesmo marcada em produção. A situação conferida na própria rodada já conta.
+- **Volta sozinho** se uma OP voltar para Aguardando Warehouse ou se entrar OP nova na BOM.
+- Em **Atualizar saldos**, a BOM aparece como "Tudo concluído, sem e-mail". O botão "Enviar por e-mail" do BOM × OP e o teste continuam funcionando.
+- Não precisa baixar o conector de novo por causa desta versão.
+
+---
+
 # MB51-231 — Robô lê a MB51 com o layout que a pessoa usa
 
 **Conector novo:** baixe de novo em Atualizar saldos.

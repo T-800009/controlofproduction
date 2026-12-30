@@ -32,7 +32,7 @@ export async function finishRound(id:string,tab:string){
   const claim=()=>requestJson(ENDPOINT,{action:'round-claim',id,tab}) as Promise<Taken>;
   const taken=await claim(),posted=new Set(taken.posted);
   const saved=send.savedPeople(),people=saved.to?saved:{to:taken.to.join('; '),cc:taken.cc.join('; ')},{sender}=send.readPeople();
-  const failed:string[]=[],unread:string[]=[],empty:string[]=[],recheck:string[]=[];let sent=0,waiting=0,complete=0,touched=Date.now();
+  const failed:string[]=[],unread:string[]=[],empty:string[]=[],finished:string[]=[],recheck:string[]=[];let sent=0,waiting=0,complete=0,touched=Date.now();
   send.freshSources();
   for(const bom of taken.boms){
     let step=unread;
@@ -46,6 +46,8 @@ export async function finishRound(id:string,tab:string){
       if(!wanted)continue;
       // Em produção, mas sem OP marcada: não há o que mostrar, e a tela diz qual BOM ficou sem e-mail.
       if(!marked('waiting')&&!marked('complete')){empty.push(bom.name);continue;}
+      // Tudo concluído, já com a situação desta rodada: não precisa mais de e-mail.
+      if(sources.ops.length&&sources.ops.every(op=>sources.statuses[op]?.status==='complete')){finished.push(bom.name);continue;}
       step=failed;
       const mail=await send.graficoParcel(sources,sender);
       await requestJson(ENDPOINT,{action:'email-queue',id,tab,dataset:bom.dataset,subject:mail.subject,html:mail.html,files:mail.files,...people},120_000);
@@ -65,7 +67,7 @@ export async function finishRound(id:string,tab:string){
       await requestJson(ENDPOINT,{action:'extra-start',id,tab,items:scan.items,short:scan.short});
     }catch(error){unread.push(`Consumo extra (${(error as Error).message})`);}
   }
-  await requestJson(ENDPOINT,{action:'round-done',id,tab,failed,unread,empty,recheck,waiting,complete});
+  await requestJson(ENDPOINT,{action:'round-done',id,tab,failed,unread,empty,finished,recheck,waiting,complete});
   return {sent,failed,waiting,complete};
 }
 

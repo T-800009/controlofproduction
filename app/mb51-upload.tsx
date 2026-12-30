@@ -92,6 +92,7 @@ const MAIL:Record<Exclude<FileMail,'hour'>,string>={
   offline:'Falta abrir o robô (Atualizar Saldos) no Windows para usar o Outlook. Não precisa do SAP. Assim que ele conectar, o e-mail sai sozinho, ainda hoje.',
   old:'O robô aberto é antigo e não envia o e-mail. Baixe o atual nesta página; quando ele conectar, o e-mail sai sozinho, ainda hoje.',
   busy:'O robô está terminando outra tarefa. O e-mail sai sozinho em seguida.',
+  finished:'Todas as OPs das BOMs em produção estão concluídas: não precisa de e-mail.',
   sent:'Os e-mails de hoje já saíram. O site manda um por BOM em cada dia.',
   off:'O e-mail automático está desligado. Ligue em E-mail do BOM × OP, logo abaixo.',
 };

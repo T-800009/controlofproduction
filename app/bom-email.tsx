@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {requestJson} from '@/lib/api';
 import {externalRecipients,parseRecipients} from '@/lib/email-recipients';
-import {EMAIL_HOUR,type EmailBomStatus,type UpdaterStatus} from '@/lib/stock-updater';
+import {allComplete,EMAIL_HOUR,type EmailBomStatus,type UpdaterStatus} from '@/lib/stock-updater';
 import {ROUND_EVENT} from './auto-round';
 import {freshSources,graficoParcel,loadGraficoSources,readPeople,savedPeople,savePeople,type GraficoParcel} from './grafico-send';
 
@@ -36,7 +36,7 @@ export default function BomEmail({status,busy,change,connected}:{status:UpdaterS
     },(e:Error)=>{if(alive)setError(e.message);});
     return ()=>{alive=false;};
   },[loaded,step]);
-  const pending=production.filter(item=>item.on&&!item.sent&&item.ops),missing=pending.filter(item=>item.waiting+item.complete>0);
+  const pending=production.filter(item=>item.on&&!item.sent&&item.ops&&!allComplete(item)),finished=!pending.length&&production.some(item=>item.on&&!item.sent&&allComplete(item)),missing=pending.filter(item=>item.waiting+item.complete>0);
   async function mark(item:EmailBomStatus,on:boolean){
     const paint=(value:boolean)=>setProduction(list=>list.map(entry=>entry.dataset===item.dataset?{...entry,on:value}:entry));
     setMarking(item.dataset);setError('');paint(on);
@@ -73,11 +73,11 @@ export default function BomEmail({status,busy,change,connected}:{status:UpdaterS
     </div>
     {production.length>0&&<fieldset className="email-boms">
       <legend>BOMs em produção</legend>
-      <p>Marcada recebe o e-mail do dia, e o portal pode tirar o verde de uma OP em que falta material. A MIGO não muda.</p>
+      <p>Marcada recebe o e-mail do dia enquanto tiver OP em aberto. Com todas concluídas, não sai mais. O portal também pode tirar o verde de uma OP em que falta material. A MIGO não muda.</p>
       <ul>{production.map(item=><li key={item.dataset}>
         <label><input type="checkbox" checked={item.on} disabled={!!marking} onChange={e=>void mark(item,e.target.checked)}/><b>{item.name}</b></label>
         <span>{bomNote(item).map(part=><i key={part}>{part}</i>)}</span>
-        <em className={item.sent?'is-sent':undefined}>{item.sent?'Enviado hoje':!item.on?'Fora do e-mail':!(item.waiting+item.complete)?'Sem OP para mostrar':saved?.enabled?'Falta enviar hoje':'Recebe o e-mail'}</em>
+        <em className={item.sent?'is-sent':undefined}>{item.sent?'Enviado hoje':!item.on?'Fora do e-mail':allComplete(item)?'Tudo concluído, sem e-mail':!(item.waiting+item.complete)?'Sem OP para mostrar':saved?.enabled?'Falta enviar hoje':'Recebe o e-mail'}</em>
       </li>)}</ul>
       {saved?.enabled&&pending.length>0&&<button type="button" disabled={busy||running||!!marking||!connected||!ready||saved.waiting} onClick={()=>void sendMissing()}>{pending.length===1?'Enviar agora o que falta':`Enviar agora os ${pending.length} que faltam`}</button>}
     </fieldset>}
@@ -89,7 +89,7 @@ export default function BomEmail({status,busy,change,connected}:{status:UpdaterS
       <button type="button" disabled={!!working||!bom} aria-expanded={!!preview} onClick={show}>{preview?'Fechar prévia':'Ver como fica'}</button>
       <button type="button" disabled={!!working||busy||running||!connected||!ready||!bom} onClick={test}>Enviar teste para mim</button>
     </div>
-    <p role="status">{working||(saved?.held?connected?`O e-mail de hoje está na fila. Sai sozinho a partir das ${String(saved.hour).padStart(2,'0')}:00, assim que o robô estiver livre.`:'O e-mail de hoje só espera o robô. Abra o Atualizar Saldos no Windows. Não precisa do SAP.':!connected?'Aguardando conexão do Windows.':!ready?'Baixe o conector Windows atual: ele envia os gráficos e a planilha.':saved?.waiting?'A rodada terminou. Montando os e-mails…':saved?.enabled?saved.sentToday?missing.length?`Hoje ainda falta: ${missing.map(item=>item.name).join(', ')}. Sai no fim da próxima rodada completa ou ao enviar a MB51 nova.`:'Os e-mails de hoje já saíram. Os próximos são amanhã.':`O e-mail de hoje sai depois da primeira rodada completa ou da MB51 que você enviar, a partir das ${String(saved.hour).padStart(2,'0')}:00.`:'Desligado.')}
+    <p role="status">{working||(saved?.held?connected?`O e-mail de hoje está na fila. Sai sozinho a partir das ${String(saved.hour).padStart(2,'0')}:00, assim que o robô estiver livre.`:'O e-mail de hoje só espera o robô. Abra o Atualizar Saldos no Windows. Não precisa do SAP.':!connected?'Aguardando conexão do Windows.':!ready?'Baixe o conector Windows atual: ele envia os gráficos e a planilha.':saved?.waiting?'A rodada terminou. Montando os e-mails…':saved?.enabled?saved.sentToday?missing.length?`Hoje ainda falta: ${missing.map(item=>item.name).join(', ')}. Sai no fim da próxima rodada completa ou ao enviar a MB51 nova.`:'Os e-mails de hoje já saíram. Os próximos são amanhã.':finished?'Todas as OPs das BOMs em produção estão concluídas: não precisa de e-mail. Volta a sair se alguma OP voltar a ficar em aberto.':`O e-mail de hoje sai depois da primeira rodada completa ou da MB51 que você enviar, a partir das ${String(saved.hour).padStart(2,'0')}:00.`:'Desligado.')}
       {!working&&saved?.last&&` ${LAST[saved.last.status]} em ${new Date(saved.last.at).toLocaleString('pt-BR')}: ${saved.last.message}`}</p>
     {error&&<p className="notice danger" role="alert">{error}</p>}
     {preview&&<div className="shortage-email-preview"><p><b>Assunto:</b> {preview.subject}</p>{preview.files.some(file=>!file.cid)&&<p><b>Anexo:</b> {preview.files.filter(file=>!file.cid).map(file=>file.name).join(', ')}</p>}<iframe title="Prévia do e-mail do BOM × OP" sandbox="" srcDoc={preview.preview}/></div>}
