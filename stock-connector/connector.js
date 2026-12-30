@@ -29,17 +29,19 @@
   if(el("host").value==="64"&&fs.FileExists(root+"\\Sysnative\\cscript.exe"))host=root+"\\Sysnative\\cscript.exe";
   return host;
  }
- // Login automatico: abre o SAP e entra com o login salvo em Configurar-Automatico.cmd.
- // Sem login salvo, segue como antes (usa a sessao que estiver aberta).
+ // Modo normal: quem abre o SAP e o usuario. O robo procura a sessao dele e espera ate 3 minutos.
+ // So abre e entra sozinho com a opcao marcada na janela e o login salvo em Configurar-Automatico.cmd.
  // Roda por fora: a janela do robo continua respondendo e mostra em que etapa o SAP esta.
  function loginFile(name){try{var path=dataDir+"\\sap-login."+name;return fs.FileExists(path)?read(path).replace(/^\s+|\s+$/g,""):"";}catch(ignore){return "";}}
+ function autoOpen(){return fs.FileExists(dataDir+"\\abrir-sap.txt")&&fs.FileExists(dataDir+"\\sap-login.xml");}
  function autoLogin(id,next){
-  if(!fs.FileExists(dataDir+"\\sap-login.xml")||!fs.FileExists(appDir+"\\sap-login.vbs")){next("");return;}
+  if(!fs.FileExists(appDir+"\\sap-login.vbs")){next("");return;}
+  var open=autoOpen();
   remove(dataDir+"\\sap-login.result");remove(dataDir+"\\sap-login.status");
-  status("Conferindo a sessao SAP (abre e faz login se precisar)...");
+  status(open?"Conferindo a sessao SAP (abre e faz login se precisar)...":"Procurando o SAP que voce abriu...");
   // Falhou ha pouco: por 10 minutos so confere se voce ja entrou no SAP, sem abrir outra tela de login.
-  var process,now=new Date().getTime(),look=!!loginFailed&&now-loginFailed.at<LOGIN_PAUSE;
-  try{process=shell.Exec(quote(cscriptHost())+" //nologo "+quote(appDir+"\\sap-login.vbs")+(look?" /conferir":""));}catch(e){next("O Windows nao iniciou o login do SAP. "+e.message);return;}
+  var process,now=new Date().getTime(),look=open&&!!loginFailed&&now-loginFailed.at<LOGIN_PAUSE;
+  try{process=shell.Exec(quote(cscriptHost())+" //nologo "+quote(appDir+"\\sap-login.vbs")+(look?" /conferir":open?"":" /esperar"));}catch(e){next("O Windows nao iniciou o login do SAP. "+e.message);return;}
   login={id:id,process:process,started:now,sent:now,changed:now,watched:now,stage:"",look:look,next:next};
   login.timer=setInterval(watchLogin,1000);
  }
@@ -86,7 +88,7 @@
  }
  function disconnected(message){token="";remove(tokenFile());if(timer)clearInterval(timer);timer=null;el("setup").className="";status(message);}
  // auto-login: este Windows tem o login do SAP salvo, entao a fila pode continuar depois de uma queda.
- function features(){if(fileMode())return ["email","email-files","inbox"];var list=["migo-sim","migo-post","email","email-files","co11n","inbox","estorno"];if(fs.FileExists(dataDir+"\\sap-login.xml"))list.push("auto-login");return list;}
+ function features(){if(fileMode())return ["email","email-files","inbox"];var list=["migo-sim","migo-post","email","email-files","co11n","inbox","estorno"];if(autoOpen())list.push("auto-login");return list;}
  // O aviso "connection to partner broken" segura o SAP e o robo ate alguem clicar em OK.
  // Quando a tela para de andar, sap-queda.ps1 procura esse aviso, e so ele, e fecha.
  function closeDropNotice(){
@@ -95,7 +97,7 @@
  }
  function dropped(list){for(var i=0;i<list.length;i++)if(list[i]&&list[i].lost===true)return true;return false;}
  function poll(){
-  if(!token||polling||job||login||files||ask||new Date().getTime()<pauseUntil)return;polling=true;
+  if(!token||polling||job||login||files||ask||test||new Date().getTime()<pauseUntil)return;polling=true;
   try{var result=post("/api/stock-updater/agent/poll",{features:features()},token);if(result.job)run(result.job);else if(result.openPortal===true)openPortal();}
   catch(e){if(e.httpStatus===401)disconnected(e.message);else status("Nao foi possivel consultar os pedidos. Nova tentativa em instantes. "+e.message);}
   finally{polling=false;}
@@ -233,6 +235,45 @@
    }
   }catch(e){if(job&&job.file&&!job.timedOut)retryFile(e.message);else if(job){fail(job.id,e.message,job.post);write(job.cancel,"cancel");cleanup();}else status(e.message);}
  }
+ // ---- Testar SAP: mostra o que o proprio SAP responde ao robo. So usa o que ja esta aberto. ----
+ var test=null;
+ function showOpen(){el("opensap").checked=autoOpen();}
+ function setOpen(){
+  var on=el("opensap").checked,path=dataDir+"\\abrir-sap.txt";
+  if(login||job){el("opensap").checked=!on;status("Espere a consulta atual terminar para trocar o modo.");return;}
+  if(on&&!fs.FileExists(dataDir+"\\sap-login.xml")){el("opensap").checked=false;status("Antes, salve o login em Configurar-Automatico.cmd (opcao 1).");return;}
+  if(on)write(path,"1");else remove(path);
+  status(on?"O robo abre o SAP e entra sozinho quando precisar.":"O robo so usa o SAP que voce abrir.");
+ }
+ function keepHost(){try{write(dataDir+"\\host.txt",el("host").value);}catch(ignore){}}
+ function loadHost(){try{var saved=fs.FileExists(dataDir+"\\host.txt")?read(dataDir+"\\host.txt"):"";if(saved==="32"||saved==="64")el("host").value=saved;}catch(ignore){}}
+ function testSap(second){
+  if(job||login||files||test){status("Espere a consulta atual terminar para testar o SAP.");return;}
+  var output=dataDir+"\\teste-sap.txt";
+  if(!fs.FileExists(appDir+"\\Testar-SAP.vbs")){status("Extraia todos os arquivos do ZIP e abra Conectar.cmd de novo.");return;}
+  remove(output);status("Testando o SAP que esta aberto...");
+  try{test={process:shell.Exec(quote(cscriptHost())+" //nologo "+quote(appDir+"\\Testar-SAP.vbs")+" "+quote(output)),output:output,started:new Date().getTime(),first:second||""};}
+  catch(e){test=null;if(second)el("host").value=second;status("O Windows nao iniciou o teste. "+e.message);return;}
+  test.timer=setInterval(watchTest,500);
+ }
+ function watchTest(){
+  if(!test)return;
+  var current=test,late=new Date().getTime()-current.started>60000,text="",code,host=el("host").value;
+  if(current.process.Status===0&&!late)return;
+  clearInterval(current.timer);test=null;
+  if(late&&current.process.Status===0){try{current.process.Terminate();}catch(ignore){}status("O SAP nao respondeu ao teste em 1 minuto. Veja se ele esta com uma janela esperando um clique, feche e teste de novo.");return;}
+  try{text=fs.FileExists(current.output)?read(current.output):"";}catch(ignore){}
+  code=/^([A-Z_]+)\r?\n([\s\S]*)$/.exec(text);
+  if(!code){el("host").value=current.first||host;status("O teste terminou sem resultado. O Windows pode estar bloqueando scripts.");return;}
+  // O SAP nao apareceu neste host: tenta o outro (32 ou 64 bits) uma vez e fica com o que funcionar.
+  if(/^(FECHADO|SCRIPT_LOCAL|SEM_TELA|CAIU)$/.test(code[1])&&!current.first){testSaved=code[2];el("host").value=host==="32"?"64":"32";testSap(host);return;}
+  if(current.first&&code[1]!=="OK"){el("host").value=current.first;code[2]=testSaved;}
+  if(code[1]==="OK")keepHost();
+  if(code[1]==="OK")loginFailed=null;
+  tested=code[2];el("copytest").className="";status(code[2].replace(/\s+$/,""));
+ }
+ var tested="",testSaved="";
+ function copyTest(){try{window.clipboardData.setData("Text",tested);el("copytest").innerText="Resultado copiado";}catch(e){status("Nao consegui copiar. Selecione o texto do resultado.");}}
  // ---- Modo arquivos: o usuario exporta a MB51 e a MB52 no SAP e o robo so le o Excel salvo.
  // Neste modo ele nao abre, nao clica e nao fala com o SAP. ----
  var FILE_AGE=3*3600000,kinds={},files=null,ask=null,skipped=0;
@@ -418,7 +459,7 @@
   token=saved;el("setup").className="hidden";status(fileMode()?"Conexao salva retomada, no modo arquivos. No site, clique em Atualizar tudo e exporte os relatorios quando eu pedir.":"Conexao salva retomada. Aguardando os pedidos do site (o automatico roda pelo intervalo escolhido no site).");
   if(timer)clearInterval(timer);timer=setInterval(poll,10000);poll();
  }
- try{if(fs&&dataDir){showMode();resume();}}catch(e){status(e.message);}
+ try{if(fs&&dataDir){loadHost();showOpen();showMode();resume();}}catch(e){status(e.message);}
  window.onbeforeunload=function(){if(files){var waiting=files.id;endFiles();fail(waiting,"A janela do robo foi fechada enquanto esperava o arquivo.");}closeAsk();if(login){var opening=login.id;endLogin("",true,true);fail(opening,"A janela do conector foi fechada durante o login do SAP.");}if(job){try{write(job.cancel,"cancel");fail(job.id,"A janela do conector foi fechada durante a consulta.",job.post);}catch(ignore){}}token="";};
- window.Connector={connect:connect,openPortal:openPortal,openExports:openExports,setFiles:setFiles,copyOps:copyOps,answer:answer,skipFile:skipFile};
+ window.Connector={connect:connect,openPortal:openPortal,openExports:openExports,setFiles:setFiles,copyOps:copyOps,answer:answer,skipFile:skipFile,testSap:function(){testSap("");},copyTest:copyTest,setOpen:setOpen,keepHost:keepHost};
 }());

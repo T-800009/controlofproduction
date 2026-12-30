@@ -261,7 +261,7 @@ test('conector baixado aponta para o site atual e traz o modo automático',async
  const bytes=Buffer.from(await download.arrayBuffer()),text=bytes.toString('latin1');
  assert.ok(text.includes('var PORTAL='+JSON.stringify(origin)),'PORTAL trocado pela origem');
  assert.ok(!text.includes('wesleyoriginal31'));
- for(const name of ['Configurar-Automatico.cmd','Configurar-Automatico.ps1','sap-login.vbs','sap-queda.ps1'])assert.ok(text.includes(name),name);
+ for(const name of ['Configurar-Automatico.cmd','Configurar-Automatico.ps1','Testar-SAP.cmd','Testar-SAP.vbs','sap-login.vbs','sap-queda.ps1'])assert.ok(text.includes(name),name);
  // O aviso de queda é o único que o robô fecha sozinho, e só pelo texto dele.
  const drop=text.slice(text.indexOf('sap-queda.ps1'));assert.ok(drop.includes("if ($text -notmatch 'connection to partner|partner .+ (broken|not reached)|WSAECONN|WSAETIMEDOUT') { continue }"));
  assert.ok(text.includes('\xef\xbb\xbf# WBYD'),'ps1 com BOM UTF-8');
@@ -1107,15 +1107,15 @@ test('consumo extra no conector: Outlook só para leitura, e o estorno exige 262
 });
 
 /** Janela do conector fora do Windows: arquivos, relógio, processos e site de mentira. */
-function openConnector(job,{mode,disk=[]}={}){
+function openConnector(job,{mode,disk=[],open=false}={}){
  const js=CONNECTOR_FILES['connector.js'];
   const files=new Map(),nodes={},timers=[],posts=[],runs=[];let clock=1e12,sent=false;
   const node=id=>nodes[id]||={value:id==='host'?'32':'',innerText:'',className:'',disabled:false};
-  const path=value=>String(value).toLowerCase(),fs={FileExists:name=>/sap-(login|queda)\.(xml|vbs|ps1)$/.test(name)||files.has(path(name)),FolderExists:()=>true,GetFolder:folder=>({Files:disk.filter(file=>file.Path.startsWith(folder+'\\'))}),CreateFolder(){},DeleteFolder(){},GetParentFolderName:()=>'C:\\robo',
+  const path=value=>String(value).toLowerCase(),fs={FileExists:name=>/sap-(login|queda)\.(xml|vbs|ps1)$|testar-sap\.vbs$/i.test(name)||files.has(path(name)),FolderExists:()=>true,GetFolder:folder=>({Files:disk.filter(file=>file.Path.startsWith(folder+'\\'))}),CreateFolder(){},DeleteFolder(){},GetParentFolderName:()=>'C:\\robo',
    DeleteFile:name=>files.delete(path(name)),CreateTextFile:name=>({Write:text=>files.set(path(name),text),Close(){}}),OpenTextFile:name=>({ReadAll:()=>files.get(path(name)),Close(){}})};
   const shell={ExpandEnvironmentStrings:text=>text.replace('%LOCALAPPDATA%','C:\\local').replace('%SystemRoot%','C:\\win').replace('%USERPROFILE%','C:\\user'),Environment:()=>Object.assign(()=>{},{Remove(){}}),Run:()=>0,
    Exec:command=>{const run={command,Status:0,killed:false,Terminate(){this.killed=true;this.Status=1;},StdOut:{ReadAll:()=>'a'.repeat(64)}};runs.push(run);return run;}};
-  files.set('c:\\local\\wbyd-atualizar-saldos\\site-token.dat','x');if(mode)files.set('c:\\local\\wbyd-atualizar-saldos\\modo-arquivos.txt','1');
+  files.set('c:\\local\\wbyd-atualizar-saldos\\site-token.dat','x');if(mode)files.set('c:\\local\\wbyd-atualizar-saldos\\modo-arquivos.txt','1');if(open)files.set('c:\\local\\wbyd-atualizar-saldos\\abrir-sap.txt','1');
   const save=(name,size=5000,ago=10)=>disk.push({Name:name,Path:'C:\\user\\Downloads\\'+name,Size:size,DateLastModified:clock-ago*1000}),core={exports:{}};new Function('module',CONNECTOR_FILES['core.js'])(core);
   class Enumerator{constructor(list){this.list=list;this.at=0;}atEnd(){return this.at>=this.list.length;}moveNext(){this.at++;}item(){return this.list[this.at];}}
   const clipboard=[];
@@ -1133,7 +1133,7 @@ function openConnector(job,{mode,disk=[]}={}){
 
 test('conector: o login do SAP roda por fora, mostra a etapa, desiste quando trava e não repete o que o SAP recusou',async()=>{
  const login=CONNECTOR_FILES['sap-login.vbs'],job={id:'11111111-2222-3333-4444-555555555555',depot:'MB51',plant:'BR02',orders:['19000009011']};
- const open=()=>openConnector(job);
+ const open=()=>openConnector(job,{open:true});
  // Caminho normal: mostra a etapa, avisa o site, não pega outro pedido e só então consulta.
  const good=open();assert.equal(good.logins().length,1);assert.equal(good.workers().length,0);
  good.write('status','Abrindo o SAP Logon');good.tick(25);assert.equal(good.status(),'Abrindo o SAP Logon...');
@@ -1153,6 +1153,33 @@ test('conector: o login do SAP roda por fora, mostra a etapa, desiste quando tra
  const closed=open();closed.window.onbeforeunload();assert.equal(closed.logins()[0].killed,true);assert.match(closed.failed()[0],/fechada durante o login/);
  assert.match(login,/If WasRefused\(\) Then Finish 1/);assert.match(login,/If Not ownConn Is Nothing Then ownConn\.CloseConnection/);assert.match(login,/CBool\(conn\.DisabledByServer\)/);assert.match(login,/If ServerBlocks\(conn\) Then Finish 1, blockedText/);assert.match(login,/Refused "O SAP recusou o login: " & bar/);assert.match(CONNECTOR_FILES['Configurar-Automatico.ps1'],/sap-login\.vbs'\) \/testar/);
  assert.ok(login.indexOf('LoggedSession(engine) Then Finish 0')<login.indexOf('If WasRefused()'),'sessão aberta à mão vale antes da trava');
+});
+
+test('conector: por padrão usa só o SAP que o usuário abrir, e Testar SAP mostra a resposta do próprio SAP',async()=>{
+ const job={id:'11111111-2222-3333-4444-555555555555',depot:'MB51',plant:'BR02',orders:['19000009011']};
+ // Mesmo com login salvo, não abre nada: espera e avisa o site do que falta.
+ const wait=openConnector(job);assert.equal(wait.logins().length,1);assert.match(wait.logins()[0].command,/ \/esperar$/);assert.equal(wait.workers().length,0);
+ wait.write('status','O SAP está na tela de login. Entre com o seu usuário, estou esperando');wait.tick(25);
+ assert.deepEqual(wait.posts.filter(([action])=>action==='progress').map(([,data])=>data.message),['SAP: O SAP está na tela de login. Entre com o seu usuário, estou esperando...']);
+ wait.write('result','0|Sessão SAP já aberta.');wait.logins()[0].Status=1;wait.tick(1);assert.equal(wait.workers().length,1);assert.deepEqual(wait.failed(),[]);
+ // Não achou o SAP: o próximo pedido espera de novo, sem a pausa de 10 minutos do login automático.
+ const late=openConnector(job);late.write('result','1|Não achei o SAP aberto.');late.logins()[0].Status=1;late.tick(1);assert.deepEqual(late.failed(),['Não achei o SAP aberto.']);late.next();late.tick(11);assert.match(late.logins()[1].command,/ \/esperar$/);
+ const features=robo=>robo.posts.find(([action])=>action==='poll')[1].features;assert.ok(!features(wait).includes('auto-login'));assert.ok(features(openConnector(job,{open:true})).includes('auto-login'));
+ // Marcar e desmarcar na janela.
+ const idle=openConnector(null),flag='c:\\local\\wbyd-atualizar-saldos\\abrir-sap.txt',box=idle.nodes.opensap;assert.equal(box.checked,false);
+ box.checked=true;idle.window.Connector.setOpen();assert.ok(idle.files.has(flag));box.checked=false;idle.window.Connector.setOpen();assert.ok(!idle.files.has(flag));
+ // Testar SAP: não pega pedido durante o teste; se o SAP não aparece em 32 bits, tenta 64 e fica com o que funcionou.
+ const result='c:\\local\\wbyd-atualizar-saldos\\teste-sap.txt',tests=robo=>robo.runs.filter(run=>/Testar-SAP\.vbs/.test(run.command)),end=(robo,text)=>{robo.files.set(result,text);tests(robo).at(-1).Status=1;robo.tick(1);};
+ idle.window.Connector.testSap();assert.equal(tests(idle).length,1);const polls=()=>idle.posts.filter(([action])=>action==='poll').length,before=polls();idle.tick(30);assert.equal(polls(),before);
+ end(idle,'BLOQUEADO\r\nO próprio SAP respondeu que o script está desligado.\r\n\r\nConexão 1');assert.match(idle.status(),/^O próprio SAP respondeu/);assert.equal(tests(idle).length,1,'resposta clara do SAP não precisa de segundo teste');assert.equal(idle.nodes.copytest.className,'');idle.window.Connector.copyTest();assert.match(idle.clipboard[0],/Conexão 1/);
+ idle.window.Connector.testSap();end(idle,'FECHADO\r\nNão achei em 32');assert.equal(tests(idle).length,3);assert.equal(idle.nodes.host.value,'64');end(idle,'OK\r\nO robô consegue ler e escrever');assert.match(idle.status(),/consegue ler e escrever/);assert.equal(idle.nodes.host.value,'64');assert.equal(idle.files.get('c:\\local\\wbyd-atualizar-saldos\\host.txt'),'64');
+ idle.window.Connector.testSap();end(idle,'SEM_TELA\r\nprimeiro');end(idle,'FECHADO\r\nsegundo');assert.equal(idle.status(),'primeiro');assert.equal(idle.nodes.host.value,'64','sem sucesso, volta ao que estava');
+ idle.window.Connector.testSap();idle.tick(62);assert.equal(tests(idle).at(-1).killed,true);assert.match(idle.status(),/nao respondeu ao teste em 1 minuto/);
+ // No robô: tela de login (sem usuário) nunca vira sessão de trabalho, e o teste não digita, não dá Enter e não mostra usuário.
+ const vbs=CONNECTOR_FILES['worker.vbs'],pick=vbs.slice(vbs.indexOf('Function SapWindow'),vbs.indexOf('Sub WaitReady(session)')),probe=CONNECTOR_FILES['Testar-SAP.vbs'];
+ assert.ok(pick.indexOf('If user = "" Then SapWindow = "login"')<pick.indexOf('SapWindow = "free"'));assert.match(pick,/If state = "free" Then Set chosen = candidate/);
+ assert.doesNotMatch(probe,/sendVKey|\.press|\.Select\b|OpenConnection|sap-login|\.Run\b/);assert.doesNotMatch(probe,/value = CStr\(item\.Info\.User\)/);
+ const waiting=CONNECTOR_FILES['sap-login.vbs'],mode=waiting.slice(waiting.indexOf('Sub WaitForUser'),waiting.indexOf('Function OpenBlocked'));assert.doesNotMatch(mode,/OpenConnection|sh\.Run|FillLogin|sendVKey|ReadConfig/);assert.ok(waiting.indexOf('If waitOnly Then WaitForUser')<waiting.indexOf('If Not fs.FileExists(cfg)'));
 });
 
 test('conector no modo arquivos: lê a exportação do usuário sem tocar no SAP, pergunta quando parece incompleta e nunca reenvia o mesmo arquivo',async()=>{

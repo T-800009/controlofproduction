@@ -9,8 +9,9 @@
 ' espera um login salvo novo ou o teste manual (sap-login.vbs /testar).
 ' Nunca deixa telas de login acumuladas: usa a que estiver aberta e, se falhar, fecha a que abriu.
 ' /conferir: só olha se já existe uma sessão logada, sem abrir nada.
+' /esperar: não abre nem digita nada; espera até 3 minutos o usuário entrar no SAP. É o modo normal do robô.
 Option Explicit
-Dim sh, fs, dataDir, cfg, logPath, refusedPath, stage, manual, onlyLook, ownConn, waiting
+Dim sh, fs, dataDir, cfg, logPath, refusedPath, stage, manual, onlyLook, waitOnly, ownConn, waiting
 Set sh = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
 dataDir = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\WBYD-Atualizar-Saldos"
@@ -18,11 +19,12 @@ If Not fs.FolderExists(dataDir) Then fs.CreateFolder dataDir
 cfg = dataDir & "\sap-login.xml"
 logPath = dataDir & "\sap-login.log"
 refusedPath = dataDir & "\sap-login.recusado"
-manual = False: onlyLook = False
+manual = False: onlyLook = False: waitOnly = False
 Set ownConn = Nothing
 If WScript.Arguments.Count > 0 Then
     manual = (LCase(WScript.Arguments(0)) = "/testar")
     onlyLook = (LCase(WScript.Arguments(0)) = "/conferir")
+    waitOnly = (LCase(WScript.Arguments(0)) = "/esperar")
 End If
 
 Sub SaveText(path, text)
@@ -181,6 +183,100 @@ Function ServerBlocks(conn)
     If Err.Number <> 0 Then ServerBlocks = False
 End Function
 
+Function blockedText()
+    blockedText = "O SAP respondeu que o script está desligado neste servidor (parâmetro sapgui/user_scripting). O robô não consegue usar nenhuma tela dele, nem a que você abrir à mão. Clique em Testar SAP na janela do robô e mande o resultado para a TI do SAP."
+End Function
+
+' O que o SAP respondeu, para a mensagem não esconder o motivo.
+Function ConnDetail(conn)
+    Dim total, blocked
+    On Error Resume Next
+    total = "?": blocked = "não informou"
+    total = CStr(conn.Children.Count)
+    If Err.Number <> 0 Then total = "erro " & Err.Number & " " & Err.Description
+    Err.Clear
+    blocked = CStr(CBool(conn.DisabledByServer))
+    If Err.Number <> 0 Then blocked = "erro " & Err.Number
+    Err.Clear
+    ConnDetail = " Resposta do SAP: telas=" & total & ", script desligado no servidor=" & blocked & "."
+End Function
+
+' O que está aberto agora, quando não há sessão pronta para o robô:
+' closed, none (só o SAP Logon), busy, login, lost, blocked ou empty (conexão sem tela).
+Function WhatIsOpen(engine)
+    Dim c, s, conn, sess, busy, user, total, seen
+    WhatIsOpen = "closed"
+    If engine Is Nothing Then Exit Function
+    On Error Resume Next
+    seen = ""
+    For c = 0 To engine.Children.Count - 1
+        Err.Clear
+        Set conn = Nothing
+        Set conn = engine.Children.ElementAt(CLng(c))
+        total = 0
+        total = conn.Children.Count
+        If Err.Number <> 0 Then total = 0: Err.Clear
+        If total = 0 Then
+            If ServerBlocks(conn) Then seen = seen & " blocked" Else seen = seen & " empty"
+        End If
+        For s = 0 To total - 1
+            Err.Clear
+            Set sess = conn.Children.ElementAt(CLng(s))
+            busy = True: user = ""
+            busy = sess.Busy
+            If Err.Number = 0 Then user = CStr(sess.Info.User)
+            If Err.Number <> 0 Then
+                seen = seen & " lost"
+            ElseIf Len(user) = 0 Then
+                seen = seen & " login"
+            ElseIf busy Then
+                seen = seen & " busy"
+            End If
+        Next
+    Next
+    Err.Clear
+    WhatIsOpen = "none"
+    If InStr(seen, "empty") > 0 Then WhatIsOpen = "empty"
+    If InStr(seen, "blocked") > 0 Then WhatIsOpen = "blocked"
+    If InStr(seen, "lost") > 0 Then WhatIsOpen = "lost"
+    If InStr(seen, "login") > 0 Then WhatIsOpen = "login"
+    If InStr(seen, "busy") > 0 Then WhatIsOpen = "busy"
+End Function
+
+' Modo normal: quem abre o SAP é o usuário. O robô só espera e diz o que está faltando.
+Sub WaitForUser
+    Dim engine, i, now_, last, blockedFor, text
+    last = "": blockedFor = 0
+    For i = 1 To 180
+        Set engine = GetSap()
+        If LoggedSession(engine) Then Finish 0, "Sessão SAP já aberta."
+        now_ = WhatIsOpen(engine)
+        If now_ = "blocked" Then blockedFor = blockedFor + 1 Else blockedFor = 0
+        If blockedFor >= 5 Then Finish 1, blockedText
+        If now_ <> last Then
+            Select Case now_
+                Case "login": text = "O SAP está na tela de login. Entre com o seu usuário, estou esperando"
+                Case "busy": text = "Esperando o SAP terminar o que está fazendo"
+                Case "lost": text = "A conexão com o SAP caiu. Feche o aviso e entre de novo, estou esperando"
+                Case "empty": text = "O SAP abriu, mas ainda não mostrou a tela ao robô"
+                Case "blocked": text = "Conferindo se o servidor do SAP aceita o robô"
+                Case Else: text = "Abra o SAP e entre com o seu usuário, estou esperando"
+            End Select
+            ShowStage text
+            last = now_
+        End If
+        WScript.Sleep 1000
+    Next
+    Select Case last
+        Case "login": text = "O SAP ficou na tela de login. Entre com o seu usuário e atualize de novo."
+        Case "busy": text = "O SAP ficou ocupado por 3 minutos. Feche a janela que ele abriu, se houver, e atualize de novo."
+        Case "lost": text = "A conexão com o SAP caiu. Feche o aviso, entre de novo e atualize outra vez."
+        Case "empty": text = "O SAP está aberto, mas não entregou a tela ao robô. Clique em Testar SAP na janela do robô."
+        Case Else: text = "Não achei o SAP aberto. Abra, entre com o seu usuário e atualize de novo. Se ele já está aberto, clique em Testar SAP na janela do robô."
+    End Select
+    Finish 1, text
+End Sub
+
 Function OpenBlocked(engine, entry)
     Dim c, conn, name
     OpenBlocked = False
@@ -276,6 +372,7 @@ Function FindSapLogon(saved)
 End Function
 
 ' ---- início ----
+If waitOnly Then WaitForUser
 If Not fs.FileExists(cfg) Then Finish 2, "Login automático do SAP não configurado (rode Configurar-Automatico.cmd)."
 Dim engine
 ShowStage "Procurando uma sessão do SAP aberta"
@@ -303,8 +400,15 @@ If engine Is Nothing Then
     If LoggedSession(engine) Then Finish 0, "Sessão SAP já aberta."
 End If
 
-Dim conn, sess, blockedText
-blockedText = "O servidor do SAP está com o script desligado (parâmetro sapgui/user_scripting = FALSE). O robô não consegue usar nenhuma tela do SAP, nem a que você abrir à mão. Peça para a TI do SAP ligar de novo."
+Dim conn, sess
+' Você já entrou e o SAP está só ocupado: espera, em vez de abrir outra tela de login.
+For i = 1 To 60
+    If WhatIsOpen(engine) <> "busy" Then Exit For
+    ShowStage "Esperando o SAP terminar o que está fazendo"
+    WScript.Sleep 1000
+    If LoggedSession(engine) Then password = "": Finish 0, "Sessão SAP já aberta."
+Next
+If WhatIsOpen(engine) = "busy" Then password = "": Finish 1, "O SAP está ocupado. Espere a tela terminar, ou feche a janela que ele abriu, e tente de novo."
 If OpenBlocked(engine, entry) Then Finish 1, blockedText
 Set sess = OpenLogin(engine, entry)
 For i = 1 To 20
@@ -334,7 +438,7 @@ If sess Is Nothing Then
             If ServerBlocks(conn) Then Finish 1, blockedText
             WScript.Sleep 500
         Next
-        If sess Is Nothing Then Finish 1, "O SAP abriu a conexão, mas a tela de login não ficou pronta em 30 segundos."
+        If sess Is Nothing Then Finish 1, "O SAP abriu a conexão, mas a tela de login não ficou pronta em 30 segundos." & ConnDetail(conn)
     End If
 End If
 WaitReady sess

@@ -403,7 +403,7 @@ function dropOf(rows:unknown,at:string,name?:(row:any)=>string):SapDrop|null{
 function dropText(drop:SapDrop,resume:boolean,left:number,login:boolean){
   const text=` A conexão com o SAP caiu na OP ${drop.op}, no passo "${drop.step}"; nada foi registrado nela.`;
   if(resume)return text+(left?` O robô entra de novo e continua: faltam ${left} OPs.`:' Caiu duas vezes nela, então o robô não tenta de novo nesta rodada.');
-  return text+(login?' Caiu vezes demais nesta rodada; o robô parou.':' Abra o SAP e mande registrar de novo. Para ele voltar sozinho, configure o login automático no conector (Configurar-Automatico.cmd).');
+  return text+(login?' Caiu vezes demais nesta rodada; o robô parou.':' Abra o SAP e mande registrar de novo. Para ele voltar sozinho, salve o login em Configurar-Automatico.cmd e marque “Abrir o SAP e entrar sozinho” na janela do robô.');
 }
 async function completeMigo(db:PortalDatabase,job:StockJob,data:{id?:unknown;rows?:unknown},digest:string){
   const post=job.post===true,results=migoResults(data.rows,job.migo||[],post);

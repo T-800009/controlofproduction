@@ -39,6 +39,7 @@ function Save-Login {
   [pscustomobject]@{ Entry = $entry.Trim(); Client = $client.Trim(); User = $user.Trim().ToUpper(); Language = $language.Trim().ToUpper(); SapLogon = $logon; Password = $password } |
     Export-Clixml -LiteralPath $cfg
   Write-Host "Login salvo e criptografado para o usuário $env:USERNAME deste computador." -ForegroundColor Green
+  Write-Host 'Para o robô usar esse login, marque "Abrir o SAP e entrar sozinho" na janela dele.'
   Test-Login
 }
 function Enable-Startup {

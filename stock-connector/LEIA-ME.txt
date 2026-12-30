@@ -14,9 +14,15 @@ Todos os relatórios SAP exportados ficam em %LOCALAPPDATA%\WBYD-Atualizar-Saldo
 
 O código de conexão vale por dez minutos e só pode ser usado uma vez. O conector fica ligado ao site por até oito horas. Se o Windows ou o SAP bloquear a execução de scripts, contate o suporte do seu ambiente de trabalho.
 
-Se a conexão do SAP cair ("connection to partner broken"), o conector fecha esse aviso, entra de novo com o login salvo no passo 6 e continua a fila. Sem login salvo, ele para e avisa no site. As quedas ficam em %LOCALAPPDATA%\WBYD-Atualizar-Saldos\quedas-sap.log.
+O robô só usa o SAP que você abrir. Ele não abre o SAP nem digita sua senha: se estiver fechado ou na tela de login, espera 3 minutos você entrar e segue sozinho. Telas de login esquecidas e conexões caídas não atrapalham mais.
+
+NÃO FUNCIONOU? Com o SAP aberto, clique em Testar SAP na janela do robô (ou dê dois cliques em Testar-SAP.cmd). Ele mostra o que o próprio SAP responde: se o robô enxerga a tela, se consegue ler e escrever e se o servidor bloqueia script. Não faz login, não aperta Enter, não grava e não mostra usuário nem senha. Dá para rodar o Testar-SAP em outro computador e comparar.
+
+Se a conexão do SAP cair ("connection to partner broken"), o conector fecha esse aviso. Com Abrir o SAP e entrar sozinho marcado, ele entra de novo com o login do passo 6 e continua a fila. Desmarcado, ele para e avisa no site. As quedas ficam em %LOCALAPPDATA%\WBYD-Atualizar-Saldos\quedas-sap.log.
 
 MODO AUTOMÁTICO (sem ninguém no computador)
+
+Só vale com a opção Abrir o SAP e entrar sozinho marcada na janela do conector. Ela vem desmarcada.
 
 6. Abra Configurar-Automatico.cmd e escolha:
    1) Configurar login automático do SAP: informe o nome da conexão (igual à lista do SAP Logon), o mandante, o usuário e a senha. A senha fica criptografada pelo Windows só para o seu usuário neste computador. Ela não fica nesta pasta nem vai para o site.
@@ -25,7 +31,7 @@ MODO AUTOMÁTICO (sem ninguém no computador)
 7. Conecte o conector ao site uma vez com o código. A conexão fica salva e se renova sozinha enquanto a janela estiver aberta (até 30 dias). Depois disso, ou se você apagar, gere um código novo.
 8. No site, em Atualizar saldos > Atualização automática, escolha 5 horas e clique em Ativar automático.
 
-Antes de cada consulta, o conector confere se há uma sessão SAP logada. Se não houver, ele abre o SAP Logon e faz o login sozinho. O computador precisa ficar ligado, com o seu usuário do Windows conectado. Se a senha do SAP vencer, o robô para e avisa: troque a senha manualmente e rode a opção 1 de novo.
+Antes de cada consulta, o conector confere se há uma sessão SAP logada. Se não houver e a opção estiver marcada, ele abre o SAP Logon e faz o login sozinho. O computador precisa ficar ligado, com o seu usuário do Windows conectado. Se a senha do SAP vencer, o robô para e avisa: troque a senha manualmente e rode a opção 1 de novo.
 
 Durante o login a janela do conector continua respondendo e mostra a etapa em que o SAP está. Se o SAP não entrar em 4 minutos, o robô desiste e avisa no site. Ele fecha a tela de login que abriu e, por 10 minutos, só confere se você entrou à mão, sem abrir outra. Se o SAP recusar o login salvo, ele não tenta de novo sozinho, para não bloquear o seu usuário: entre no SAP à mão, ou salve o login de novo (opção 1). Se aparecer que o servidor está com o script desligado, só a TI do SAP resolve: o parâmetro sapgui/user_scripting precisa estar TRUE no perfil do servidor (RZ10), porque a mudança só pela RZ11 se perde quando o servidor reinicia. O histórico fica em %LOCALAPPDATA%\WBYD-Atualizar-Saldos\sap-login.log.
 

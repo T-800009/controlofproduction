@@ -44,6 +44,8 @@ export const text: Record<string, string> = {
   "Ver as": "See the",
   "Concluídas para reler": "Completed, to read again",
   "Nenhuma OP em andamento no BOM × OP para consultar na MB51.": "No order in progress in BOM × Order to read in MB51.",
+  "O robô usa o SAP que você abrir. Entre com o seu usuário e deixe uma sessão na tela inicial. Se o SAP estiver fechado, ele espera 3 minutos e avisa aqui.": "The robot uses the SAP you open. Sign in with your user and leave one session on the home screen. If SAP is closed, it waits 3 minutes and tells you here.",
+  "Deu erro com o SAP aberto? Na janela do robô, clique em Testar SAP. O resultado mostra o que o próprio SAP respondeu.": "Got an error with SAP open? In the robot window, click Testar SAP. The result shows what SAP itself answered.",
   "O conector Windows atualiza a MB51 das OPs do BOM × OP e a MB52 dos depósitos 7000, 7001, 2000 e 1500 em sequência.": "The Windows connector updates MB51 for the BOM × Order orders and MB52 for warehouses 7000, 7001, 2000 and 1500 in sequence.",
   "Quais OPs consumir": "Which orders to consume",
   "Só amarelas": "Yellow only",

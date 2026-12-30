@@ -10,6 +10,17 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-229 — Robô usa só o SAP que o usuário abrir
+
+**Conector novo:** baixe de novo em Atualizar saldos.
+
+- **Erro corrigido:** ao escolher a sessão, o robô aceitava a tela de login do SAP como se fosse a tela inicial. Com uma tela de login aberta na frente da sessão logada, ele trabalhava na tela errada. Uma conexão caída também parava a busca. Agora ele olha todas as janelas e só usa sessão com usuário logado (`SapWindow` e `ConnectSAP` em `worker.vbs`).
+- **Não abre mais o SAP sozinho.** Quem abre e entra é o usuário. Se estiver fechado ou na tela de login, o robô espera 3 minutos e segue sozinho (`sap-login.vbs /esperar`). O modo antigo continua na opção **Abrir o SAP e entrar sozinho**, desmarcada.
+- **Testar SAP** na janela do robô, ou `Testar-SAP.cmd`: mostra a resposta do próprio SAP (conexão, servidor, script desligado ou não, se lê e se escreve). Não faz login, não aperta Enter e não mostra usuário nem senha. Se o SAP não aparece em 32 bits, tenta 64 e guarda o que funcionou.
+- **Mensagens separadas** para SAP fechado, tela de login, ocupado, conexão caída, script desligado e tela não entregue. Antes quase tudo virava a mesma frase.
+
+---
+
 # MB51-228 — Visual de vidro, igual ao site Falta de Material
 
 Só aparência. Nenhuma conta, rota, permissão ou texto de regra mudou.

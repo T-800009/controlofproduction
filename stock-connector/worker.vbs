@@ -263,8 +263,49 @@ Function SnapshotReportFile(path, source)
     Next
     Err.Raise vbObjectError + 179, "T800", "O arquivo salvo ainda está ocupado, indisponível ou em gravação. Feche somente a planilha exportada se ela estiver aberta no Excel e use Arquivos exportados > Enviar arquivo salvo. O original foi mantido. Nenhum dado foi enviado. Código de leitura: " & lastNumber & "."
 End Function
+' O que há numa janela do SAP: free (pronta), login (ninguém entrou), busy, other (em outra transação) ou dead (caiu).
+Function SapWindow(candidate)
+    Dim busy, user, transaction
+    SapWindow = "dead"
+    On Error Resume Next
+    ' Reading Info before Busy can block while SAP is waiting for the server.
+    busy = True
+    busy = candidate.Busy
+    If Err.Number <> 0 Then Err.Clear: Exit Function
+    If busy Then SapWindow = "busy": Exit Function
+    user = "": transaction = ""
+    user = Trim(CStr(candidate.Info.User))
+    transaction = UCase(CStr(candidate.Info.Transaction))
+    If Err.Number <> 0 Then Err.Clear: Exit Function
+    ' Sem usuário é a tela de login: ela também responde S000 e já foi confundida com a tela inicial.
+    If user = "" Then SapWindow = "login": Exit Function
+    SapWindow = "other"
+    If transaction = "" Or transaction = "SESSION_MANAGER" Or transaction = "SMEN" Or transaction = "S000" Or transaction = "MB51" Or transaction = "MB52" Then SapWindow = "free"
+End Function
+' O SAP diz que o servidor desta conexão não aceita script.
+Function SapBlocks(connection)
+    SapBlocks = False
+    On Error Resume Next
+    SapBlocks = CBool(connection.DisabledByServer)
+    If Err.Number <> 0 Then SapBlocks = False
+    Err.Clear
+End Function
+Function SapCount(list)
+    SapCount = 0
+    On Error Resume Next
+    SapCount = list.Children.Count
+    If Err.Number <> 0 Then SapCount = 0
+    Err.Clear
+End Function
+Function SapItem(list, index)
+    Set SapItem = Nothing
+    On Error Resume Next
+    ' SAP requires a Long passed by value, not a loop Variant by reference.
+    Set SapItem = list.Children.ElementAt(CLng(index))
+    Err.Clear
+End Function
 Function ConnectSAP()
-    Dim sap, application, connection, candidate, chosen, c, s, transaction
+    Dim sap, application, connection, candidate, chosen, c, s, total, attempt, state, seen
     Set chosen = Nothing
     On Error Resume Next
     Set sap = GetObject("SAPGUI")
@@ -282,27 +323,42 @@ Function ConnectSAP()
         Err.Raise vbObjectError + 102, "T800", "O SAP GUI Scripting não está disponível nesta sessão. Verifique a permissão com o suporte SAP."
     End If
     On Error GoTo 0
-    For c = 0 To application.Children.Count - 1
-        CheckCancel
-        ' SAP requires a Long passed by value, not a loop Variant by reference.
-        Set connection = application.Children.ElementAt(CLng(c))
-        For s = 0 To connection.Children.Count - 1
+    ' Olha todas as janelas: tela de login e conexão caída não valem, mesmo que venham primeiro.
+    For attempt = 1 To 20
+        seen = ""
+        For c = 0 To SapCount(application) - 1
             CheckCancel
-            Set candidate = connection.Children.ElementAt(CLng(s))
-            ' Reading Info before Busy can block while SAP is waiting for the server.
-            If Not candidate.Busy Then
-                transaction = UCase(CStr(candidate.Info.Transaction))
-                If transaction = "" Or transaction = "SESSION_MANAGER" Or transaction = "SMEN" Or transaction = "S000" Or transaction = "MB51" Or transaction = "MB52" Then
-                    Set chosen = candidate
-                    Exit For
+            Set connection = SapItem(application, c)
+            If Not (connection Is Nothing) Then
+                total = SapCount(connection)
+                If total = 0 Then
+                    If SapBlocks(connection) Then seen = seen & " blocked" Else seen = seen & " empty"
                 End If
+                For s = 0 To total - 1
+                    Set candidate = SapItem(connection, s)
+                    state = "dead"
+                    If Not (candidate Is Nothing) Then state = SapWindow(candidate)
+                    seen = seen & " " & state
+                    If state = "free" Then Set chosen = candidate: Exit For
+                Next
             End If
+            If Not (chosen Is Nothing) Then Exit For
         Next
         If Not (chosen Is Nothing) Then Exit For
+        ' Só espera se a sua sessão estiver ocupada.
+        If InStr(seen, "busy") = 0 Then Exit For
+        WScript.Sleep 500
     Next
     If chosen Is Nothing Then
         errorCode = "SAP_SESSION_BUSY"
-        Err.Raise vbObjectError + 103, "T800", "Deixe uma sessão SAP na tela inicial, MB51 ou MB52. O T-800 preserva sessões em outras transações."
+        If InStr(seen, "other") > 0 Then Err.Raise vbObjectError + 103, "T800", "Deixe uma sessão SAP na tela inicial, MB51 ou MB52. O T-800 preserva sessões em outras transações."
+        If InStr(seen, "busy") > 0 Then Err.Raise vbObjectError + 103, "T800", "O SAP está ocupado. Espere a tela terminar, ou feche a janela que ele abriu, e tente de novo."
+        If InStr(seen, "login") > 0 Then errorCode = "SAP_LOGIN": Err.Raise vbObjectError + 103, "T800", "O SAP está na tela de login. Entre com o seu usuário e tente de novo: o robô usa a sessão que você abrir."
+        If InStr(seen, "dead") > 0 Then errorCode = "SAP_LOST": Err.Raise vbObjectError + 103, "T800", "A conexão com o SAP caiu. Feche o aviso, entre de novo no SAP e tente outra vez."
+        If InStr(seen, "blocked") > 0 Then errorCode = "SAP_BLOCKED": Err.Raise vbObjectError + 103, "T800", "O SAP respondeu que o script está desligado neste servidor (sapgui/user_scripting). Clique em Testar SAP na janela do robô e mande o resultado para a TI."
+        If InStr(seen, "empty") > 0 Then errorCode = "SAP_NO_WINDOW": Err.Raise vbObjectError + 103, "T800", "O SAP está aberto, mas não entregou a tela ao robô. Clique em Testar SAP na janela do robô."
+        errorCode = "SAP_NOT_FOUND"
+        Err.Raise vbObjectError + 101, "T800", "Abra o SAP, entre com o seu usuário e deixe uma sessão na tela inicial."
     End If
     Set ConnectSAP = chosen
 End Function
