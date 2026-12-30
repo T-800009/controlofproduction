@@ -255,6 +255,50 @@ test('an MB51 snapshot older than 12 hours gives way to the Google sheet, and is
  assert.equal(fallback.status,200);assert.equal(fallback.headers.get('X-Source-Format'),'portal-mb51','Google down: the old snapshot is still better than nothing');
 });
 
+test('saldo recebido pelo site substitui o anterior e não volta para a planilha depois de 12 horas',async t=>{
+ const f=await fixture(t),env={DB:f.db,ASSETS:{fetch:async()=>new Response('asset')},PORTAL_PASSWORD:'a-valid-test-password',REQUIRE_PASSWORD:'false'},google=[],real=global.fetch;
+ global.fetch=async url=>{google.push(String(url));return new Response('down',{status:503});};t.after(()=>{global.fetch=real;});
+ const now=Date.now();let clock=now;t.mock.method(Date,'now',()=>clock);
+ const read=async depot=>{const response=await handler.fetch(f.req('/api/automatic?id='+depot),env);return response.ok?(await response.json()).dataset:null;},many=(depot,count,quantity)=>[matrix(depot)[0],...Array.from({length:count},(_,i)=>['M'+i,'Peça','BR02',depot,'PCS',quantity,1])];
+ const send=(balances,extra={},access)=>f.api({action:'mb52-file',at:new Date(clock).toISOString(),balances,...extra},access);
+ // Retrato antigo, de antes desta regra: continua cedendo a vez para a planilha.
+ await storage.save(f.db,{id:'2000',name:'Depósito 2000',revision:'',source:'SAP',version:(await storage.read(f.db,'2000')).version,stockOrigin:'sap-agent',stockJobId:'x',rows:[{id:'1',material:'A',description:'',center:'BR02',depot:'2000',unit:'PCS',quantity:1,value:null,location:''}]});
+ clock=now+13*3600e3;await read('2000');assert.equal(google.length>0,true);google.length=0;clock=now;
+ assert.equal((await send([{depot:'7000',rows:many('7000',10,4)}],{},{role:'viewer',via:'password'})).status,403);
+ for(const bad of [[],[{depot:'1600',rows:many('1600',1,1)}],[{depot:'7000',rows:many('7001',1,1)}],[{depot:'7000',rows:many('7000',1,1)},{depot:'7000',rows:many('7000',1,1)}],[{depot:'7000',rows:many('7000',1,1)},{depot:'1500',rows:many('1500',1,'x')}]])assert.equal((await send(bad)).status,400);
+ assert.notEqual((await storage.read(f.db,'7000')).received,true,'com erro em um depósito, nenhum é gravado');
+ let answer=await (await send([{depot:'7000',rows:many('7000',10,4)},{depot:'1500',rows:many('1500',3,8)}])).json();assert.deepEqual(answer.saved.map(({depot,rows})=>[depot,rows]),[['7000',10],['1500',3]]);
+ clock=now+5*24*3600e3;assert.equal((await read('7000')).rows[0].quantity,4);assert.equal((await read('1500')).rows.length,3);assert.equal(google.length,0,'cinco dias depois ainda vale o recebido');
+ // Filtrada ou mais velha: pergunta antes. Confirmada, troca por inteiro.
+ answer=await (await send([{depot:'7000',rows:many('7000',2,9)}],{at:new Date(now-3600e3).toISOString()})).json();assert.equal(answer.confirm.length,2);assert.equal((await read('7000')).rows.length,10);
+ answer=await (await send([{depot:'7000',rows:many('7000',9,9)}])).json();assert.deepEqual(answer.saved,[{depot:'7000',rows:9,before:10}]);const saved=await read('7000');assert.deepEqual([saved.rows.length,saved.rows[0].quantity],[9,9]);
+ // O robô também substitui e também fica valendo.
+ clock=now;const {token}=await f.start('7000');const {job}=await (await f.native('poll',{},token)).json();assert.equal((await send([{depot:'7000',rows:many('7000',9,1)}])).status,409);
+ assert.equal((await f.native('complete',{id:job.id,rows:many('7000',6,2)},token)).status,200);clock+=3*24*3600e3;assert.deepEqual([(await read('7000')).rows.length,google.length],[6,0]);
+});
+
+test('MB51 enviada em arquivo vale também no Saldo × Projetos, na consulta da OP e no CHECK BOMS, sem contar documento repetido',async t=>{
+ const {packMovements}=await import('../lib/mb51-file.ts'),{readAnaMigos}=require(temp+'/lib/automatic-client.cjs'),real=global.fetch;t.after(()=>{global.fetch=real;});
+ const row=(document,quantity,date)=>({Ordem:op,Material:'001-A',Quantidade:quantity,'Tipo de movimento':'261',Centro:'BR02','UM básica':'PCS','Data de lançamento':date,'Doc.material':document,'Item doc.material':1});
+ const parts=await packMovements([row('4900000001',-2,'2026-12-10'),row('4900000002',-3,'2026-12-29')]);let numbered=true;
+ // A planilha tem o documento 1 e um mais antigo; o arquivo repete o 1 e traz o 2.
+ const sheet=()=>[['Ordem',op,op],['Material','001-A','001-A'],['Quantidade',-2,-1],['Tipo de movimento','261','261'],['Centro','BR02','BR02'],['UM básica','PCS','PCS'],['Data de lançamento','10/12/2026','05/12/2026'],['Doc.material',numbered?'4900000001':'','4900000000'],['Item doc.material','1','1']];
+ let file=true;
+ global.fetch=async url=>{url=String(url);
+  if(url.includes('source=arquivo'))return file==='erro'?Response.json({error:'Fora do ar.'},{status:502}):Response.json({parts:file?parts:[],version:'1'},{headers:{'X-Source-Format':'portal-mb51-gz','X-Source-Read-At':'2026-12-30T10:00:00Z'}});
+  if(url.includes('source=sap'))return Response.json({error:'nada'},{status:404});
+  if(url.includes('id=scrap')||url.includes('ana-source'))return Response.json({error:'Aba SCRAP não disponível'},{status:422});
+  return Response.json({valueRanges:sheet().map(column=>({values:column.map(value=>[value])}))},{headers:{'X-Source-Format':'sheets-api'}});};
+ const {clearAutomaticCache}=require(temp+'/lib/automatic-client.cjs'),base={id:'consumo:x',name:'BC22',revision:'1',source:'BOM',rows:[{material:'001-A',unit:'PCS',required:9}],ops:[op]};
+ const total=async()=>{clearAutomaticCache();const [{data,error}]=await readConsumptionMany([base]);assert.equal(error,undefined);return [data.rows[0].consumption[op],data.source];};
+ let [sum,source]=await total();assert.equal(sum,6,'1 antigo + 2 repetido uma vez + 3 novo');assert.match(source,/mais Arquivo enviado/);
+ const pcp=await readPcpMigos(op);assert.equal(pcp.documents.length,3);assert.match(pcp.source,/Arquivo enviado/);
+ const ana=await readAnaMigos([{op,material:'001-A',unit:'PCS'}]);assert.deepEqual(Object.values(ana.evidence).map(entry=>[entry.count,entry.net,entry.issues]),[[3,6,[]]]);
+ file=false;assert.equal((await total())[0],3,'sem arquivo, igual a antes');
+ file='erro';[sum,source]=await total();assert.equal(sum,3);assert.match(source,/Arquivo enviado: Fora do ar/,'não esconde que ficou de fora');
+ file=true;numbered=false;assert.equal((await total())[0],3,'planilha sem documento: não arrisca contar duas vezes');
+});
+
 test('conector baixado aponta para o site atual e traz o modo automático',async t=>{
  const f=await fixture(t);
  const download=await stockUpdaterRoute(f.req('/api/stock-updater/connector'),f.db,admin);
@@ -869,7 +913,7 @@ test('MB51 enviada em arquivo: guarda separada da do robô, entra no BOM × OP e
  assert.ok((await (await get('/api/op-status?id='+encodeURIComponent(id))).json()).mb51At>=later,'o BOM × OP aberto relê sozinho');
  const real=globalThis.fetch;t.after(()=>{globalThis.fetch=real;});
  globalThis.fetch=async url=>String(url).includes('source=arquivo')?get(String(url)):Response.json({error:'Fora do ar.'},{status:502});
- const joined=await readAutomatic(await storage.read(f.db,id));assert.equal(joined.rows[0].consumption[op],1);assert.deepEqual(joined.mb51Sources.map(source=>[source.label,source.readAt]),[['Arquivo enviado',later]]);
+ require(temp+'/lib/automatic-client.cjs').clearAutomaticCache();const joined=await readAutomatic(await storage.read(f.db,id));assert.equal(joined.rows[0].consumption[op],1);assert.deepEqual(joined.mb51Sources.map(source=>[source.label,source.readAt]),[['Arquivo enviado',later]]);
  globalThis.fetch=real;
  // Arquivo mais velho entra depois: soma, mas a hora mostrada continua a do mais novo.
  assert.equal((await send({version:(await storage.read(f.db,'sap:mb51-arquivo')).version,at:'2026-12-20T10:00:00Z'})).status,200);assert.equal((await storage.read(f.db,'sap:mb51-arquivo')).readAt,later);

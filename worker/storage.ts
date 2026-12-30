@@ -291,7 +291,7 @@ export async function save(db:PortalDatabase,d:Dataset,expectedUpdatedAt?:string
   if(!validPlanUnits(d.units))throw Error('Informe os ônibus restantes (número inteiro, 0 ou mais).');
   validatePlanRows(d.rows);
  }else validateRows(d.rows,kind);
- const meta={id:d.id,name:d.name,revision:d.revision||'',ops:kind==='plano'?[]:d.ops||[],source:d.source||'',...(stockModule(kind)&&d.stockOrigin==='sap-agent'?{stockOrigin:'sap-agent' as const,stockJobId:d.stockJobId}:{}),reviewRequired:!!d.reviewRequired,sheetId:d.sheetId,sheetName:d.sheetName,...(kind==='plano'?{units:d.units,model:String(d.model||''),dwb:String(d.dwb||'')}:{})};
+ const meta={id:d.id,name:d.name,revision:d.revision||'',ops:kind==='plano'?[]:d.ops||[],source:d.source||'',...(stockModule(kind)&&d.stockOrigin==='sap-agent'?{stockOrigin:'sap-agent' as const,stockJobId:d.stockJobId,...(d.received?{received:true}:{}),...(d.readAt?{readAt:d.readAt}:{})}:{}),reviewRequired:!!d.reviewRequired,sheetId:d.sheetId,sheetName:d.sheetName,...(kind==='plano'?{units:d.units,model:String(d.model||''),dwb:String(d.dwb||'')}:{})};
  return persistSnapshot(db,d,meta,expectedUpdatedAt);
 }
 

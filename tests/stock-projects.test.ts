@@ -257,7 +257,7 @@ test('7000 × PROJETOS lê MB51, ZPP009 e SCRAP uma única vez para todas as BOM
    {id:'consumo:b',name:'B',revision:'2',source:'',ops:['19000000101','19000000102'],rows:[line('A-1',3)]},
    {id:'consumo:c',name:'C',revision:'3',source:'',ops:[],rows:[line('A-1',3)]},
   ] as any);
-  assert.deepEqual(calls,['consumo:a','ZPP009','scrap'],'Uma leitura de cada fonte para todas as BOMs');
+  assert.deepEqual(calls,['consumo:a','ZPP009','consumo:arquivo','consumo:arquivo','scrap'],'Uma leitura de cada fonte (arquivo enviado e robô também) para todas as BOMs');
   assert.equal(results[0].data!.rows[0].consumption['19000000001'],2);
   assert.deepEqual(results[1].data!.mb51OrderCoverage,{'19000000101':1,'19000000102':0});
   assert.match(results[2].error!,/Cadastre as OPs/,'Erro de uma BOM não derruba as demais');

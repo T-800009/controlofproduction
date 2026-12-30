@@ -1,4 +1,4 @@
-import {mergeMb51} from './mb51-merge.ts';
+import {canonicalMb51,documentKey,mergeMb51} from './mb51-merge.ts';
 import {loadLocalMb51} from './mb51-local-store.ts';
 import {FILE_FORMAT,FILE_LABEL,unpackMovements} from './mb51-file.ts';
 import {zeroOrders,kobTotals,reconcileKob} from './kob-consumption.ts';
@@ -150,13 +150,51 @@ export async function readPcpMigos(op:string):Promise<PcpMigos>{
  if(!validPcpOrder(op))throw Error('Informe o número completo da OP.');
  const url='/api/automatic?id=consumo:pcp-migos';
  const primary=await consumptionSource(url);
- const source=primary.orders&&!primary.orders.has(orderKey(op))?await consumptionSource(url+'&source=google'):primary;
+ const source=await withReceived(primary.orders&&!primary.orders.has(orderKey(op))?await consumptionSource(url+'&source=google'):primary);
  const {found,documents,unidentified,needsReview}=pcpMigosForOrder(source.rows,op);
  return {op,documents,unidentified,needsReview,readAt:source.readAt,covered:found||Boolean(source.orders?.has(orderKey(op))),
-  source:source.origin==='SAP'?'MB51 SAP · 261/262':'MB51 · Google Sheets'};
+  source:(source.origin==='SAP'?'MB51 SAP · 261/262':'MB51 · Google Sheets')+(source.received?' + '+source.received:'')};
 }
 
 type ConsumptionSource=Awaited<ReturnType<typeof consumptionSource>>;
+/** O que o site já recebeu além da fonte lida: a MB51 enviada em arquivo e a última do robô. */
+async function receivedMb51(primary:'SAP'|'Google Sheets'):Promise<{parts:{rows:Row[];label:string;readAt:string}[];error:string}>{
+ const parts:{rows:Row[];label:string;readAt:string}[]=[];let error='';
+ try{const file=await readMb51File();if(file?.rows.length)parts.push({rows:file.rows,label:FILE_LABEL,readAt:file.readAt});}
+ catch(e){error=FILE_LABEL+': '+(e as Error).message;}
+ if(primary!=='SAP')try{const rows=await readRobotMb51();if(rows.length)parts.push({rows,label:'Conector SAP',readAt:''});}catch{/* o robô ainda não enviou uma MB51 */}
+ return {parts,error};
+}
+/**
+ * Soma à leitura os lançamentos que só o site recebeu. Um lançamento do SAP não muda, então nada já consumido
+ * se perde e o mesmo documento nunca conta duas vezes. As linhas da leitura original ficam como vieram.
+ */
+function addReceived(rows:Row[],received:readonly {rows:Row[]}[]):{rows:Row[];added:number[]}{
+ const added=received.map(()=>0);
+ if(!received.length)return {rows,added};
+ const names=[...new Set(rows.slice(0,50).flatMap(row=>Object.keys(row)))],columns=rows.length?mb51Columns(names):[];
+ const title=new Map(columns.map(column=>[column.name,names[column.index]]));
+ const seen=new Set<string>(),unnumbered=new Set<string>();
+ for(const row of rows){
+  const plain=Object.fromEntries(columns.map(column=>[column.name,row[names[column.index]]])) as Row,key=documentKey(plain);
+  // Sem número do documento não dá para saber o que é repetido: nessa OP vale só a leitura original.
+  if(key)seen.add(key);else unnumbered.add(orderKey(plain.Ordem));
+ }
+ const out=[...rows];
+ for(const [index,part] of received.entries())for(const row of canonicalMb51(part.rows)){
+  const key=documentKey(row);
+  if(!key||seen.has(key)||unnumbered.has(orderKey(row.Ordem)))continue;
+  seen.add(key);added[index]++;
+  out.push(Object.fromEntries(Object.entries(row).map(([name,value])=>[title.get(name)||name,value])));
+ }
+ return {rows:out,added};
+}
+async function withReceived(source:ConsumptionSource):Promise<ConsumptionSource&{received:string;notes:string}>{
+ const {parts,error}=await receivedMb51(source.origin==='SAP'?'SAP':'Google Sheets'),{rows,added}=addReceived(source.rows,parts);
+ const used=parts.filter((_,index)=>added[index]),orders=source.orders;
+ return {...source,rows,orders,received:used.map(part=>part.label).join(' + '),notes:error,
+  readAt:[source.readAt,...used.map(part=>part.readAt)].filter(Boolean).sort().at(-1)||source.readAt};
+}
 /** A missing OP must not send all the other orders back to an older Sheets export. */
 async function joinOrderSources(base:Dataset,primary:ConsumptionSource,fallback:()=>Promise<ConsumptionSource>,exactOrder=false){
  if(!base.ops?.length)throw Error('Cadastre as OPs deste modelo na BOM do site.');
@@ -194,7 +232,7 @@ export async function readConsumptionMany(bases:Dataset[]):Promise<ConsumptionRe
  const boms=bases.filter(base=>base.id.startsWith('consumo:'));
  if(!boms.length)return [];
  const url='/api/automatic?id='+encodeURIComponent(boms[0].id);
- const [primary,planning]=await Promise.all([consumptionSource(url),readSapPlan()]);
+ const [primary,planning]=await Promise.all([consumptionSource(url).then(withReceived),readSapPlan()]);
  const empty=zeroOrders(planning.plan,boms);
  const ledger=empty.size?(async()=>{
   try{
@@ -207,9 +245,11 @@ export async function readConsumptionMany(bases:Dataset[]):Promise<ConsumptionRe
  return Promise.all(boms.map(async base=>{
   try{
    const planned=applySapPlan(base,planning.plan,planning.error);
-   const part=await joinOrderSources(planned,primary,()=>fallback??=consumptionSource(url+'&source=google'));
+   const part=await joinOrderSources(planned,primary,()=>fallback??=consumptionSource(url+'&source=google').then(withReceived));
    const scrap=await readScrap(part.movements).catch(error=>({scrap:undefined,scrapSource:'SCRAP não lido · '+(error as Error).message}));
    const data=consumptionDataset(planned,part,scrap,part.readAt);
+   if(primary.received)data.source+=' · mais '+primary.received;
+   if(primary.notes)data.source+=' · '+primary.notes;
    if(ledger&&base.ops?.some(op=>empty.has(orderKey(op)))){
     const {totals,note}=await ledger;
     if(totals)data.source+=' · KOB1 · '+reconcileKob(data,totals)+' consumos complementares · '+note;
@@ -283,8 +323,8 @@ export async function readAnaBomConsumption(base:Dataset):Promise<Dataset>{retur
 export async function readAnaMigos(pairs:AnaMigoPair[]):Promise<AnaMigos>{
  const response=await fetchSource('/api/automatic?id=consumo:ana-migos');
  if(!response.ok)throw sourceError(response);
- const rows=decodeSource(response.text,response.format,'consumo');
- return {...buildAnaMigos(rows,pairs),readAt:response.readAt};
+ const source=await withReceived({rows:decodeSource(response.text,response.format,'consumo'),orders:null,origin:'Google Sheets',readAt:response.readAt});
+ return {...buildAnaMigos(source.rows,pairs),readAt:source.readAt};
 }
 
 

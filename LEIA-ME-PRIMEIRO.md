@@ -10,6 +10,16 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-230 — O que o site recebe vale em todas as abas
+
+- **Enviar MB52 nova**, em Atualizar saldos. Lê a exportação do SAP com um ou vários depósitos (7000, 7001, 2000 e 1500, centro BR02). Cada depósito do arquivo **substitui por inteiro** o saldo anterior. Arquivo mais antigo que o atual, ou com menos de 70% dos materiais, pede confirmação.
+- **Saldo recebido não vence mais em 12 horas.** Depois da primeira MB52 recebida nesta versão, do robô ou em arquivo, o depósito não volta para a aba da planilha. Retratos gravados antes desta versão seguem a regra antiga até chegar uma MB52 nova.
+- **MB51 enviada vale também** no Saldo × Projetos, na consulta de MIGO da OP e no CHECK BOMS. Antes só entrava no BOM × OP.
+- **Nada consumido se perde:** a MB51 nova soma ao que já estava lançado, pelo número do documento, e o mesmo documento conta uma vez. OP em que a planilha não traz o número do documento fica só com a planilha.
+- A planilha Google continua só para leitura: o site não grava nela.
+
+---
+
 # MB51-229 — Robô usa só o SAP que o usuário abrir
 
 **Conector novo:** baixe de novo em Atualizar saldos.

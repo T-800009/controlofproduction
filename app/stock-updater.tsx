@@ -6,6 +6,7 @@ import BomEmail from './bom-email';
 import OrderAudit from './order-audit';
 import MigoGuide from './migo-guide';
 import {useMb51Upload} from './mb51-upload';
+import {Mb52Upload} from './mb52-upload';
 import {ROUND_EVENT} from './auto-round';
 import Co11nPanel from './co11n-panel';
 import {clearAutomaticCache} from '@/lib/automatic-worker-client';
@@ -224,6 +225,7 @@ export default function StockUpdater({depot,onNavigate}:Props){
             <b>{id}</b><span>{DEPOT_NAMES[id]}</span>
             <button type="button" disabled={!canRun} aria-label={`Atualizar depósito ${id}`} onClick={()=>void start(id)}>Atualizar</button>
           </div>)}
+          <Mb52Upload disabled={busy||!!active}/>
         </section>
       </div>
       <section className="sap-updater-panel sap-updater-other">

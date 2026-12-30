@@ -3,6 +3,8 @@ import {schemaGate} from './schema-gate.ts';
 import {sameOrigin,type Access} from './auth';
 import {allowRequest} from './rate-limit';
 import {ensureSchema,list,listOpStatuses,read,save,saveMb51File,saveSapMb51,updateManualChecks,updateOpStatuses,SAP_MB51_ID} from './storage';
+import type {Row} from '../lib/materials.ts';
+import type {UpdaterDepot} from '../lib/stock-updater.ts';
 import {cooisRows,readLineOrders,refreshLineOrders,type CooisReader} from './line-orders';
 import {co11nResult,latestCo11n,listCo11n,saveCo11n} from './co11n';
 import type {LineSnapshot} from '../lib/line-orders.ts';
@@ -537,7 +539,7 @@ async function completeJob(db:PortalDatabase,data:{id?:unknown;rows?:unknown},di
       const old=await read(db,datasetId(report));
       const saved=old?.stockJobId===job.id?old:report==='MB51'
         ?await saveMb51WithHistory(db,rows,job,old)
-        :await save(db,{id:report,name:stockModule(report)!.name,revision:'',source:`SAP · MB52 · BR02 · depósito ${report}`,version:job.version,stockOrigin:'sap-agent',stockJobId:job.id,rows});
+        :await save(db,{id:report,name:stockModule(report)!.name,revision:'',source:`SAP · MB52 · BR02 · depósito ${report}`,version:job.version,stockOrigin:'sap-agent',stockJobId:job.id,received:true,rows});
       updatedAt=saved.updatedAt||updatedAt;
     }
     await mutate(db,next=>{
@@ -668,6 +670,37 @@ async function keepMb51File(db:PortalDatabase,data:Record<string,unknown>){
   await mutate(db,state=>{state.mb51File={at:readAt,orders};state.recheck=state.recheck?.filter(op=>!asked.has(op));});
   return {ok:true,readAt,orders:orders.length};
 }
+/** MB52 enviada na tela: cada depósito do arquivo substitui o saldo anterior e passa a valer no lugar da planilha. */
+async function keepMb52File(db:PortalDatabase,data:Record<string,unknown>){
+  const time=typeof data.at==='string'?Date.parse(data.at):NaN,balances=data.balances;
+  if(!Number.isFinite(time)||time<Date.parse('2020-01-01'))throw new UpdateError('Não sei de quando é esta MB52. Exporte de novo do SAP.');
+  if(!Array.isArray(balances)||!balances.length||balances.length>UPDATER_DEPOTS.length)throw new UpdateError('A MB52 chegou incompleta. Envie de novo.');
+  await ensureSchema(db);
+  if(activeStockJob((await current(db)).state.job))throw new UpdateError('O robô está atualizando agora. Espere terminar e envie de novo.',409);
+  const readAt=new Date(Math.min(time,Date.now())).toISOString(),warn:string[]=[],next:{depot:UpdaterDepot;rows:Row[];old:Awaited<ReturnType<typeof read>>}[]=[];
+  // Confere tudo antes de gravar: um depósito com erro não deixa os outros pela metade.
+  for(const entry of balances){
+    const depot:unknown=entry?.depot;
+    if(!updaterDepot(depot)||next.some(other=>other.depot===depot))throw new UpdateError('Depósito inválido na MB52.');
+    let rows:Row[];
+    try{rows=stockUpdaterRows(entry.rows,depot);}catch(error){throw new UpdateError(`Depósito ${depot}: ${(error as Error).message}`);}
+    const saved=await read(db,depot),old=saved?.stockOrigin==='sap-agent'?saved:null,before=old?.readAt||old?.updatedAt||'';
+    if(old&&before>readAt)warn.push(`Depósito ${depot}: este arquivo é de ${brazilTime(readAt)}, mais antigo que o saldo atual, de ${brazilTime(before)}.`);
+    if(old&&rows.length<old.rows.length*.7)warn.push(`Depósito ${depot}: o arquivo tem ${rows.length} materiais e o saldo atual tem ${old.rows.length}. Pode ser uma exportação filtrada.`);
+    next.push({depot,rows,old:saved});
+  }
+  if(warn.length&&data.confirmed!==true)return {confirm:warn};
+  const saved:{depot:string;rows:number;before:number|null}[]=[];
+  for(const {depot,rows,old} of next){
+    const id=crypto.randomUUID();
+    await save(db,{id:depot,name:stockModule(depot)!.name,revision:'',source:`MB52 enviada em arquivo · BR02 · depósito ${depot}`,version:old?.version||'seed',stockOrigin:'sap-agent',stockJobId:id,received:true,readAt,rows});
+    saved.push({depot,rows:rows.length,before:old?.stockOrigin==='sap-agent'?old.rows.length:null});
+    const done:StockJob={id,depot,status:'complete',createdAt:nowText(),updatedAt:nowText(),version:'',rows:rows.length,message:`${rows.length.toLocaleString('pt-BR')} linhas de ${depot} recebidas em arquivo.`};
+    await mutate(db,state=>{state.activity=[done,...(state.activity||[])].slice(0,20);state.reports={...state.reports,[depot]:summary(done)};});
+  }
+  return {saved,readAt};
+}
+const brazilTime=(at:string)=>new Date(at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
 /** Feitas à mão que nenhuma MB51 releu depois; com a leitura nova, quem decide é o consumo real. Uma semana é o teto. */
 function waitingRead(state:State):Record<string,string>{
   const reads=[state.mb51Read,state.mb51File].flatMap(read=>read?[{at:read.at,orders:new Set(read.orders)}]:[]);
@@ -1032,7 +1065,7 @@ async function idleOrders(db:PortalDatabase,orders:MigoOrder[]):Promise<Set<stri
     if(!stocks.has(depot)){
       const snapshot=await read(db,depot),free=new Map<string,number>();
       for(const row of snapshot?.rows||[]){const key=opItemMaterialKey(row.material);free.set(key,(free.get(key)||0)+(Number(row.quantity)||0));}
-      stocks.set(depot,snapshot?.stockOrigin==='sap-agent'&&snapshot.updatedAt?{at:snapshot.updatedAt,free}:null);
+      stocks.set(depot,snapshot?.stockOrigin==='sap-agent'&&snapshot.updatedAt?{at:snapshot.readAt||snapshot.updatedAt,free}:null);
     }
     return stocks.get(depot)!;
   };
@@ -1243,6 +1276,7 @@ export async function stockUpdaterRoute(req:Request,db:PortalDatabase,access:Acc
     }
     if(data.action==='email-bom')return response(await setProduction(db,data));
     if(data.action==='mb51-file')return response(await keepMb51File(db,data));
+    if(data.action==='mb52-file')return response(await keepMb52File(db,data));
     if(data.action==='migo-done'){
       const op=String(data.op??'');
       if(!/^\d{8,16}$/.test(op)||typeof data.on!=='boolean')throw new UpdateError('Informe a OP que foi lançada.');
