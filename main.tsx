@@ -29,7 +29,7 @@ import "./app/materials-mb51.css";
 import "./app/ana-email.css";
 import "./app/production-ui.css";
 import "./app/visual.css";
-import "./app/ficha.css";
+import "./app/vidro.css";
 startTheme();
 createRoot(document.getElementById("root")!).render(<ErrorBoundary><Portal/></ErrorBoundary>);
 

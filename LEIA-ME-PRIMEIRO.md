@@ -10,6 +10,18 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-228 — Visual de vidro, igual ao site Falta de Material
+
+Só aparência. Nenhuma conta, rota, permissão ou texto de regra mudou.
+
+- **Mesmo desenho do Falta de Material** em todas as abas: fundo titânio no claro e grafite no escuro, quadros de vidro, botões e situações em pílula, letra Inter. Azul só em botão, link e opção escolhida.
+- **Menu de módulos preso no topo** ao rolar, no computador. No celular e no tablet ele sobe com a página para não cobrir a lista.
+- **Letras menores aumentadas** para 13,5 a 14 px. No menu de 1366 px tudo cabe em uma linha.
+- **Tela de entrada e página de erro** no mesmo estilo (`worker/auth.ts`, `worker/server-errors.ts`).
+- O estilo final fica em `app/vidro.css` (era `app/ficha.css`), carregado por último, e as cores em `app/theme.css`. A fonte Barlow saiu; entrou a Inter, com a licença em `public/licenses/Inter-OFL.txt`.
+
+---
+
 # MB51-227 — E-mail do dia depois da MB51 enviada
 
 O e-mail do BOM × OP só saía no fim da rodada do robô. Sem o script do SAP não há rodada, então ele parou.

@@ -1,0 +1,462 @@
+/* WBYD · Acabamento do portal. Carregado por último.
+   O mesmo visual do site Falta de Material: vidro sobre fundo liso, titânio natural no claro e grafite no
+   escuro, letra Inter e cantos em pílula. O azul fica só em botão, link e escolha feita; vermelho, âmbar e
+   verde só dizem situação. As cores e as receitas do vidro ficam em theme.css; aqui só a forma. */
+@font-face { font-family: Inter; font-weight: 100 900; font-display: swap; src: url("./fonts/inter-latin.woff2") format("woff2"); }
+
+:root { --ficha-gutter: 24px; }
+body, .shell, [data-slot=dialog-content] { font-family: var(--w-font); font-variant-numeric: tabular-nums; }
+.shell :is(button, input, select, textarea, table) { font-family: inherit; }
+.shell { font-size: 15.5px; line-height: 1.45; }
+:is(.shell, [data-slot=dialog-content], [data-slot=select-content]) :is(input, select, textarea, button, a, summary, [tabindex]):focus-visible { outline: 3px solid var(--w-ring) !important; outline-offset: 2px !important; box-shadow: var(--focus-keep, none); }
+[data-sonner-toaster] { font-family: var(--w-font) !important; } [data-sonner-toast] { font-size: 15px !important; border-radius: 18px !important; }
+.shell :is(input[type=checkbox], input[type=radio]) { accent-color: var(--w-action); }
+.shell ::placeholder { color: var(--w-text-3); opacity: 1; }
+
+/* ---------- Topo: uma barra de vidro solta. Ao rolar, ficam só os módulos. ---------- */
+:root .shell .topbar, :root[data-theme="dark"] .shell .topbar {
+  --w-text: inherit; --w-pressed: transparent;
+  position: sticky !important; top: -48px; z-index: 30; isolation: isolate;
+  width: calc(100% - 48px); margin: 12px auto 0 !important; padding: 8px 10px 8px 22px !important; row-gap: 5px !important;
+  border: 0 !important; border-radius: 30px; color: var(--w-text-2);
+  background: var(--glass) !important; box-shadow: var(--glass-edge) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(170%) !important; backdrop-filter: blur(24px) saturate(170%) !important;
+}
+:root .shell .topbar { --w-text: #15171b; --w-text-2: #3f3d39; --w-text-3: #55524c; --w-ink: 52 46 36; --w-brand-text: #0058c4; --w-danger-text: #ad1d14; }
+:root[data-theme="dark"] .shell .topbar { --w-text: #f3f4f7; --w-text-2: #c6cad3; --w-text-3: #a2a8b4; --w-ink: 255 255 255; --w-brand-text: #7db8ff; --w-danger-text: #ff9a91; }
+.shell .topbar .brand { gap: 11px; color: var(--w-text); }
+.shell .brand-icon.wbyd-mark { width: 34px; height: 34px; padding: 0; border-radius: 0; background: none !important; color: var(--w-text) !important; box-shadow: none; }
+.shell .brand strong { display: flex; align-items: baseline; gap: 10px; font-size: 18px; font-weight: 750; letter-spacing: -.015em !important; line-height: 1.1; color: var(--w-text); }
+.shell .brand strong span { margin: 0; font-size: 15px !important; font-weight: 550; letter-spacing: -.01em !important; color: var(--w-text-2) !important; }
+.shell .topbar :is(.classic-topbar-tools, .header-right) { gap: 4px !important; }
+.shell .topbar :is(.header-button, .header-right form button.header-button, .pcp-assistant-launcher, .pcp-assistant-launcher:hover) {
+  position: static !important; display: inline-flex; align-items: center; gap: 7px; height: 38px !important; min-height: 38px; min-width: 0; padding: 0 13px; border: 0 !important; border-radius: 99px !important;
+  background: transparent !important; box-shadow: none !important; color: var(--w-text-2) !important; font-size: 14.5px !important; font-weight: 550 !important; white-space: nowrap;
+}
+.shell .topbar :is(.header-button, .header-right form button.header-button, .pcp-assistant-launcher):hover { background: var(--groove) !important; color: var(--w-text) !important; }
+.shell .topbar .production-search-trigger { padding: 0 16px !important; background: var(--w-field) !important; box-shadow: inset 0 0 0 1px var(--w-field-edge) !important; color: var(--w-text-3) !important; }
+.shell .topbar .production-search-trigger kbd { padding: 0; font-size: 14px; }
+.shell .topbar .text-size-button { min-width: 38px; justify-content: center; padding: 0 !important; }
+.shell .topbar .text-size-button[aria-pressed=true] { background: var(--pill) !important; box-shadow: var(--pill-edge) !important; color: var(--w-text) !important; }
+.shell .topbar .header-login { background: var(--shine), var(--w-action) !important; color: #ffffff !important; font-weight: 600 !important; }
+.shell .topbar .pcp-assistant-launcher svg { width: 16px; height: 16px; }
+.shell .topbar .plant { display: inline-flex !important; align-items: center; height: 38px; padding: 0 8px; border: 0 !important; background: none !important; color: var(--w-text-3) !important; font-size: 14px !important; font-weight: 500 !important; letter-spacing: 0; }
+.shell .topbar .role-badge { height: 26px !important; min-height: 26px; padding: 0 11px; border: 0 !important; border-radius: 99px !important; background: rgb(var(--w-warning-rgb) / .32) !important; color: var(--w-warning-text) !important; font-size: 14px !important; font-weight: 650 !important; letter-spacing: 0; }
+.lang-toggle, .theme-toggle { height: 38px !important; min-height: 38px; padding: 3px !important; gap: 0 !important; border: 0 !important; border-radius: 99px !important; background: var(--groove) !important; }
+.lang-toggle button, .theme-toggle button { height: 32px !important; min-width: 36px; padding: 0 10px !important; border-radius: 99px !important; color: var(--w-text-2) !important; background: transparent !important; font-size: 14px !important; font-weight: 550 !important; }
+.lang-toggle button[aria-pressed=true], .theme-toggle button[aria-pressed=true] { background: var(--pill) !important; box-shadow: var(--pill-edge) !important; color: var(--w-text) !important; }
+
+.shell .topbar .main-nav { padding: 0 !important; margin: 0 0 0 -14px !important; gap: 1px !important; align-items: center !important; border: 0 !important; background: none !important; }
+@media (min-width: 761px) {
+  .shell .topbar .main-nav button { height: 40px !important; padding: 0 13px !important; font-size: 15px !important; font-weight: 550 !important; }
+}
+@media (min-width: 761px) and (max-width: 1520px) {
+  .shell .topbar .main-nav { margin-left: -9px !important; gap: 0 !important; justify-content: space-between !important; }
+  .shell .topbar .main-nav button { padding: 0 9px !important; font-size: 14.5px !important; }
+  .shell .topbar .nav-divider { margin: 0 1px 0 4px; padding-left: 7px; } .shell .topbar .nav-divider:empty { margin-right: 0; }
+}
+.shell .topbar .main-nav button { border-radius: 99px !important; color: var(--w-text-2) !important; background: transparent !important; box-shadow: none !important; letter-spacing: 0 !important; }
+.shell .topbar .main-nav button:hover { color: var(--w-text) !important; background: var(--groove) !important; }
+.shell .topbar .main-nav button[data-state=active], .shell .topbar .main-nav button[data-state=active]:hover { color: var(--w-text) !important; font-weight: 600 !important; background: var(--pill) !important; box-shadow: var(--pill-edge) !important; }
+.shell .nav-divider { align-self: center; display: inline-flex; align-items: center; height: 18px; margin: 0 4px 0 8px; padding-left: 11px; border-left: 1px solid var(--w-border-strong); font-size: 14px; color: var(--w-text-3); white-space: nowrap; }
+.shell .nav-divider:empty { padding-left: 0; margin-right: 4px; }
+.readonly-bar { top: 64px !important; }
+
+/* ---------- Página ---------- */
+.shell > main { padding: 20px var(--ficha-gutter) 0 !important; max-width: none; }
+.shell > main > .heading { margin: 2px 8px 18px !important; padding: 0 !important; min-height: 0 !important; align-items: end !important; }
+.shell h1 { margin: 0 !important; font-size: 32px !important; line-height: 1.14 !important; font-weight: 700 !important; letter-spacing: -.022em !important; text-transform: none !important; }
+.shell .heading .subtitle { margin: 6px 0 0 !important; max-width: 90ch; font-size: 16px !important; line-height: 1.4; color: var(--w-text-2) !important; }
+/* Vidro nos quadros; denso onde há tabela, para ler bem e a coluna fixa ficar da mesma cor. */
+.shell :is(.context-bar, .overview-panel, .usage-strip, .sap-updater-panel) { border: 0 !important; border-radius: 28px !important; background: var(--glass) !important; box-shadow: var(--glass-edge) !important; }
+.shell .panel { border: 0 !important; border-radius: 24px !important; background: var(--glass-dense) !important; box-shadow: var(--glass-edge) !important; }
+.shell :is(.panel, .sap-updater-panel) :is(.panel, .context-bar, .overview-panel, .op-status-figure, .op-progress-paper) { border: 0 !important; border-radius: 20px !important; background: var(--w-surface-2) !important; box-shadow: none !important; }
+.shell :is(h2, h3) { font-weight: 650 !important; letter-spacing: -.012em !important; }
+.shell .panel-head h2, .shell .panel > header h2 { font-size: 20px !important; }
+.shell .panel h3 { font-size: 18px !important; }
+.shell .eyebrow { margin-bottom: 2px !important; font-size: 14px !important; font-weight: 500 !important; color: var(--w-text-3) !important; }
+.shell footer { padding: 14px 32px 26px !important; justify-content: flex-start !important; align-items: baseline !important; font-size: 14px; color: var(--w-text-3); }
+.shell footer .footer-author { margin-right: auto; font-size: 14px; color: var(--w-text-2); }
+
+/* ---------- BOM escolhida, cadastro e leitura ---------- */
+.shell .context-bar { display: flex !important; flex-wrap: wrap; align-items: stretch !important; gap: 0 !important; margin-bottom: 18px !important; padding: 6px 8px !important; }
+.shell .context-bar > * { padding: 12px 18px !important; margin: 0 !important; border-right: 1px solid var(--w-border); }
+.shell .context-bar > .refresh { margin-left: auto !important; border-right: 0; border-left: 1px solid var(--w-border); display: flex; align-items: center; gap: 8px; }
+.shell .context-bar > :has(+ .refresh) { border-right: 0; }
+.shell .context-bar .field { min-width: 270px; width: auto; gap: 6px !important; }
+.shell .context-bar .field > span, .shell .context-bar .depot-caption span { font-size: 14px !important; font-weight: 500 !important; color: var(--w-text-3) !important; }
+.shell .context-bar [data-slot=select-trigger] { height: 42px !important; padding: 0 16px !important; font-size: 15.5px !important; font-weight: 600 !important; justify-content: space-between !important; }
+.shell .bom-add { display: grid !important; grid-template-columns: max-content max-content; justify-content: start; align-items: center !important; align-content: center; gap: 1px 16px !important; flex: 0 1 auto !important; }
+.shell .bom-add small { order: -1; grid-column: 1 / -1; text-align: left; font-size: 14px !important; color: var(--w-text-3) !important; margin: 0 !important; }
+.shell .bom-manage { display: flex; flex-wrap: nowrap !important; gap: 16px !important; margin: 0 !important; padding: 0 !important; }
+.shell .bom-add .text-button { font-size: 14.5px !important; font-weight: 600 !important; padding: 3px 0 !important; color: var(--w-brand-text) !important; }
+.shell .bom-add .bom-remove { color: var(--w-danger-text) !important; }
+.shell .bom-add .text-button svg { display: none; }
+.shell .bom-add .text-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.shell .context-bar .refresh > div { font-size: 14px; line-height: 1.35; padding-left: 4px; }
+.shell .context-bar .refresh > div b { font-weight: 500; color: var(--w-text-2); font-size: 14px; }
+.shell .depot-caption b { font-size: 21px !important; font-weight: 700 !important; line-height: 1.2; }
+.shell .context-note b { font-size: 14px; font-weight: 600; } .shell .context-note p { font-size: 14px; }
+.shell .context-bar :is(.depot-caption, .context-note) > svg { display: none; }
+
+/* ---------- Botões: pílula de vidro; o azul é o principal ---------- */
+:is(.shell, [data-slot=dialog-content]) :is(button, .sap-updater-download, a.button) { border-radius: 99px; }
+:is(.shell > main, [data-slot=dialog-content]:not(.production-command, .production-mobile-nav, .pcp-assistant-panel)) :where(button:not([class], [role=tab], [role=combobox], [aria-pressed])) { min-height: 38px; padding: 0 16px; border: 0; background: var(--pill); box-shadow: var(--pill-edge); color: var(--w-text); font-weight: 600; font-size: 14.5px; }
+.shell > main :is(.panel-head .actions button, .refresh button, .table-footer button, .op-item-add, .sap-updater button:not(.migo-post, .primary, .link, [role=tab], [aria-pressed]), .sap-updater-download, .grafico-email-open, .inventory-actions button:not(.primary), .stock-projects-actions button:not(.primary), .ana-source-actions button:not(.primary), .ana-extra-actions button:not(.primary), .warehouse-heading button:not(.primary)) {
+  border: 0 !important; background: var(--pill) !important; box-shadow: var(--pill-edge) !important; color: var(--w-text) !important; border-radius: 99px !important; font-weight: 600 !important;
+}
+.shell > main :is(.panel-head .actions button, .refresh button, .table-footer button, .op-item-add, .sap-updater button:not(.migo-post, .primary, .link, [role=tab], [aria-pressed]), .sap-updater-download, .grafico-email-open, .inventory-actions button:not(.primary), .stock-projects-actions button:not(.primary), .ana-source-actions button:not(.primary), .ana-extra-actions button:not(.primary), .warehouse-heading button:not(.primary)):hover:not(:disabled) { filter: brightness(1.05); background: var(--pill) !important; }
+.shell > main :is(.panel-head .actions button, .refresh button, .primary, .warehouse-heading button, .stock-projects-actions button, .inventory-actions button, .heading .actions button, .all-ok, .grafico-email-open, .sap-updater-buttons button:not(.link), .sap-updater-download) { height: 42px !important; min-height: 42px !important; padding: 0 18px !important; font-size: 15px !important; border-radius: 99px !important; }
+:is(.shell, [data-slot=dialog-content]) .primary, .shell .sap-updater button.primary { border: 0 !important; background: var(--shine), var(--w-action) !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 4px 14px -3px rgb(0 80 190 / .5) !important; color: #ffffff !important; font-weight: 600 !important; border-radius: 99px !important; }
+:is(.shell, [data-slot=dialog-content]) .primary:hover:not(:disabled) { background: var(--shine), var(--w-action-hover) !important; }
+:is(.shell > main, [data-slot=dialog-content]) :is(.primary, .panel-head .actions button, .refresh button, .table-footer button, .op-item-add, .sap-updater button:not(.migo-post, .primary, .link, [role=tab], [aria-pressed]), .sap-updater-download, .grafico-email-open, .inventory-actions button:not(.primary), .stock-projects-actions button:not(.primary), .ana-source-actions button:not(.primary), .ana-extra-actions button:not(.primary), .warehouse-heading button:not(.primary)):active:not(:disabled) { transform: scale(.98); }
+:is(.shell, [data-slot=dialog-content]) :is(button, .primary):disabled { opacity: .5; }
+:is(.shell, [data-slot=dialog-content]) button.danger, .shell :is(.migo-sim, .co11n) .migo-post:not(:disabled) { border: 0 !important; background: var(--shine), var(--w-solid-danger) !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / .4), 0 4px 14px -3px rgb(150 30 20 / .5) !important; color: #ffffff !important; }
+.shell .refresh button svg { color: currentColor !important; width: 16px; height: 16px; }
+.shell > main :is(.manual-bulk, .all-ok:not(.reopen)), .shell > main .panel-head .actions .manual-bulk { border: 0 !important; background: rgb(40 180 100 / .22) !important; box-shadow: none !important; color: var(--w-success-text) !important; font-weight: 650 !important; }
+.shell > main :is(.manual-bulk, .all-ok:not(.reopen)):hover:not(:disabled) { background: rgb(40 180 100 / .32) !important; }
+.shell .panel-head { padding: 20px 24px 14px !important; gap: 10px 20px !important; align-items: center !important; }
+.shell .panel-head > div > p { font-size: 15px !important; margin: 3px 0 0 !important; }
+.shell .panel-head .actions { gap: 8px !important; margin: 0 !important; flex-wrap: wrap; }
+.shell .panel-head .active-bom { font-weight: 600; }
+
+/* ---------- Abas internas: trilho com a escolhida em pílula ---------- */
+.shell .view-tabs, .shell .shortage-view-tabs, .shell .op-progress-mode, .shell .scrap-doc-tabs {
+  display: flex !important; flex-wrap: wrap; gap: 0 !important; width: fit-content !important; max-width: 100%; padding: 3px !important; border: 0 !important; border-radius: 26px !important; background: var(--groove) !important; box-shadow: none !important;
+}
+.shell .view-tabs { margin: 0 0 18px !important; }
+.shell .shortage-view-tabs, .shell .op-progress-mode { margin: 0 24px 16px !important; }
+.shell .scrap-doc-tabs { margin: 0 0 16px !important; }
+.shell .scrap-doc-tabs button { flex-direction: row !important; align-items: center !important; gap: 8px !important; } .shell .scrap-doc-tabs small { padding: 1px 9px; border-radius: 99px; background: rgb(var(--w-warning-rgb) / .3); font-size: 13.5px; }
+.shell :is(.view-tabs, .shortage-view-tabs, .op-progress-mode, .scrap-doc-tabs, .bom-vin-subtabs) button { height: 40px !important; min-height: 40px !important; margin: 0 !important; padding: 0 17px !important; border: 0 !important; border-radius: 99px !important; background: transparent !important; box-shadow: none !important; color: var(--w-text-2) !important; font-size: 15px !important; font-weight: 550 !important; }
+.shell :is(.view-tabs, .shortage-view-tabs, .op-progress-mode, .scrap-doc-tabs, .bom-vin-subtabs) button:hover { color: var(--w-text) !important; background: transparent !important; }
+.shell :is(.view-tabs, .shortage-view-tabs, .op-progress-mode, .scrap-doc-tabs, .bom-vin-subtabs) button:is([aria-pressed=true], [aria-selected=true]) { background: var(--pill) !important; box-shadow: var(--pill-edge) !important; color: var(--w-text) !important; font-weight: 650 !important; }
+.shell .shortage-view-tabs button b { font-weight: 550 !important; color: var(--w-text-3) !important; font-size: 14px; }
+
+/* ---------- Números: um vidro por número, com a cor da situação ---------- */
+.shell.shell main :is(.stats, .overview-metrics, .op-progress-totals, .warehouse-metrics, .returns-kpis, .inventory-abc, .sap-updater-summary, .stock-projects-metrics, .supply-metrics, .scrap-metrics, .bom-vin-totals) { gap: 12px !important; border: 0; border-radius: 0; background: none; overflow: visible; box-shadow: none !important; }
+.shell.shell.shell > main :is(.stats, .overview-metrics, .op-progress-totals, .warehouse-metrics, .returns-kpis, .inventory-abc, .sap-updater-summary, .stock-projects-metrics, .supply-metrics, .scrap-metrics, .bom-vin-totals) > * {
+  --tint: transparent;
+  border: 0 !important; border-radius: 24px !important; background: linear-gradient(var(--tint), var(--tint)), var(--glass) !important; box-shadow: var(--glass-edge) !important; margin: 0 !important; padding: 16px 22px !important; min-height: 0 !important; height: auto !important; text-align: left !important; justify-items: start !important; align-items: start !important; align-content: start !important;
+}
+/* Dentro de um quadro, o número fica numa superfície lisa: vidro sobre vidro perde a borda. */
+.shell.shell.shell > main .panel :is(.stats, .overview-metrics, .op-progress-totals, .warehouse-metrics, .returns-kpis, .inventory-abc, .sap-updater-summary, .stock-projects-metrics, .supply-metrics, .scrap-metrics, .bom-vin-totals) > * { background: linear-gradient(var(--tint), var(--tint)), var(--w-surface-2) !important; box-shadow: none !important; border-radius: 20px !important; }
+.shell.shell.shell > main :is(.metric-done, .metric-covered, .op-progress-totals article.status-complete) { --tint: rgb(40 180 100 / .2) !important; }
+.shell.shell.shell > main :is(.metric-request, .metric-review, .op-progress-totals article.status-waiting, .supply-surplus, .metric-return) { --tint: rgb(var(--w-warning-rgb) / .26) !important; }
+.shell.shell.shell > main :is(.returns-danger, .supply-critical) { --tint: rgb(220 55 45 / .15) !important; }
+.shell.shell.shell > main .stat.featured { --tint: rgb(var(--w-brand-rgb) / .14) !important; }
+.shell.shell main :is(.stat, .overview-metric, .op-progress-totals article, .warehouse-metrics article, .returns-kpis > *, .supply-metrics > *, .stock-projects-metrics > *, .scrap-metrics article) > span { font-size: 15px !important; font-weight: 600 !important; color: var(--w-text) !important; }
+.shell.shell main :is(.stat, .overview-metric, .op-progress-totals article, .warehouse-metrics article, .returns-kpis > *, .supply-metrics > *, .stock-projects-metrics > *, .scrap-metrics article) > strong { font-size: 38px !important; line-height: 1.05 !important; font-weight: 700 !important; letter-spacing: -.035em !important; margin: 5px 0 4px !important; }
+.shell.shell main :is(.stat, .overview-metric, .op-progress-totals article, .warehouse-metrics article, .returns-kpis > *, .supply-metrics > *, .stock-projects-metrics > *, .scrap-metrics article) > small { font-size: 14px !important; font-weight: 400 !important; color: var(--w-text-2) !important; line-height: 1.35 !important; }
+.shell :is(.warehouse-metrics, .returns-kpis, .supply-metrics) svg { display: none !important; }
+.shell.shell main .stat.featured > strong { color: var(--w-brand-text) !important; }
+.shell.shell main :is(.returns-danger, .supply-critical) > strong { color: var(--w-num-danger) !important; }
+.shell .usage-strip { padding: 14px 24px !important; }
+.shell .usage-strip span { font-size: 14px !important; } .shell .usage-strip p { font-size: 14px !important; }
+.shell > main .stats { margin-bottom: 18px !important; }
+.shell :is(.usage-track, .bar-track, .class-track, .stacked-bar) { border-radius: 9px !important; background: var(--groove) !important; overflow: hidden; }
+.shell :is(.usage-track i, .bar-track i) { border-radius: 9px !important; background: linear-gradient(rgb(255 255 255 / .28), transparent), var(--w-chart-a) !important; }
+
+/* ---------- Campos ---------- */
+:is(.shell, [data-slot=dialog-content]) :is(input:where(:not([type=checkbox], [type=radio], [type=file], [type=range])), textarea, select, [data-slot=select-trigger]), .shell .search { border: 1px solid var(--w-field-edge) !important; border-radius: 14px !important; background-color: var(--w-field) !important; font-size: 15px !important; color: var(--w-text); }
+:is(.shell, [data-slot=dialog-content]) select { appearance: none; padding-right: 36px !important; background-image: var(--chevron) !important; background-repeat: no-repeat !important; background-position: right 14px center !important; background-size: 12px 8px !important; text-overflow: ellipsis; cursor: pointer; }
+:is(.shell, [data-slot=dialog-content]) option { color: var(--w-text); background: var(--w-surface); }
+.shell > main :is(select, .search, input:where(:not([type=checkbox], [type=radio], [type=file], [type=range]))) { min-height: 0 !important; height: 42px !important; padding-block: 0 !important; padding-left: 16px !important; }
+.shell .search :is(input, input:focus-visible) { border: 0 !important; background: none !important; box-shadow: none !important; outline: 0 !important; }
+.shell > main .search { padding-inline: 16px !important; } .shell > main .search input { height: 40px !important; padding-left: 8px !important; }
+.shell .search:focus-within { outline: 3px solid var(--w-ring); outline-offset: 2px; box-shadow: none !important; }
+.shell > main :is(.ana-review, .ana-part, .ana-review-orders) :is(.search, label, input) { border-radius: 14px !important; }
+.shell > main :is(.warehouse-filters, .op-progress-toolbar, .returns-scope, .returns-toolbar) label { font-size: 14.5px !important; font-weight: 550; color: var(--w-text-2); gap: 6px !important; }
+
+/* ---------- Tabelas ---------- */
+.shell :is(table, [data-slot=table]) { font-size: 14.5px; }
+.shell :is(th, [data-slot=table-head]) { font-family: inherit !important; font-size: 14px !important; font-weight: 600 !important; color: var(--w-text-2) !important; height: auto !important; padding: 10px 12px !important; vertical-align: bottom; background: var(--w-surface) !important; }
+.shell .table-scroll-body thead th, .shell [data-slot=table-header] tr, .shell .inventory thead th { border-bottom: 1px solid var(--w-border-strong) !important; }
+.shell :is(td, [data-slot=table-cell]) { padding: 10px 12px !important; }
+.shell :is(tbody tr, [data-slot=table-row]) { border-color: var(--w-border) !important; }
+.shell > main :is(tbody tr, [data-slot=table-body] [data-slot=table-row]):hover > :is(td, [data-slot=table-cell]) { background: var(--w-surface-2) !important; }
+.shell .code { font-weight: 600; font-size: 14.5px !important; letter-spacing: 0 !important; }
+.shell :is(.description, td small) { font-size: 14px !important; line-height: 1.35; }
+.shell .table-footer { padding: 12px 24px 16px !important; font-size: 14.5px; }
+
+/* ---------- Avisos ---------- */
+.shell.shell .notice, .shell.shell .returns-policy, .shell.shell .ana-review .ana-review-warning { border: 0 !important; border-radius: 16px !important; background: rgb(var(--w-warning-rgb) / .24) !important; box-shadow: none; color: var(--w-text) !important; font-size: 15px !important; padding: 12px 18px !important; }
+.shell.shell .notice:is(.danger, .error) { background: rgb(220 55 45 / .15) !important; }
+.shell.shell .notice.is-info { background: var(--groove) !important; }
+
+/* ---------- BOM × OP ---------- */
+.shell .shortage-details { margin: 0 24px 12px !important; padding: 0 !important; }
+.shell .shortage-details > summary { font-size: 15px !important; font-weight: 600 !important; padding: 4px 0 !important; min-height: 0 !important; color: var(--w-brand-text) !important; }
+.shell .stock-rule-banner { margin: 8px 0 !important; padding: 0 !important; background: var(--w-surface-2) !important; border: 0 !important; border-radius: 18px !important; gap: 0 !important; }
+.shell .stock-rule-banner > div { padding: 12px 18px !important; border-left: 1px solid var(--w-border); }
+.shell .mb51-coverage-note { margin: 0 24px 14px !important; }
+.shell .shortage-layout { padding: 0 !important; gap: 0 !important; }
+.shell .shortage-content { padding: 0 24px !important; border-left: 0 !important; min-width: 0; }
+.shell .op-rail { padding: 0 0 0 16px !important; gap: 6px !important; margin: 0 !important; border: 0 !important; background: transparent !important; }
+.shell .op-rail > button:first-child { min-height: 44px !important; padding: 10px 18px !important; border: 0 !important; border-radius: 99px !important; background: var(--groove) !important; box-shadow: none !important; font-size: 15px !important; font-weight: 550 !important; }
+.shell .op-rail > button:first-child[aria-pressed=true] { background: var(--shine), var(--w-action) !important; color: #ffffff !important; font-weight: 650 !important; }
+.shell .op-rail .op-card { border: 0 !important; border-radius: 18px !important; background: var(--w-surface-2) !important; margin: 0 !important; padding: 11px 12px 12px !important; display: grid !important; grid-template-columns: minmax(0, 1fr); gap: 8px !important; }
+.shell .op-rail .op-card:hover { background: var(--w-surface-3) !important; }
+.shell .op-rail .op-card:has(.op-select[aria-pressed=true]) { background: var(--pill) !important; box-shadow: 0 0 0 2px var(--w-action) !important; }
+.shell .op-rail .op-card .op-select { padding: 0 6px !important; min-height: 0 !important; order: -1; border-radius: 8px !important; font-size: 15px !important; font-weight: 600 !important; }
+.shell .op-status-control .op-status-button { border-radius: 16px !important; min-height: 32px !important; height: auto !important; padding: 5px 12px !important; line-height: 1.2 !important; text-align: left; font-size: 14px !important; font-weight: 650 !important; background: var(--op-tint) !important; color: var(--op-text) !important; }
+.shell .stock-filter-tabs { gap: 6px !important; flex-wrap: wrap; border-bottom: 0; margin-bottom: 8px !important; }
+.shell .stock-filter-tabs button { min-height: 40px; margin: 0 !important; border: 0 !important; border-radius: 99px !important; padding: 0 16px !important; font-size: 14.5px !important; font-weight: 550 !important; background: var(--groove) !important; color: var(--w-text) !important; }
+.shell .stock-filter-tabs button:hover { background: var(--w-field-edge) !important; }
+.shell .stock-filter-tabs button b { font-weight: 700; color: var(--w-text); }
+.shell .stock-filter-tabs :is(.covered_7000, .ok_marked) b { color: var(--w-num-success); } .shell .stock-filter-tabs .transfer_2000 b { color: var(--w-num-warning); } .shell .stock-filter-tabs .short_both b { color: var(--w-num-danger); }
+.shell .stock-filter-tabs button[aria-pressed=true] { background: var(--shine), var(--w-action) !important; color: #ffffff !important; font-weight: 650 !important; }
+.shell .stock-filter-tabs button[aria-pressed=true] b { color: inherit; }
+.shell .mb51-status { max-width: 100%; border-radius: 13px !important; padding: 3px 7px !important; white-space: normal !important; overflow: visible !important; overflow-wrap: normal !important; word-break: normal !important; line-height: 1.25; text-align: left; font-size: 13px !important; font-weight: 650 !important; }
+.shell :is(.shortage-scroll .manual-cell .part-actions button, .bom-quantity-edit) { border: 0 !important; background: var(--pill) !important; box-shadow: var(--pill-edge) !important; border-radius: 99px !important; font-weight: 600 !important; font-size: 14px !important; color: var(--w-text) !important; }
+.shell .migo-open { border: 0; border-radius: 18px; margin: 0 24px 14px; padding: 16px 20px; background: rgb(220 55 45 / .13); }
+
+.shell .status-complete { --op-tint: rgb(40 180 100 / .22); } .shell .status-waiting { --op-tint: rgb(var(--w-warning-rgb) / .28); } .shell .status-not_started { --op-tint: var(--groove); }
+.shell .op-status-menu { padding: 6px; border-radius: 18px; background: var(--w-surface); box-shadow: var(--glass-edge); } .shell .op-status-menu button { min-height: 38px; border-radius: 12px !important; background: none !important; box-shadow: none !important; } .shell .op-status-menu button:hover { background: var(--w-surface-2) !important; }
+
+/* ---------- Gráfico das OPs ---------- */
+.shell .op-progress-panel { padding: 0 !important; }
+.shell .chart-screen > .mb51-coverage-note { margin-top: 14px !important; }
+.shell .op-progress-heading { padding: 14px 24px 10px !important; margin: 0 !important; align-items: center !important; }
+.shell .op-progress-heading h3 { font-size: 20px !important; margin: 0 !important; } .shell .op-progress-heading p { margin: 1px 0 0 !important; font-size: 14px !important; }
+.shell .op-progress-toolbar { padding: 14px 24px 12px !important; margin: 0 !important; align-items: end !important; gap: 12px !important; }
+.shell .op-progress-toolbar .all-ok { margin-left: auto; }
+.shell .op-progress-totals { margin: 0 24px !important; } .shell .op-progress-method { margin: 10px 24px !important; font-size: 14px !important; max-width: none !important; }
+.shell .op-status-figure { margin: 0 24px 16px !important; }
+.shell .op-status-tile { border: 1px solid var(--w-border); border-radius: 18px; background: transparent; }
+
+/* ---------- Outras abas ---------- */
+.shell.shell main :is(.warehouse-filter-panel, .warehouse-criteria, .scrap-workflow, .scrap-section, .scrap-item, .scrap-adobe-help, .stock-projects-roles, .return-posto-source, .return-posto-tags, .returns-owner, .scrap-filters, .line-follow, .migo-scope, .migo-sim-op, .sap-updater-scope, .sap-updater-code, .ana-extra-auto) { background: var(--w-surface-2) !important; border: 0 !important; border-radius: 20px !important; box-shadow: none !important; }
+.shell .warehouse-heading { padding: 0 0 12px !important; margin: 0 !important; align-items: center !important; border: 0 !important; }
+.shell .warehouse-heading h3, .shell .returns-header h3 { font-size: 19px !important; margin: 0 !important; line-height: 1.25 !important; }
+.shell .warehouse-heading p, .shell .returns-header p { font-size: 14px !important; margin: 2px 0 0 !important; }
+.shell .warehouse-panel { padding: 14px 24px 18px !important; }
+.shell .warehouse-filter-panel { padding: 12px 16px !important; }
+.shell .warehouse-metrics { margin: 12px 0 !important; }
+.shell .returns-owner { padding: 6px 12px !important; min-height: 0 !important; font-size: 14px; }
+.shell .inventory { padding: 0 !important; }
+.shell .inventory > * { margin-inline: 24px !important; }
+.shell .inventory-head { padding-top: 14px; margin-bottom: 10px !important; align-items: flex-start !important; } .shell .inventory-head h2 { font-size: 18px !important; } .shell .inventory-head h2 svg { display: none; } .shell .inventory-head p { font-size: 14px !important; max-width: 105ch !important; }
+.shell .inventory-abc { margin-block: 12px !important; }
+.shell .abc-card b { font-size: 14px !important; font-weight: 600 !important; } .shell .abc-card span { font-size: 16px !important; font-weight: 600 !important; } .shell .abc-card small { font-size: 14px !important; font-weight: 400 !important; }
+.shell.shell main .abc-card.is-active { box-shadow: 0 0 0 2.5px var(--w-action) !important; }
+.shell .abc-badge { border-radius: 99px !important; font-size: 13.5px; }
+.shell .inventory .depot { border: 0; background: transparent; padding: 0; font-weight: 500; }
+.shell .sap-updater { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.shell .sap-updater-panel { padding: 16px 24px !important; margin: 0 !important; }
+.shell .sap-updater-panel h2 { font-size: 20px !important; } .shell .sap-updater-status h2 { font-size: 15px !important; font-weight: 500 !important; margin-bottom: 2px !important; color: var(--w-text-2); } .shell .sap-updater-status strong { font-weight: 700; font-size: 20px !important; letter-spacing: -.012em; }
+.shell .sap-updater-panel p { font-size: 15px !important; max-width: 110ch; }
+.shell .sap-updater button:not(.link), .shell .sap-updater-download { min-height: 42px; padding: 0 18px; font-size: 15px; border-radius: 99px; } .shell .sap-updater button:not(.link) { height: auto; }
+.shell .migo-scope-options { gap: 6px !important; } .shell.shell > main .migo-scope-options button { border: 0 !important; background: var(--groove) !important; box-shadow: none !important; font-weight: 550 !important; } .shell.shell > main .migo-scope-options button[aria-pressed=true] { background: var(--shine), var(--w-action) !important; color: #ffffff !important; font-weight: 650 !important; }
+.shell .ana-independent { gap: 14px; }
+.shell .ana-review-source { padding: 0 0 2px !important; }
+
+/* ---------- Janelas ---------- */
+[data-slot=dialog-content] { border: 0 !important; border-radius: 28px !important; background: var(--w-surface) !important; box-shadow: var(--glass-edge) !important; }
+:is([data-slot=select-content], [data-slot=dropdown-menu-content], [data-slot=popover-content]) { border: 0 !important; border-radius: 18px !important; background: var(--w-surface) !important; box-shadow: var(--glass-edge) !important; }
+[data-slot=select-item] { min-height: 40px; border-radius: 12px !important; font-size: 15px !important; }
+[data-slot=dialog-overlay] { background: rgb(40 36 30 / .5) !important; }
+[data-slot=dialog-content] :is([data-slot=dialog-title], h2) { font-size: 19px !important; font-weight: 600 !important; letter-spacing: 0 !important; }
+[data-slot=dialog-content] :is(.scrap-section, .scrap-item) { border: 1px solid var(--w-border); background: transparent; border-radius: 18px; }
+.pcp-assistant-panel[data-slot="dialog-content"] { border-radius: 18px !important; }
+.pcp-assistant-head { background: var(--w-surface-2) !important; } .pcp-assistant-panel :is(.pcp-assistant-mark, .pcp-assistant-close) { color: var(--w-text-2) !important; border-color: transparent !important; background: var(--groove) !important; border-radius: 50% !important; } .pcp-assistant-head :is(h2, [data-slot=dialog-title]) { color: var(--w-text) !important; } .pcp-assistant-head :is(p, small, [data-slot=dialog-description]) { color: var(--w-text-2) !important; }
+.production-command.production-command.production-command .production-command-input input { border: 0 !important; background: none !important; outline: 0 !important; box-shadow: none !important; }
+.production-command [role=option], .production-command [role=option] > span:first-child { border-radius: 18px !important; } .pcp-assistant-mark { border-radius: 18px; background: transparent; }
+
+@media (max-width: 760px) {
+  .shell > main { padding-inline: 12px !important; }
+  .shell .context-bar > * { flex: 1 1 100%; border-right: 0; border-bottom: 1px solid var(--w-border); }
+  .shell .context-bar > .refresh { border-left: 0; border-bottom: 0; margin-left: 0 !important; flex-wrap: wrap; }
+  .shell .context-bar .field { min-width: 0; }
+  .shell .topbar .pcp-assistant-launcher span { display: none; }
+  .shell .shortage-content { border-left: 0 !important; padding-inline: 12px !important; }
+  .shell :is(.stats, .overview-metrics, .op-progress-totals, .warehouse-metrics, .returns-kpis, .inventory-abc, .sap-updater-summary) > * { border-top: 1px solid var(--w-border) !important; margin-top: -1px !important; }
+}
+
+/* ---------- Check BOMs ---------- */
+.shell.shell .ana-review button.ana-op-card { border: 0 !important; border-radius: 14px !important; background: transparent !important; box-shadow: none !important; margin: 0 !important; padding: 11px 12px !important; }
+.shell.shell .ana-review button.ana-op-card:hover { background: var(--w-surface-2) !important; }
+.shell.shell .ana-review button.ana-op-card[aria-pressed="true"] { background: var(--pill) !important; box-shadow: 0 0 0 2px var(--w-action) !important; }
+.shell .ana-op-arrow { opacity: .45; width: 15px; }
+.shell .ana-review :is(.ana-icon-button, .ana-quiet-button, .ana-review-pagination button, .ana-back-orders, .ana-source-actions button) { border-radius: 18px !important; }
+.shell .ana-review :is(h2) > svg { width: 17px; height: 17px; color: var(--w-text-3); }
+.shell .ana-source-title { padding-left: 8px; } .shell.shell .ana-source-title h1 { font-size: 32px !important; }
+
+/* ---------- Ajustes finos ---------- */
+.shell .stock-projects { padding: 14px 24px 18px !important; }
+.shell .stock-projects-actions label { display: inline-flex; align-items: center; gap: 8px; }
+.shell :is(.returns-header) { padding-top: 14px; border-top: 1px solid var(--w-border); align-items: center !important; }
+.shell .inventory :is(.posto-chip, .inventory-postos span, td .posto) { border-radius: 99px !important; }
+.shell :is(.stacked-bar, .stacked-bar > span, .usage-track, .usage-track i, .bar-track, .bar-track i, .class-track, .class-track i) { border-radius: 99px !important; }
+.shell .text-button { text-transform: none !important; letter-spacing: 0 !important; }
+.shell .warehouse-screen > .panel-head { border-bottom: 1px solid var(--w-border); }
+.shell :is(.warehouse-list-heading > span, .warehouse-class-tag, .stock-project-commonality) { border-radius: 99px !important; background: transparent !important; }
+.shell .warehouse-table :is(td, th) { vertical-align: top; }
+
+/* Selos de classe e situação: texto com cantos retos, sem pastilha. */
+.shell :is(.badge, .status, .usage-status) { padding: 3px 11px !important; border: 0 !important; border-radius: 99px !important; font-size: 13.5px !important; font-weight: 650 !important; }
+.shell .usage-status.used { background: rgb(40 180 100 / .22) !important; color: var(--w-success-text) !important; }
+.shell .class-badge { border-radius: 99px !important; font-weight: 650 !important; }
+.shell :is(.ana-review, .ana-part) :is(.ana-search, .ana-part-search, .ana-part-search > *, .search) { border-radius: 18px !important; }
+.shell .shortage-content > p, .shell .materials-note, .shell .inclusive-note { border-radius: 0 !important; }
+.shell .context-bar > .field:has(+ .field) { padding-right: 12px !important; }
+.shell .panel :is(td, [data-slot=table-cell]) :is(.code, .description) { margin: 0; line-height: 1.35; }
+
+@media (min-width: 1200px) and (max-width: 1500px) {
+  .shell .context-bar > * { padding-inline: 12px !important; }
+  .shell .context-bar > .field:first-child:has(+ .field) { flex: 0 1 300px !important; }
+  .shell .context-bar > .field + .field { min-width: 0; width: 176px; }
+  .shell .bom-add, .shell .bom-manage { column-gap: 12px !important; }
+}
+
+/* ---------- Scrap Form ---------- */
+.shell.shell main .scrap-filters { border: 0 !important; padding: 0 !important; }
+.shell .scrap-workflow { padding: 10px 14px !important; margin-bottom: 16px !important; }
+.shell .scrap-list-head { font-size: 14px !important; font-weight: 600; letter-spacing: 0 !important; padding-block: 8px !important; border-bottom: 1px solid var(--w-border-strong); }
+.shell :is(.scrap-status, .scrap-state, .scrap-chip, .scrap-sig) { border-radius: 99px !important; }
+
+/* ---------- Tabelas longas ---------- */
+.shell .mb51-materials-note { background: transparent !important; border: 0 !important; border-radius: 0 !important; padding: 0 !important; margin: 0 0 10px !important; font-size: 14px !important; color: var(--w-text-3) !important; max-width: 110ch; }
+.shell .mb51-materials-scroll th:not(.num) { text-align: left !important; }
+.shell .mb51-materials-scroll table { font-size: 14px; }
+.shell .mb51-materials-scroll :is(td small, .mb51-material-name span) { margin-top: 1px; }
+.shell .context-bar > .field:first-child { flex: 0 1 360px !important; }
+.shell .context-bar > .field + .field { flex: 0 0 auto !important; }
+.shell :is(h1, h2, h3, th, strong, b, .stat > span, footer) { letter-spacing: 0 !important; }
+.shell .bom-vin, .shell .bom-vin-panel { padding: 14px 24px 18px !important; }
+
+@media (max-width: 760px) {
+  .shell .topbar { padding: 8px 12px !important; row-gap: 6px !important; }
+  .shell .topbar { display: flex !important; flex-wrap: wrap !important; align-items: center !important; justify-content: flex-start !important; column-gap: 6px !important; }
+  .shell .topbar .brand { margin-right: auto; }
+  .shell .topbar :is(.classic-topbar-tools, .header-right) { display: contents !important; }
+  .shell .topbar .plant { display: none !important; }
+  .shell .topbar .header-button { gap: 5px !important; }
+  .shell .topbar :is(.header-button, .header-right form button.header-button, .pcp-assistant-launcher) { min-width: 34px; padding: 0 7px !important; justify-content: center; }
+  .shell .topbar .production-search-trigger { border-color: transparent !important; }
+  .shell .context-bar > .field, .shell .context-bar > .field:first-child, .shell .context-bar > .field + .field { flex: 1 1 100% !important; }
+  .shell .context-bar [data-slot=select-trigger] { width: 100%; }
+  .shell .bom-add { display: flex !important; flex-direction: row !important; flex-wrap: wrap; justify-content: flex-start !important; flex: 1 1 100% !important; } .shell .bom-add small { flex: 1 0 100%; }
+  .shell .bom-manage { flex-wrap: wrap !important; }
+  .shell .op-progress-toolbar { flex-wrap: wrap !important; display: flex !important; }
+  .shell .op-progress-toolbar label { flex: 1 1 140px; min-width: 0; } .shell .op-progress-toolbar :is(select, input) { width: 100%; }
+  .shell .op-progress-toolbar .all-ok { flex: 1 1 100%; margin: 0; }
+  .shell :is(.view-tabs, .shortage-view-tabs) { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .shell :is(.view-tabs, .shortage-view-tabs) button { flex: 0 0 auto !important; white-space: nowrap; margin: 0 !important; width: auto !important; }
+  .shell.shell.shell main :is(.stat, .overview-metric) > strong { font-size: 21px !important; overflow-wrap: normal !important; word-break: normal !important; }
+}
+
+/* Painel da OP no Check BOMs */
+.shell .ana-review :is(button, input, select, table, .ana-review-table, .ana-review-table-wrap, .ana-review-scroll, .ana-material-table, .ana-state, .ana-review-search, .ana-review-search > *, .ana-review-filters button, .ana-review-filters button b, .ana-review-filters button span) { border-radius: 18px !important; }
+
+/* Topo sempre em duas linhas, também em telas largas. */
+@media (min-width: 1101px) {
+  .shell .topbar { display: grid !important; grid-template-columns: minmax(0, 1fr) auto !important; min-height: 0 !important; column-gap: 16px !important; }
+  .shell .topbar > .brand { grid-column: 1; grid-row: 1; }
+  .shell .topbar > .classic-topbar-tools { grid-column: 2; grid-row: 1; justify-self: end; }
+  .shell .topbar > [data-slot=tabs] { grid-column: 1 / -1; grid-row: 2; width: 100%; justify-self: stretch; }
+  .shell .topbar .main-nav { display: flex !important; width: calc(100% + 14px) !important; max-width: none !important; height: auto !important; overflow: visible !important; }
+}
+@media (min-width: 1521px) { .shell .topbar .main-nav { justify-content: flex-start !important; } }
+@media (min-width: 1101px) and (max-width: 1290px) {
+  .shell .topbar .main-nav { flex-wrap: wrap !important; justify-content: flex-start !important; }
+  .shell .topbar .main-nav button { padding: 0 8px !important; font-size: 14px !important; }
+  .shell .topbar .brand strong span { display: none; }
+}
+/* Em tela pequena o topo tem mais linhas: fica no lugar em vez de cobrir o conteúdo. */
+@media (max-width: 1100px) { :root .shell .topbar, :root[data-theme="dark"] .shell .topbar { position: relative !important; top: 0; } .readonly-bar { top: 0 !important; } }
+
+/* Curva ABC: preto, azul e azul claro, as mesmas cores das classes no BOM × OP. */
+.shell .abc-badge { width: 24px; height: 24px; }
+.shell .abc-badge.abc-a { background: var(--w-chart-a) !important; color: var(--w-surface) !important; }
+.shell .abc-badge.abc-b { background: var(--w-chart-b) !important; color: #ffffff !important; }
+.shell .abc-badge.abc-c { background: rgb(var(--w-chart-c-rgb) / .22) !important; color: var(--w-text) !important; }
+.shell .abc-card :is(b, .abc-a, .abc-b, .abc-c) { color: var(--w-text) !important; }
+
+/* ---------- Impressão ---------- */
+@media print {
+  :root, :root[data-theme="dark"] { --w-bg: #ffffff; --w-surface: #ffffff; --w-surface-2: #f3f3f3; --w-surface-3: #e8e8e8; --w-text: #000000; --w-text-2: #222222; --w-text-3: #444444; --w-border: #aaaaaa; --glass: #ffffff; --glass-dense: #ffffff; --glass-edge: none; --pill: #ffffff; --pill-edge: none; }
+  .shell .topbar { display: none !important; }
+}
+
+/* Botões do quadro na mesma linha do título nas telas de 1366. */
+@media (max-width: 1520px) {
+  .shell > main .panel-head .actions button { height: 38px !important; min-height: 38px !important; padding: 0 14px !important; font-size: 14px !important; }
+}
+.shell :is(.sap-updater-buttons, .sap-updater) label { font-size: 15px; }
+.shell .refresh button { font-size: 14.5px !important; }
+
+.shell .scrap-list { border-radius: 0 !important; background: none !important; }
+.shell .scrap-list-head { background: none !important; }
+.shell.shell .scrap-row { border-radius: 0 !important; border-top: 1px solid var(--w-border); font-size: 14.5px; } .shell.shell .scrap-row:hover { background: var(--w-surface-2) !important; }
+.shell.shell .inventory :is(.posto-chip, .inventory-postos > *, .inventory-postos span, td .posto, td.places > span) { border: 0; border-radius: 99px !important; background: var(--groove); padding-inline: 10px; }
+.shell > main > :is(.inventory, .warehouse-panel, .stock-projects, .bom-vin, .panel:has(> .scrap-doc-tabs)) { padding-top: 22px !important; } .shell .inventory-head { padding-top: 0; } .shell .bom-vin-panel { padding: 22px 24px 24px !important; }
+.shell .context-bar .refresh button { padding: 0 14px !important; }
+/* A tabela vai de borda a borda do quadro: a primeira e a última coluna acompanham o título. */
+.shell .main-panel > .table-viewport :is(td, th):first-child { padding-left: 24px !important; }
+.shell .main-panel > .table-viewport :is(td, th):last-child { padding-right: 24px !important; }
+.shell .op-rail { padding-left: 24px !important; }
+@media (max-width: 1520px) {
+  .shell .context-bar > * { padding-inline: 12px !important; }
+  .shell .context-bar > .field:first-child, .shell .context-bar > .field:first-child:has(+ .field) { flex: 0 0 312px !important; }
+  .shell .context-bar [data-slot=select-trigger] { padding: 0 13px !important; font-size: 14.5px !important; }
+  .shell .context-bar .refresh > div { padding-left: 0; }
+}
+/* Com o seletor de OP ao lado, a hora da leitura desce para baixo dos botões e tudo cabe numa linha. */
+@media (min-width: 1101px) and (max-width: 1520px) {
+  .shell .context-bar:has(> .field + .field) > .field:first-child { flex: 0 0 310px !important; }
+  .shell .context-bar:has(> .field + .field) > .field + .field { flex: 0 0 180px !important; width: 180px; min-width: 0; }
+  .shell .context-bar:has(> .field + .field) > .refresh { flex-wrap: wrap; padding-inline: 8px !important; flex: 0 0 354px; justify-content: flex-end; row-gap: 5px; }
+  .shell .context-bar:has(> .field + .field) > .refresh > div { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; } .shell .context-bar:has(> .field + .field) > .refresh > div > * { margin: 0 !important; }
+}
+.shell .shortage-view-tabs button[aria-pressed=true] b { color: var(--w-text-2) !important; }
+.shell .inventory-head { flex-wrap: nowrap !important; } .shell .inventory-head > div:first-child { flex: 1 1 0; min-width: 0; } .shell .inventory-head .inventory-actions { flex: none; }
+@media (max-width: 900px) { .shell .inventory-head { flex-wrap: wrap !important; } .shell .inventory-head > div:first-child { flex-basis: 100%; } }
+
+/* ---------- Quadros menores ---------- */
+.shell.shell .shortage-scroll tbody tr > td:first-child, .shell .source-wait, .shell .stock-project-card, .shell .stock-plan-list article, .shell .ana-op-bar, .shell .ana-selected-order { border-left: 0 !important; }
+.shell.shell .email-boms { padding: 14px 20px 16px; border: 0; border-radius: 20px; background: var(--w-surface-2); } .shell.shell .email-boms legend { float: left; width: 100%; margin: 0; padding: 0 0 4px; font-size: 16px; font-weight: 650; } .shell.shell .email-boms legend + * { clear: both; } .shell.shell .email-boms li { font-size: 15px; padding: 10px 0; }
+.shell.shell > main .co11n-suggestions button { display: grid !important; gap: 2px; height: auto !important; min-height: 0 !important; padding: 9px 14px !important; border: 0 !important; border-radius: 16px !important; text-align: left; background: var(--groove) !important; box-shadow: none !important; font-size: 14.5px !important; } .shell.shell > main .co11n-suggestions button[aria-pressed=true] { background: var(--pill) !important; box-shadow: 0 0 0 2px var(--w-action) !important; }
+.shell .co11n-suggestions small { white-space: normal; font-size: 13.5px; font-weight: 400; }
+.shell.shell .ana-review .ana-review-tabs button { min-height: 40px; border: 0 !important; border-radius: 99px !important; background: var(--groove) !important; box-shadow: none !important; color: var(--w-text) !important; font-size: 14.5px; } .shell.shell .ana-review .ana-review-tabs button[aria-pressed=true] { background: var(--shine), var(--w-action) !important; color: #ffffff !important; } .shell.shell .ana-review .ana-review-tabs button b { background: none !important; color: inherit !important; }
+[data-slot=dialog-content] :is(.scrap-section, .scrap-item) { border: 0 !important; background: var(--w-surface-2); border-radius: 20px; } [data-slot=dialog-content] .scrap-item { background: var(--w-surface); }
+[data-slot=dialog-content] :is(h3, .scrap-section-head h3, .scrap-section > header h3) { font-weight: 650; }
+[data-slot=dialog-content] .scrap-footer { padding-block: 14px 2px; background: linear-gradient(0deg, var(--w-surface) 78%, transparent); }
+
+@media (max-width: 760px) {
+  :root .shell .topbar, :root[data-theme="dark"] .shell .topbar { width: calc(100% - 24px); padding: 8px 12px 10px !important; }
+  .shell .scrap-doc-tabs { flex-wrap: nowrap; overflow-x: auto; width: 100% !important; scrollbar-width: none; } .shell .scrap-doc-tabs button { flex: 0 0 auto; }
+  .shell .inventory-actions { flex-wrap: wrap; }
+  .shell > main > .heading { margin-inline: 4px !important; } .shell h1 { font-size: 27px !important; }
+  .shell .op-rail { padding-left: 12px !important; padding-right: 12px !important; }
+  .shell .shortage-view-tabs, .shell .op-progress-mode { margin-inline: 12px !important; max-width: calc(100% - 24px); }
+}
+@media (max-width: 760px) {
+  .shell .sap-updater-buttons > label { max-width: 100%; min-width: 0; flex-wrap: wrap; } .shell .sap-updater-buttons select { max-width: 100%; min-width: 0; }
+  .shell .sap-updater-toolbar { min-width: 0; } .shell .sap-updater-toolbar > .view-tabs { max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; } .shell .sap-updater-toolbar > .view-tabs button { flex: 0 0 auto; padding-inline: 12px !important; }
+}
+@media (max-width: 620px) { .shell .migo-guide-op { font-size: 23px; white-space: nowrap; } }
+/* Lista de OPs deitada (tela estreita): "Todas as OPs" não estica até a altura dos cartões. */
+.shell .op-rail > button:first-child { align-self: flex-start; }
+@media (min-width: 1101px) { .shell .op-rail > button:first-child { align-self: stretch; } }
+@media (max-width: 760px) {
+  .shell .inventory-actions { width: 100%; min-width: 0 !important; max-width: 100%; } .shell .inventory-actions button { padding-inline: 13px !important; }
+  .shell .topbar .header-button { padding-inline: 5px !important; } .shell .topbar .role-badge { padding-inline: 9px !important; }
+}
+@media (max-width: 480px) { .shell .topbar .header-button:not(.production-search-trigger) > svg { display: none; } }
+
+/* ---------- BOM × VIN ---------- */
+.shell.shell.shell > main .panel .bom-vin-totals > * { padding: 0 !important; overflow: hidden; }
+.shell.shell.shell > main .bom-vin-totals > article > button { display: block !important; width: 100% !important; height: 100% !important; min-height: 0 !important; padding: 15px 20px !important; border: 0 !important; border-radius: 20px !important; background: transparent !important; box-shadow: none !important; text-align: left !important; white-space: normal !important; color: var(--w-text) !important; }
+.shell.shell.shell > main .bom-vin-totals > article > button:hover { background: var(--w-surface-3) !important; }
+.shell.shell.shell > main .bom-vin-totals > article > button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--w-action) !important; }
+.shell.shell main .bom-vin-totals button > span { display: block; font-size: 15px !important; font-weight: 600 !important; color: var(--w-text) !important; }
+.shell.shell main .bom-vin-totals button > strong { display: block; margin: 5px 0 4px !important; font-size: 34px !important; line-height: 1.05 !important; font-weight: 700 !important; letter-spacing: -.03em !important; }
+.shell.shell main .bom-vin-totals button > small { display: block; font-size: 14px !important; line-height: 1.35 !important; font-weight: 400 !important; color: var(--w-text-2) !important; white-space: normal; }
+.shell.shell.shell main .bom-vin-source { font-size: 14px !important; line-height: 1.45; background: none !important; }
+.shell .bom-vin > .warehouse-heading h3 { display: inline-block; margin-right: 12px !important; }
+.shell.shell .bom-vin-subtabs { display: inline-flex; flex-wrap: nowrap; gap: 0; width: max-content; max-width: 100%; margin: 6px 0 12px !important; padding: 3px !important; border: 0 !important; border-radius: 99px; background: var(--groove); }
+.shell.shell .bom-vin :is(.vin-review-tools, .bom-vin-filters) button { background: var(--groove) !important; border: 0 !important; box-shadow: none !important; }
+.shell.shell .bom-vin :is(.vin-review-tools, .bom-vin-filters) button[aria-pressed=true] { background: var(--pill) !important; box-shadow: var(--pill-edge) !important; color: var(--w-text) !important; }
+.shell .bom-vin > .notice { margin-inline: 0 !important; }
+.shell .bom-vin .chassis-label-editor { border-radius: 18px !important; border: 0 !important; background: var(--w-surface-2) !important; }

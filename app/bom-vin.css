@@ -1,34 +1,34 @@
 /* BOM × VIN: OP × chassi do controle de produção (cores do tema claro/escuro). */
-.vin-evidence{display:block;margin-top:5px;font-size:12px;font-weight:400;color:var(--w-text-2)}
-.vin-link-basis{font-size:12.5px;min-width:165px;white-space:normal;line-height:1.4}
+.vin-evidence{display:block;margin-top:5px;font-size:13.5px;font-weight:400;color:var(--w-text-2)}
+.vin-link-basis{font-size:13.5px;min-width:165px;white-space:normal;line-height:1.4}
 .shell .bom-vin{padding:6px 24px 18px;min-width:0}
 .bom-vin-toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 20px;margin:4px 0 12px}
-.bom-vin-choice{display:flex;flex-direction:column;gap:6px;min-width:min(420px,100%);font-size:12.5px;color:var(--w-text-2)}
-.bom-vin-choice select,.bom-vin-filters select{min-height:40px;padding:8px 12px;border:1px solid rgb(var(--w-ink) / 0.18);border-radius:3px;font:inherit;font-size:13px;color:var(--w-text);background:var(--w-surface)}
+.bom-vin-choice{display:flex;flex-direction:column;gap:6px;min-width:min(420px,100%);font-size:13.5px;color:var(--w-text-2)}
+.bom-vin-choice select,.bom-vin-filters select{min-height:40px;padding:8px 12px;border:1px solid rgb(var(--w-ink) / 0.18);border-radius:14px;font:inherit;font-size:14px;color:var(--w-text);background:var(--w-surface)}
 .bom-vin-actions{display:flex;flex-wrap:wrap;gap:10px}
 .bom-vin-actions button,.bom-vin-empty button{display:inline-flex;align-items:center;gap:8px}
-.bom-vin-source{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;font-size:12.5px;color:var(--w-text-2)}
+.bom-vin-source{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;font-size:13.5px;color:var(--w-text-2)}
 .bom-vin-source b{color:var(--w-text);font-weight:600}
 .bom-vin-totals{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:6px 0 14px}
-.bom-vin-totals article{min-width:0;border:1px solid rgb(var(--w-ink) / 0.11);border-top:3px solid rgb(var(--w-ink) / 0.3);padding:12px 16px;border-radius:3px;background:rgb(var(--w-ink) / 0.012)}
+.bom-vin-totals article{min-width:0;border:1px solid rgb(var(--w-ink) / 0.11);border-top:3px solid rgb(var(--w-ink) / 0.3);padding:12px 16px;border-radius:14px;background:rgb(var(--w-ink) / 0.012)}
 .bom-vin-totals span,.bom-vin-totals strong,.bom-vin-totals small{display:block}
-.bom-vin-totals span{font-size:12px;color:var(--w-text-2)}
+.bom-vin-totals span{font-size:13.5px;color:var(--w-text-2)}
 .bom-vin-totals strong{font-size:28px;margin:4px 0;font-variant-numeric:tabular-nums}
-.bom-vin-totals small{font-size:12.5px;color:var(--w-text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bom-vin-totals small{font-size:13.5px;color:var(--w-text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bom-vin-totals .vin-out{border-top-color:var(--w-success)}
 .bom-vin-totals .vin-line{border-top-color:var(--w-warning)}
 .bom-vin-totals .vin-missing{border-top-color:var(--w-danger)}
 .bom-vin-filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0}
 /* A caixa usa o visual de busca do portal (.search, theme.css); aqui só tamanho e espaçamento. */
 .shell .bom-vin-search{display:flex;align-items:center;gap:8px;flex:1 1 260px;max-width:420px;min-width:0;min-height:40px;padding:0 12px;color:var(--w-text-2)}
-.shell .bom-vin-search input{flex:1;min-width:0;padding:0;font:inherit;font-size:13px}
-.bom-vin-filters>span{margin-left:auto;font-size:12px;color:var(--w-text-2)}
-.bom-vin-table{border:1px solid rgb(var(--w-ink) / 0.11);border-radius:3px}
+.shell .bom-vin-search input{flex:1;min-width:0;padding:0;font:inherit;font-size:14px}
+.bom-vin-filters>span{margin-left:auto;font-size:13.5px;color:var(--w-text-2)}
+.bom-vin-table{border:1px solid rgb(var(--w-ink) / 0.11);border-radius:14px}
 .bom-vin-table>table{width:max-content;min-width:100%}
 /* globals.css e layout.css dão a toda tabela padding e fonte com !important e 280px na 1ª coluna;
    aqui a tabela é compacta e o Nº fica estreito. */
 .shell .bom-vin .bom-vin-table thead th{padding:10px 12px!important;text-align:left;white-space:nowrap}
-.shell .bom-vin .bom-vin-table td{padding:9px 12px!important;font-size:12.5px!important;text-align:left;white-space:nowrap;vertical-align:middle!important;border-bottom:1px solid rgb(var(--w-ink) / 0.08);font-variant-numeric:tabular-nums}
+.shell .bom-vin .bom-vin-table td{padding:9px 12px!important;font-size:13.5px!important;text-align:left;white-space:nowrap;vertical-align:middle!important;border-bottom:1px solid rgb(var(--w-ink) / 0.08);font-variant-numeric:tabular-nums}
 .shell .bom-vin .bom-vin-table th:first-child,.shell .bom-vin .bom-vin-table td:first-child{width:56px;min-width:0;max-width:none;padding-left:14px!important;text-align:right;white-space:nowrap!important}
 .bom-vin-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.2px}
 .bom-vin-table tr.vin-out td:first-child{box-shadow:inset 3px 0 0 var(--w-success)}
@@ -36,16 +36,16 @@
 .bom-vin-table tr.vin-waiting td:first-child{box-shadow:inset 3px 0 0 rgb(var(--w-ink) / 0.25)}
 .bom-vin-table tr.vin-missing td:first-child{box-shadow:inset 3px 0 0 var(--w-danger)}
 .bom-vin-table tr.vin-extra td{color:var(--w-text-2)}
-.bom-vin-none{margin:14px;color:var(--w-text-2);font-size:13px}
+.bom-vin-none{margin:14px;color:var(--w-text-2);font-size:14px}
 .bom-vin-empty{display:grid;justify-items:start;gap:10px}
 @media(max-width:1000px){.bom-vin-totals{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){.shell .bom-vin{padding:6px 14px 16px}.bom-vin-choice{min-width:100%}.bom-vin-totals{grid-template-columns:repeat(2,minmax(0,1fr))}.bom-vin-filters>span{margin-left:0}}
 
 /* Etiqueta: a prévia conserva o papel branco e o alto contraste nos dois temas. */
 .bom-vin-subtabs{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 12px;border-bottom:1px solid rgb(var(--w-ink) / .14);padding-bottom:10px}
-.shell .bom-vin-subtabs button{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:3px}
+.shell .bom-vin-subtabs button{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:14px}
 .shell .bom-vin-subtabs button[aria-pressed=true]{background:var(--w-text);color:var(--w-surface)}
-.shell .bom-vin-label-button{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;font-size:12.5px}
+.shell .bom-vin-label-button{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;font-size:13.5px}
 .chassis-labels{padding:18px 0 8px}
 .chassis-label-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 .chassis-label-heading h3{display:flex;align-items:center;gap:9px;margin:0 0 6px;font-size:19px}
@@ -102,16 +102,16 @@
 .production-shell .bom-vin .warehouse-heading > div { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .production-shell .bom-vin .warehouse-heading h3 { font-size: 1rem; margin: 0; }
 .production-shell .bom-vin .bom-vin-criteria { margin: 0; max-width: 100%; }
-.production-shell .bom-vin .bom-vin-criteria summary { font-size: .8125rem; color: var(--w-brand-text); padding-block: 5px; font-weight: 600; }
-.production-shell .bom-vin .bom-vin-criteria p { font-size: .8125rem; line-height: 1.5; margin: 6px 0 12px; }
+.production-shell .bom-vin .bom-vin-criteria summary { font-size: .875rem; color: var(--w-brand-text); padding-block: 5px; font-weight: 600; }
+.production-shell .bom-vin .bom-vin-criteria p { font-size: .875rem; line-height: 1.5; margin: 6px 0 12px; }
 .production-shell .bom-vin-toolbar { margin-top: 0; gap: 12px; }
 .production-shell .bom-vin-choice { flex: 1 1 335px; min-width: 0; max-width: 525px; }
-.production-shell .bom-vin-choice > span { font-size: .78rem; font-weight: 650; }
-.production-shell .bom-vin-source { display: inline-block; margin: 0 18px 6px 0; color: var(--w-text-3); font-size: .7875rem; overflow-wrap: anywhere; }
+.production-shell .bom-vin-choice > span { font-size: .875rem; font-weight: 650; }
+.production-shell .bom-vin-source { display: inline-block; margin: 0 18px 6px 0; color: var(--w-text-3); font-size: .875rem; overflow-wrap: anywhere; }
 .production-shell .bom-vin .bom-vin-totals { gap: 10px; margin: 10px 0; }
 .production-shell .bom-vin .bom-vin-totals article { padding: 0; border: 0; min-width: 0; }
 .production-shell .bom-vin .bom-vin-totals article button {
-  display: block; background: var(--w-surface-2); border: 1px solid var(--w-border); border-radius: 3px;
+  display: block; background: var(--w-surface-2); border: 1px solid var(--w-border); border-radius: 14px;
   height: 100%; width: 100%; padding: 12px 14px; text-align: left; white-space: normal; box-shadow: none;
 }
 .production-shell .bom-vin .bom-vin-totals article button:hover { border-color: var(--w-brand); }
@@ -119,39 +119,39 @@
 .bom-vin .bom-vin-totals article strong { color: var(--w-text); font-size: 1.65rem; line-height: 1.1; letter-spacing: -.03em; margin-block: 6px; }
 .bom-vin .bom-vin-totals article.vin-out strong { color: var(--w-success-text); }
 .bom-vin .bom-vin-totals article.vin-missing strong { color: var(--w-warning-text); }
-.bom-vin .bom-vin-totals article span { font-size: .8125rem; font-weight: 620; }
-.bom-vin .bom-vin-totals article small { font-size: .75rem; font-weight: 450; color: var(--w-text-3); }
+.bom-vin .bom-vin-totals article span { font-size: .875rem; font-weight: 620; }
+.bom-vin .bom-vin-totals article small { font-size: .845rem; font-weight: 450; color: var(--w-text-3); }
 .vin-review-tools,.vin-pages,.vin-manual-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.vin-review-tools { padding-block: 3px 8px; font-size: .8125rem; color: var(--w-text-2); }
+.vin-review-tools { padding-block: 3px 8px; font-size: .875rem; color: var(--w-text-2); }
 .vin-review-tools > span:last-child { margin-left: auto; }
-.vin-review-tools button b { background: var(--w-surface-3); color: var(--w-text); border-radius: 3px; padding: 2px 6px; margin-left: 5px; }
+.vin-review-tools button b { background: var(--w-surface-3); color: var(--w-text); border-radius: 14px; padding: 2px 6px; margin-left: 5px; }
 .production-shell .bom-vin :is(.vin-review-tools,.bom-vin-filters) button,.production-shell .bom-vin .vin-inspect {
-  border: 1px solid var(--w-border); background: var(--w-surface); color: var(--w-text-2); border-radius: 3px; font-size: .8125rem; padding: 6px 10px; min-height: 36px;
+  border: 1px solid var(--w-border); background: var(--w-surface); color: var(--w-text-2); border-radius: 14px; font-size: .875rem; padding: 6px 10px; min-height: 36px;
 }
 .production-shell .bom-vin :is(.vin-review-tools,.bom-vin-filters) button:is(:hover,[aria-pressed=true]),.production-shell .bom-vin .vin-inspect:hover {
   background: var(--w-pressed); color: var(--w-brand-text); border-color: var(--w-brand);
 }
-.production-shell .bom-vin .vin-review[open] { border: 1px solid var(--w-border); padding: 14px; background: var(--w-surface-2); border-radius: 3px; }
+.production-shell .bom-vin .vin-review[open] { border: 1px solid var(--w-border); padding: 14px; background: var(--w-surface-2); border-radius: 14px; }
 .vin-manual-fields { align-items: end; gap: 12px; }
-.vin-manual-fields label { flex: 1 1 205px; min-width: 0; display: grid; gap: 6px; font-size: .8125rem; }
+.vin-manual-fields label { flex: 1 1 205px; min-width: 0; display: grid; gap: 6px; font-size: .875rem; }
 .vin-manual-fields label:nth-child(2) { flex-basis: 315px; }
-.vin-manual-fields :is(select,input,button) { min-height: 40px; padding: 7px 9px; color: var(--w-text); background: var(--w-field); border: 1px solid var(--w-field-edge); border-radius: 3px; }
+.vin-manual-fields :is(select,input,button) { min-height: 40px; padding: 7px 9px; color: var(--w-text); background: var(--w-field); border: 1px solid var(--w-field-edge); border-radius: 14px; }
 .production-shell .bom-vin-subtabs { margin: 10px 0; padding-block: 8px; border-top: 1px solid var(--w-border); }
 .production-shell .bom-vin-subtabs button[aria-pressed=true] { background: var(--w-pressed); color: var(--w-brand-text); border-color: var(--w-pressed-edge); }
 .production-shell .bom-vin-filters { gap: 8px; }
-.production-shell .bom-vin .vin-pages { font-size: .8125rem; flex-wrap: nowrap; font-variant-numeric: tabular-nums; }
+.production-shell .bom-vin .vin-pages { font-size: .875rem; flex-wrap: nowrap; font-variant-numeric: tabular-nums; }
 .production-shell .bom-vin .vin-pages button { min-width: 36px; font-size: 20px; line-height: 1; }
 .production-shell .bom-vin .bom-vin-table { max-height: min(72dvh,840px); overflow: auto; }
 .production-shell .bom-vin .bom-vin-table table { table-layout: auto; border-collapse: separate; border-spacing: 0; }
-.production-shell .bom-vin .bom-vin-table :is(td,th) { font-size: .8125rem !important; padding: 9px 10px !important; }
+.production-shell .bom-vin .bom-vin-table :is(td,th) { font-size: .875rem !important; padding: 9px 10px !important; }
 .production-shell .bom-vin .vin-compact tr > :is(:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7)) { display: none; }
 .production-shell .bom-vin .bom-vin-table .vin-link-basis { white-space: normal; min-width: 148px; max-width: 245px; overflow-wrap: anywhere; }
 .production-shell .bom-vin .vin-inspect { display: block; margin-top: 5px; color: var(--w-brand-text); }
-.production-shell .bom-vin .vin-evidence { font-size: .75rem; margin-top: 2px; }
-.production-shell .bom-vin .vin-pill { font-size: .77rem; line-height: 1.4; max-width: 235px; white-space: normal; border-radius: 3px; }
+.production-shell .bom-vin .vin-evidence { font-size: .845rem; margin-top: 2px; }
+.production-shell .bom-vin .vin-pill { font-size: .875rem; line-height: 1.4; max-width: 235px; white-space: normal; border-radius: 14px; }
 .production-shell .bom-vin .vin-pill.is-missing { color: var(--w-warning-text); background: rgb(var(--w-warning-rgb) / .09); border-color: rgb(var(--w-warning-rgb) / .25); }
 .production-shell .bom-vin .vin-missing td:first-child { box-shadow: inset 3px 0 var(--w-warning); }
-.production-shell .bom-vin .bom-vin-label-button { min-height: 32px; font-size: .78rem; }
+.production-shell .bom-vin .bom-vin-label-button { min-height: 32px; font-size: .875rem; }
 .production-shell .bom-vin .bom-vin-label-button:disabled { visibility: hidden; }
 @media(max-width: 800px) {
   .production-shell .bom-vin.panel { padding: 12px; }
