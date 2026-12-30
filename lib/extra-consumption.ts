@@ -87,6 +87,7 @@ export function extraConsumption(base:Dataset,synced:Dataset):ExtraScan{
   const depots=new Map<string,number>();for(const doc of open)depots.set(doc.depot,round((depots.get(doc.depot)||0)+doc.quantity));
   const depot=documents[0]?.depot||[...open].reverse().find(doc=>(depots.get(doc.depot)||0)>=extra)?.depot||'';
   const block=issue||(!/^\d{8,16}$/.test(row.op)?'Número da OP incompleto.':'')||(!/^\d{4}$/.test(depot)?'O consumo saiu de depósitos diferentes: não dá para saber para qual devolver.':'')
+   ||(!evidence.units.length?'A MB51 veio sem a UM básica. Inclua a coluna no layout do SAP para o robô poder estornar.':'')
    ||(!documents.length&&!portal.inBom?'Fora da BOM e sem um lançamento inteiro para estornar.':'');
   items.push({dataset:base.id,bom,op:row.op,material:row.material,description:row.description,unit:portal.unit||row.unit,required,inBom:portal.inBom,consumed,extra,documents,depot,...(block?{block}:{})});
  }

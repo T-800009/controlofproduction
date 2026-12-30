@@ -114,6 +114,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
  const [error,setError]=useState(''),[checksError,setChecksError]=useState('');
  const [busy,setBusy]=useState(true);
  const [readAt,setReadAt]=useState('');
+ const today=new Date().toLocaleDateString('sv-SE');
  const [op,setOp]=useState('all');
  useEffect(()=>{onAssistantOrder?.(op);return ()=>onAssistantOrder?.('');},[op,onAssistantOrder]);
  const [cls,setCls]=useState('all');
@@ -452,6 +453,7 @@ export default function Shortages({data,view,onViewChange:setView,sourceReady=tr
   {view!=='chart'&&<MigoOpenPanel orders={migoOpen} op={op} done={order=>opStatus.states[order]?.status==='complete'} onSelect={selectOrder}/>}
   {!sourceReady&&view!=='chart'?<div className="empty source-wait" role="status"><h3>{syncing?'Conferindo a MB51 atual…':'A conciliação MB51 ainda não foi atualizada'}</h3><p>{syncError?`${syncError} Os resultados antigos ficam ocultos até uma leitura válida.`:'Clique em Atualizar no topo para ler a MB51 e consultar os saldos dos materiais pendentes.'}</p></div>:<>
 
+  {sourceReady&&!!data.mb51Until&&(data.mb51Covered||'')<today&&<div className="notice mb51-coverage-note" role="status"><b>{`Último lançamento destas OPs na MB51 lida: ${data.mb51Until.split('-').reverse().join('/')}.`}</b> <span>Se houve consumo no SAP depois disso, ele ainda aparece aqui como falta. Envie a MB51 de hoje em Atualizar saldos, no botão Enviar MB51 nova.</span></div>}
   {sourceReady&&baseReport.sparseMb51Orders.length>0&&<div className="notice mb51-coverage-note" role="alert"><b>MB51 possivelmente filtrada ou incompleta.</b><p>{baseReport.sparseMb51Orders.length} OP(s) de uma BOM extensa têm somente um material localizado (ou nenhum movimento válido de material) na leitura do Google Sheets. As diferenças dessas OPs ficam em Conferir dados, não em faltas confirmadas. Exporte a MB51 do SAP sem filtro de material, com o período completo da OP, e use Adicionar MB51.</p>{op!=='all'&&baseReport.sparseMb51Orders.includes(op)&&<p><b>OP {op}: não há base suficiente para confirmar o total de faltas.</b></p>}</div>}
   {sourceReady&&missingMb51Orders.length>0&&<div className="notice mb51-coverage-note"><b>{missingMb51Orders.length} OPs sem movimentos 261/262 nesta MB51.</b> {hasZppActual?'Quando o consumo está informado na ZPP009, essa fonte permite conferir a OP. A ausência na MB51 permanece indicada para auditoria.':'Essas ordens não têm cobertura comprovada e não entram como falta confirmada. Confira o período e a extração completa.'}</div>}
   {sourceReady&&baseReport.unstarted.length>0&&<div className="notice mb51-coverage-note is-info"><b>{baseReport.unstarted.length===1?'1 OP ainda não começou.':`${baseReport.unstarted.length} OPs ainda não começaram.`}</b> {baseReport.unstarted.length===1?'O robô consultou essa OP no SAP e não há nenhum consumo. Ela fica fora das diferenças até começar.':'O robô consultou essas OPs no SAP e não há nenhum consumo. Elas ficam fora das diferenças até começar.'}</div>}

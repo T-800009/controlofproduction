@@ -64,7 +64,9 @@ export function activeStockJob(job:StockJob|null|undefined,now=Date.now()){retur
 export function sapMb51Rows(matrix:unknown,orders:readonly string[]):Row[]{
  if(!Array.isArray(matrix)||matrix.length<2||matrix.length>100_001||!Array.isArray(matrix[0])||matrix[0].length>160)throw Error('A MB51 deve conter o cabeçalho e os movimentos exportados.');
  const headers=matrix[0],columns=mb51Columns(headers).filter(column=>column.name!=='Chave material + OP');
- if(!['Centro','Depósito','UM básica'].every(name=>columns.some(column=>column.name===name)))throw Error('A MB51 precisa trazer Centro, Depósito e UM básica.');
+ const has=(name:string)=>columns.some(column=>column.name===name);
+ // Há layout da MB51 sem UM básica: a conta usa a unidade da BOM, como já faz com a planilha e o arquivo enviado.
+ if(!has('Centro')||!has('Depósito'))throw Error('A MB51 precisa trazer Centro e Depósito.');
  const allowed=new Set(orders.map(orderKey));
  return matrix.slice(1).map((cells:unknown,index:number)=>{
   if(!Array.isArray(cells)||cells.length!==headers.length)throw Error(`Linha ${index+2} incompleta na MB51.`);
@@ -76,7 +78,7 @@ export function sapMb51Rows(matrix:unknown,orders:readonly string[]):Row[]{
   }
   const op=orderKey(row.Ordem),movement=String(row['Tipo de movimento']).trim().replace(/\.0+$/,'');
   const quantity=row.Quantidade;
-  if(!allowed.has(op)||String(row.Centro).trim().toUpperCase()!=='BR02'||!String(row.Material).trim()||!String(row['UM básica']).trim()||!['261','262'].includes(movement)||typeof quantity!=='number'||!Number.isFinite(quantity)||Math.abs(quantity)>1e12){
+  if(!allowed.has(op)||String(row.Centro).trim().toUpperCase()!=='BR02'||!String(row.Material).trim()||has('UM básica')&&!String(row['UM básica']).trim()||!['261','262'].includes(movement)||typeof quantity!=='number'||!Number.isFinite(quantity)||Math.abs(quantity)>1e12){
    throw Error(`A linha ${index+2} da MB51 não corresponde às OPs do BOM × OP e aos movimentos 261/262 de BR02.`);
   }
   row.Ordem=op;

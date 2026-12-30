@@ -299,6 +299,20 @@ test('MB51 enviada em arquivo vale também no Saldo × Projetos, na consulta da 
  file=true;numbered=false;assert.equal((await total())[0],3,'planilha sem documento: não arrisca contar duas vezes');
 });
 
+test('MB51 do robô: aceita o layout sem UM básica, diz a coluna que falta e grava no site',async t=>{
+ const box={exports:{}};new Function('module',CONNECTOR_FILES['core.js'])(box);const core=box.exports;
+ // Layout do SAP com a primeira coluna sem título e UM pedido no lugar da UM básica.
+ const head=['','Empresa','Centro','Ordem','Material','Texto breve material','Depósito','Tipo de movimento','UM pedido','Quantidade','Montante em MI','Doc.material','Item doc.material','Data de lançamento','Linha original'],line=(material,quantity,item)=>['','BR00','BR02',op,material,'Peça comum','7001','261','',quantity,'-106,41','4900000009',item,'30/12/2026','0'];
+ const rows=core.mb51Export([head,line('001-A','-2',1),line('001-B','-1',2)],[op],'BR02','auto');assert.equal(rows.length,3);
+ const f=await fixture(t),{token}=await f.pair(2);await bomWith(f,[op]);await f.api({action:'start',depot:'MB51'});const {job}=await (await f.native('poll',{},token)).json(),answer=await f.native('complete',{id:job.id,rows},token);
+ assert.equal(answer.status,200,JSON.stringify(await answer.clone().json()));const saved=await storage.read(f.db,'sap:mb51');assert.deepEqual(saved.rows.map(row=>[row.Material,row.Quantidade]),[['001-A',-2],['001-B',-1]]);
+ const without=name=>[head,line('001-A','-2',1)].map(row=>row.filter((_,index)=>head[index]!==name));
+ assert.throws(()=>core.mb51Export(without('Depósito'),[op],'BR02','auto'),/não tem a coluna Depósito\. Inclua no layout/);
+ assert.throws(()=>core.mb51Export([['Lista'],['x']],[op],'BR02','auto'),/sem o cabeçalho/);
+ assert.throws(()=>core.mb51Export([[...head,'UM básica'],[...line('001-A','-2',1),'']],[op],'BR02','auto'),/Unidade incompatível/,'com a coluna, vazio continua sendo erro');
+ const {movementDay}=await import('../lib/mb51-evidence.ts');assert.deepEqual(['29/12/2026','2026-12-29','Date(2026,11,29)',46385,'29.12.2026','',null].map(movementDay),['2026-12-29','2026-12-29','2026-12-29','2026-12-29','2026-12-29','','']);
+});
+
 test('conector baixado aponta para o site atual e traz o modo automático',async t=>{
  const f=await fixture(t);
  const download=await stockUpdaterRoute(f.req('/api/stock-updater/connector'),f.db,admin);
@@ -1252,9 +1266,9 @@ test('conector no modo arquivos: lê a exportação do usuário sem tocar no SAP
  two.window.Connector.skipFile();assert.match(two.failed()[0],/Voce pulou o arquivo da MB52 do deposito 7000/);
 
  // Layout sem a unidade: explica o que mudar e continua esperando.
- const three=robot({id:id(5),depot:'MB51',plant:'BR02',orders:ops});three.nodes.variant51.value='//CYC';three.save('EXPORT_3.xlsx',5000,4);three.tick(2);three.finish(three.workers()[0],kinds(kind('MB51',false)));three.tick(2);
- assert.match(three.status(),/EXPORT_3\.xlsx veio sem a coluna UM basica\. No SAP, preencha o campo Layout com \/\/CYC/);assert.equal(three.workers().length,1);assert.deepEqual(three.failed(),[]);
- three.tick(18*60);assert.match(three.failed()[0],/Nao recebi o arquivo da MB51\. .*UM basica/);
+ const three=robot({id:id(5),depot:'7000',plant:'BR02'});three.nodes.variant.value='/LUIS';three.save('EXPORT_3.xlsx',5000,4);three.tick(2);three.finish(three.workers()[0],kinds(kind('MB52',false,['7000'])));three.tick(2);
+ assert.match(three.status(),/EXPORT_3\.xlsx veio sem a coluna UM basica\. No SAP, preencha o campo Layout com \/LUIS/);assert.equal(three.workers().length,1);assert.deepEqual(three.failed(),[]);
+ three.tick(18*60);assert.match(three.failed()[0],/Nao recebi o arquivo da MB52 do deposito 7000\. .*UM basica/);
 
  // Falta OP e a lista não foi copiada: pergunta. Recusar espera outro arquivo; aceitar envia.
  const half=[mb51[0],mb51[1]],ask=()=>{const robo=robot({id:id(6),depot:'MB51',plant:'BR02',orders:ops});robo.save('EXPORT_4.xlsx',5000,4);robo.tick(2);robo.finish(robo.workers()[0],kinds(kind('MB51')));robo.tick(2);robo.finish(robo.workers()[1],table('MB51',half));robo.tick(1);return robo;};

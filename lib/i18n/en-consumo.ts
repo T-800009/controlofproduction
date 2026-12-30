@@ -649,6 +649,7 @@ export const text: Record<string, string> = {
 
 export const templates: Record<string, string> = {
   "{} OPs estavam Concluídas e voltaram para amarelas: falta material. O robô não lança nelas sozinho. Para liberar, marque cada OP como Aguardando Warehouse no BOM × OP.": "{} orders were Completed and went back to yellow: material is missing. The robot does not post to them on its own. To release them, mark each order as Waiting for Warehouse in BOM × OP.",
+  "Último lançamento destas OPs na MB51 lida: {}.": "Last posting for these orders in the MB51 in use: {}.",
   "{} OPs ficaram amarelas: falta material.": "{} orders turned yellow: material is missing.",
   "{} OPs ficaram verdes: nada em falta.": "{} orders turned green: nothing missing.",
   "{} aguardando Warehouse": "{} waiting for Warehouse",
@@ -833,6 +834,7 @@ Object.assign(text,{
   "Última MB52 que o site recebeu. Vale até chegar outra.": "Latest MB52 the site received. It stays in use until another one arrives.",
   "Sem o robô, envie a MB52 exportada do SAP. Cada depósito do arquivo substitui o saldo anterior em todas as abas, e a planilha deixa de ser usada para ele.": "Without the robot, upload the MB52 exported from SAP. Each warehouse in the file replaces its previous stock in every tab, and the spreadsheet is no longer used for it.",
   "Enviar MB52 nova": "Upload new MB52",
+  "Se houve consumo no SAP depois disso, ele ainda aparece aqui como falta. Envie a MB51 de hoje em Atualizar saldos, no botão Enviar MB51 nova.": "If anything was consumed in SAP after that, it still shows here as missing. Upload today's MB51 in Update stock, with the Upload new MB51 button.",
   "Substituir mesmo assim?": "Replace anyway?",
   "Use uma MB52 de até 20 MB.": "Use an MB52 file of up to 20 MB.",
   "Não sei de quando é esta MB52. Exporte de novo do SAP.": "Cannot tell the date of this MB52. Export it again from SAP.",

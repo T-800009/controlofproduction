@@ -11,7 +11,7 @@ import {applySapPlan,parseSapPlan,type SapPlan} from './sap-planning.ts';
 import {decodeAnaSource} from './ana-client.ts';
 import {stockColumns} from './stock-columns.ts';
 import {stockModule} from './stock-modules.ts';
-import {orderKey} from './mb51-evidence.ts';
+import {movementDay,orderKey} from './mb51-evidence.ts';
 import {pcpMigosForOrder,validPcpOrder,type PcpMigos} from './pcp-operations.ts';
 
 type SourcePayload={text:string;format:string|null;readAt:string;ok:boolean;status:number};
@@ -98,7 +98,7 @@ async function readScrap(movements:Row[]):Promise<{scrap:Row[]|undefined;scrapSo
 }
 function consumptionDataset(base:Dataset,part:ReturnType<typeof joinConsumption>&{sourceByOp?:Dataset['mb51SourceByOp']},scrap:{scrap:Row[]|undefined;scrapSource:string},readAt:string):Dataset{
  const {joined,source}=part;
- return {...base,rows:joined.rows,ops:joined.ops,source,mb51SourceByOp:part.sourceByOp,mb51Sources:undefined,mb51ReadOps:undefined,coois:undefined,cooisSource:undefined,scrap:scrap.scrap,scrapSource:scrap.scrapSource,mb51Mode:'movement-type',mb51OrderCoverage:joined.mb51OrderCoverage,mb51Evidence:joined.mb51Evidence,updatedAt:readAt||new Date().toISOString(),sheetId:undefined,sheetName:undefined};
+ return {...base,rows:joined.rows,ops:joined.ops,source,mb51SourceByOp:part.sourceByOp,mb51Sources:undefined,mb51Until:undefined,mb51Covered:undefined,mb51ReadOps:undefined,coois:undefined,cooisSource:undefined,scrap:scrap.scrap,scrapSource:scrap.scrapSource,mb51Mode:'movement-type',mb51OrderCoverage:joined.mb51OrderCoverage,mb51Evidence:joined.mb51Evidence,updatedAt:readAt||new Date().toISOString(),sheetId:undefined,sheetName:undefined};
 }
 export async function readAutomatic(base:Dataset):Promise<Dataset>{
  const kind=base.id.startsWith('consumo:')?'consumo':base.id;
@@ -298,7 +298,12 @@ export async function readBomMb51(base:Dataset):Promise<Dataset>{
  const joined=consumptionDataset(registered,{...part,source:`${source.origin} · ${registered.ops!.length} OPs`},{scrap:undefined,scrapSource:''},part.readAt);
  // A leitura do robô (até 12 h) lista as OPs consultadas: nelas, nenhum movimento quer dizer nenhum consumo.
  const read=primary?.origin==='SAP'?primary.orders:null;
- return {...joined,mb51ReadOps:read?registered.ops!.filter(op=>read.has(orderKey(op))):[],mb51Sources:merged.perSource.filter(entry=>entry.rows).map(({label,rows,added})=>({label,rows,added,readAt:readAts.get(label)||''}))};
+ // Último lançamento destas OPs que o site conhece: consumo feito no SAP depois disso ainda não chegou aqui.
+ // A leitura do robô e o arquivo enviado valem até a hora deles, mesmo sem lançamento no dia.
+ const own=new Set(registered.ops!.map(orderKey)),day=(at='')=>at&&Number.isFinite(Date.parse(at))?new Date(at).toLocaleDateString('sv-SE'):'';
+ const mb51Until=merged.rows.reduce((last,row)=>{const date=own.has(orderKey(row.Ordem))?movementDay(row['Data de lançamento']||row['Data do documento']):'';return date>last?date:last;},'');
+ const mb51Covered=[mb51Until,day(readAts.get('Conector SAP')),day(readAts.get(FILE_LABEL))].sort().at(-1)!;
+ return {...joined,...(mb51Until?{mb51Until,mb51Covered}:{}),mb51ReadOps:read?registered.ops!.filter(op=>read.has(orderKey(op))):[],mb51Sources:merged.perSource.filter(entry=>entry.rows).map(({label,rows,added})=>({label,rows,added,readAt:readAts.get(label)||''}))};
 }
 
 

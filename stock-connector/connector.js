@@ -353,7 +353,7 @@
     when=usedAt(files.source,list[i].key);
     if(when){if(!note)note="O arquivo "+list[i].name+" ja foi enviado as "+when+". Exporte de novo.";continue;}
     if(kind.bad){if(!note)note=list[i].name+": "+kind.bad;continue;}
-    if(!kind.unit){if(!note)note="O arquivo "+list[i].name+" veio sem a coluna UM basica. No SAP, preencha o campo Layout com "+layoutOf(files.source)+" e exporte de novo.";continue;}
+    if(files.source!=="MB51"&&!kind.unit){if(!note)note="O arquivo "+list[i].name+" veio sem a coluna UM basica. No SAP, preencha o campo Layout com "+layoutOf(files.source)+" e exporte de novo.";continue;}
     pick=list[i];break;
    }
    if(fresh.length&&!files.scan&&!pick){

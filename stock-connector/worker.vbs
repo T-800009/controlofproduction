@@ -725,17 +725,51 @@ Sub VerifySelectionRange(session, field, lower, upper)
     If low Is Nothing Or high Is Nothing Then ExportIssue session, "SAP_SELECTION", "Não consegui conferir os campos de " & field & ". A consulta não foi executada."
     If Trim(CStr(low.Text)) <> lower Or Trim(CStr(high.Text)) <> upper Then ExportIssue session, "SAP_SELECTION", "O SAP não confirmou os filtros de " & field & ". A consulta não foi executada."
 End Sub
+' Outro programa (Excel, Teams, histórico do Windows) pode segurar a área de transferência por
+' um instante. Tenta algumas vezes e, se o apoio não conseguir, usa o clip.exe do próprio Windows.
+Function CopyOrders(shell)
+    Dim i, code, f, text, plain
+    CopyOrders = False
+    For i = 1 To 6
+        code = -1
+        On Error Resume Next
+        code = shell.Run(Chr(34) & Param("exe", "") & Chr(34) & " --clipboard " & Chr(34) & Param("ordersFile", "") & Chr(34), 0, True)
+        Err.Clear
+        On Error GoTo 0
+        If code = 0 Then CopyOrders = True: Exit Function
+        CheckCancel
+        WScript.Sleep 700
+    Next
+    plain = Param("ordersFile", "") & ".txt"
+    Set f = fs.OpenTextFile(Param("ordersFile", ""), 1, False, -1)
+    text = f.ReadAll
+    f.Close
+    Set f = fs.CreateTextFile(plain, True, False)
+    f.Write text
+    f.Close
+    For i = 1 To 4
+        code = -1
+        On Error Resume Next
+        code = shell.Run("%ComSpec% /c clip < " & Chr(34) & plain & Chr(34), 0, True)
+        Err.Clear
+        On Error GoTo 0
+        If code = 0 Then CopyOrders = True: Exit For
+        WScript.Sleep 700
+    Next
+    On Error Resume Next
+    fs.DeleteFile plain, True
+    Err.Clear
+End Function
 ' Coloca as OPs do BOM × OP na seleção múltipla do campo Ordem e confere no SAP que
 ' elas entraram. Se outro programa mexeu na área de transferência, tenta mais uma vez;
 ' sem as OPs certas a consulta não roda.
 Sub PasteOrders(session)
-    Dim shell, exitCode, modal, attempt, shown
+    Dim shell, modal, attempt, shown
     Set shell = CreateObject("WScript.Shell")
     For attempt = 1 To 2
         Set modal = OpenSelection(session, "AUFNR")
         ClearSelectionValues session, modal
-        exitCode = shell.Run(Chr(34) & Param("exe", "") & Chr(34) & " --clipboard " & Chr(34) & Param("ordersFile", "") & Chr(34), 0, True)
-        If exitCode <> 0 Then Err.Raise vbObjectError + 109, "T800", "Não consegui preparar as OPs na área de transferência. Feche programas que a estejam bloqueando e tente novamente."
+        If Not CopyOrders(shell) Then Err.Raise vbObjectError + 109, "T800", "Não consegui copiar as OPs para a área de transferência, mesmo tentando várias vezes. Feche o Excel e outros programas que copiam e tente novamente."
         session.findById(CStr(modal.Id) & "/tbar[0]/btn[24]").press
         WaitReady session
         ApplySelection session, modal

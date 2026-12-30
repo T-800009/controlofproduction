@@ -46,3 +46,20 @@ test('o que mudou: compara item por item e separa cor nova, consumo novo, igual 
  assert.deepEqual(items.map(change=>[change.op,change.missing,change.items[0].pending]),[[B,1,1]]);assert.deepEqual(same.map(change=>change.op),[C,D]);
  assert.deepEqual(kept.map(change=>[change.op,change.to,change.missing]),[[C,'waiting',0],[D,'complete',1]],'OK manual conta como atendido');
 });
+test('BOM × OP sabe o dia do último lançamento das OPs da BOM e até quando a MB51 foi conferida',async t=>{
+ const {readBomMb51,clearAutomaticCache}=await import('../lib/automatic-client.ts');
+ const base={id:'consumo:dia',name:'BC12S01',revision:'1447',source:'',version:'1',updatedAt:'',ops:[A],rows:[{id:'1',material:material(1),description:'Peça',unit:'PCS',classification:'A',required:1}]} as never;
+ const google=[move(A,material(1),-1,{'Data de lançamento':'Date(2026,11,28)'}),move(B,material(1),-1,{'Data de lançamento':'30/12/2026'})],original=globalThis.fetch;
+ let robot:string|null=null;t.after(()=>{globalThis.fetch=original;clearAutomaticCache();});
+ globalThis.fetch=(async(input:unknown)=>{
+  const url=String(input),names=Object.keys(google[0]);
+  if(url.includes('source=arquivo'))return Response.json({parts:[],version:''},{headers:{'X-Source-Format':'mb51-file'}});
+  if(robot&&!url.includes('source=google'))return Response.json({rows:google.slice(0,1),orders:[A]},{headers:{'X-Source-Format':'portal-mb51','X-Source-Read-At':robot}});
+  if(url.includes('source=sap'))return Response.json({error:'sem leitura'},{status:404});
+  return new Response(`google.visualization.Query.setResponse(${JSON.stringify({status:'ok',table:{cols:names.map(label=>({label})),rows:google.map(row=>({c:names.map(name=>({v:row[name]}))}))}})});`,{headers:{'X-Source-Format':'gviz','X-Source-Read-At':'2026-12-30T12:00:00.000Z'}});
+ }) as typeof fetch;
+ clearAutomaticCache();const sheet=await readBomMb51(base);
+ assert.deepEqual([sheet.mb51Until,sheet.mb51Covered],['2026-12-28','2026-12-28'],'o lançamento do dia 30 é de outra BOM e a hora da planilha não prova nada');
+ robot='2026-12-30T15:00:00.000Z';clearAutomaticCache();const sap=await readBomMb51(base);
+ assert.deepEqual([sap.mb51Until,sap.mb51Covered],['2026-12-28','2026-12-30'],'o robô leu hoje: sem aviso');
+});

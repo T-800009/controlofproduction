@@ -10,6 +10,18 @@ O robô roda no Windows, com o SAP aberto e logado. Ele roda a MB51 (BR02, movim
 
 ---
 
+# MB51-231 — Robô lê a MB51 com o layout que a pessoa usa
+
+**Conector novo:** baixe de novo em Atualizar saldos.
+
+- **Erro corrigido:** o robô recusava a MB51 quando o layout do SAP não tinha a coluna UM básica. A conta usa a unidade da BOM, como já fazia com a planilha e com o arquivo enviado. Se a coluna existe e vem vazia, continua sendo erro.
+- **Mensagem direta:** quando falta outra coluna, o robô diz qual é.
+- **Cópia das OPs:** se outro programa estiver segurando a área de transferência, o robô tenta de novo algumas vezes e depois usa o clip do Windows. Antes parava na primeira falha.
+- **Estorno de consumo a mais** continua exigindo a UM básica: sem ela, o item aparece bloqueado, com o motivo.
+- **BOM × OP mostra o dia do último lançamento** das OPs na MB51 lida, quando nem o robô nem um arquivo enviado trouxeram a MB51 de hoje. Consumo feito no SAP depois desse dia ainda aparece como falta.
+
+---
+
 # MB51-230 — O que o site recebe vale em todas as abas
 
 - **Enviar MB52 nova**, em Atualizar saldos. Lê a exportação do SAP com um ou vários depósitos (7000, 7001, 2000 e 1500, centro BR02). Cada depósito do arquivo **substitui por inteiro** o saldo anterior. Arquivo mais antigo que o atual, ou com menos de 70% dos materiais, pede confirmação.

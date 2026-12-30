@@ -190,14 +190,14 @@
         if (oi===undefined || mi===undefined || qi===undefined || bi===undefined) throw new Error("A variante MB51 não trouxe Ordem, Material, Quantidade e Tipo de movimento.");
         var allowed = {}, pi=m.centro, ui=m.umbasica;
         if(allowedOrders){for(i=0;i<allowedOrders.length;i++)allowed[allowedOrders[i]]=true;}
-        if(plant&&(pi===undefined||ui===undefined))throw new Error("A MB51 precisa trazer Centro e UM básica.");
+        if(plant&&pi===undefined)throw new Error("A MB51 precisa trazer Centro.");
         result.push(["NEW COD"].concat(head));
         for (i=1; i<rows.length; i++) {
             row=rows[i].slice(0);
             var op=order(row[oi]), mat=trim(row[mi]);
             if(!op || !mat) throw new Error("A MB51 trouxe uma linha sem Ordem ou Material. Nenhum dado foi enviado.");
             if(allowedOrders&&!allowed[op])throw new Error("A MB51 trouxe a OP "+op+", que não está entre as OPs pedidas pelo BOM × OP. Confira a seleção múltipla no SAP.");
-            if(plant&&(trim(row[pi]).toUpperCase()!==plant||!trim(row[ui])))throw new Error("A MB51 trouxe Centro ou Unidade incompatível. Confira a variante.");
+            if(plant&&(trim(row[pi]).toUpperCase()!==plant||ui!==undefined&&!trim(row[ui])))throw new Error("A MB51 trouxe Centro ou Unidade incompatível. Confira a variante.");
             if(!trim(row[qi]))throw new Error("A MB51 trouxe Quantidade em branco. Nenhum dado foi enviado.");
             row[oi]=op; row[mi]=mat; row[qi]=sapQuantity(row[qi],row[bi]);
             result.push([mat+op].concat(row));
@@ -212,7 +212,8 @@
             depot:["deposito","dep","storagelocation","lgort"],newcod:["newcod"],
             amount:["montanteemml","montanteemmi","montanteemmoedalocal","amountinlc","amountinlocalcurrency","dmbtr"]};
         var names={order:"Ordem",material:"Material",qty:"Quantidade",movement:"Tipo de movimento",plant:"Centro",unit:"UM básica",depot:"Depósito"};
-        var required=["order","material","qty","movement","plant","unit","depot"],map=null,head=-1,r,c,k,m,s,complete,duplicate;
+        // A UM básica fica de fora: há layout sem ela, e a unidade da BOM do site é a que vale.
+        var required=["order","material","qty","movement","plant","depot"],map=null,head=-1,r,c,k,m,s,complete,duplicate,near=null,found,lack;
         if(!rows||!rows.length)throw new Error("A exportação da MB51 está vazia.");
         for(r=0;r<Math.min(60,rows.length);r++){
             m={};duplicate=false;
@@ -220,13 +221,14 @@
                 s=normalize(rows[r][c]);
                 for(k in aliases)if(Object.prototype.hasOwnProperty.call(aliases,k)&&inList(aliases[k],s)){if(m[k]!==undefined)duplicate=true;m[k]=c;}
             }
-            complete=true;for(c=0;c<required.length;c++)if(m[required[c]]===undefined)complete=false;
+            complete=true;found=0;lack=[];for(c=0;c<required.length;c++){if(m[required[c]]===undefined){complete=false;lack.push(names[required[c]]);}else found++;}
+            if(!near||found>near.found)near={found:found,lack:lack};
             if(complete){if(duplicate)throw new Error("A exportação da MB51 contém cabeçalhos repetidos. Confira a variante.");map=m;head=r;break;}
         }
-        if(!map)throw new Error("A planilha MB51 precisa trazer Ordem, Material, Quantidade, Tipo de movimento, Centro, UM básica e Depósito. Confira a variante da MB51.");
+        if(!map)throw new Error(near.found?"O layout da MB51 no SAP não tem a coluna "+near.lack.join(", ")+". Inclua no layout ou escolha outro em Configuração do SAP, na janela do robô.":"A exportação da MB51 veio sem o cabeçalho das colunas. Tente de novo.");
         var width=rows[head].length,clean=[],row,isHeader,totalMarker,headers=rows[head].slice(0),kept=[];
         if(rows.length*width>2000000)throw new Error("A exportação da MB51 ultrapassa 2 milhões de células. Refine o período.");
-        for(k in names)if(Object.prototype.hasOwnProperty.call(names,k))headers[map[k]]=names[k];
+        for(k in names)if(Object.prototype.hasOwnProperty.call(names,k)&&map[k]!==undefined)headers[map[k]]=names[k];
         for(c=0;c<width;c++)if(c!==map.newcod)kept.push(c);
         for(r=head+1;r<rows.length;r++){
             row=rows[r];if(blank(row)||/^[\s=+|\-]+$/.test(row.join("")))continue;
